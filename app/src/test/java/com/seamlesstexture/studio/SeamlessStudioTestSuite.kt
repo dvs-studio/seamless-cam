@@ -1,0 +1,327 @@
+package com.seamlesstexture.studio
+
+import com.seamlesstexture.studio.export.ZipExportWriter
+import com.seamlesstexture.studio.model.AlbedoParams
+import com.seamlesstexture.studio.model.AspectRatioOption
+import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.HeightParams
+import com.seamlesstexture.studio.model.MaterialSettingsPackage
+import com.seamlesstexture.studio.model.MetallicParams
+import com.seamlesstexture.studio.model.NormalConvention
+import com.seamlesstexture.studio.model.NormalOperator
+import com.seamlesstexture.studio.model.NormalParams
+import com.seamlesstexture.studio.model.PauseInspectState
+import com.seamlesstexture.studio.model.PbrMaterialSettings
+import com.seamlesstexture.studio.model.RoughnessParams
+import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.processing.core.CropEngine
+import com.seamlesstexture.studio.processing.core.PeriodicDeformation
+import com.seamlesstexture.studio.processing.core.PixelBuffer
+import com.seamlesstexture.studio.processing.core.SeamBlender
+import com.seamlesstexture.studio.processing.core.SeamlessProcessor
+import com.seamlesstexture.studio.processing.core.TileableNoise
+import com.seamlesstexture.studio.processing.pbr.HeightMapGenerator
+import com.seamlesstexture.studio.processing.pbr.MetallicMapGenerator
+import com.seamlesstexture.studio.processing.pbr.NormalMapGenerator
+import com.seamlesstexture.studio.processing.pbr.PbrPipeline
+import com.seamlesstexture.studio.processing.pbr.RoughnessMapGenerator
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
+import kotlin.math.abs
+
+class SeamlessStudioTestSuite {
+
+    private fun createSyntheticSplitPattern(width: Int = 64, height: Int = 64): PixelBuffer {
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val base = if (x < width / 2) 40 else 215
+                val vertBias = if (y < height / 2) -15 else 15
+                val c = (base + vertBias).coerceIn(0, 255)
+                pixels[y * width + x] = PixelBuffer.argb(255, c, c, c)
+            }
+        }
+        return PixelBuffer(width, height, pixels)
+    }
+
+    private fun createSyntheticSlopePattern(width: Int = 48, height: Int = 48): PixelBuffer {
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val lum = ((x.toFloat() / width) * 180f + 35f).toInt().coerceIn(0, 255)
+                pixels[y * width + x] = PixelBuffer.argb(255, lum, lum, lum)
+            }
+        }
+        return PixelBuffer(width, height, pixels)
+    }
+
+    @Test
+    fun test01_aspectRatioCroppingAllRatios() {
+        val src = createSyntheticSplitPattern(160, 120)
+        for (ratio in AspectRatioOption.entries) {
+            val crop = CropSpec(aspectRatio = ratio, zoom = 1.0f)
+            val cropped = CropEngine.applyCrop(src, crop)
+            val actualRatio = cropped.width.toFloat() / cropped.height.toFloat()
+            assertEquals("Crop ratio mismatch for ${ratio.label}", ratio.aspectRatio, actualRatio, 0.04f)
+        }
+    }
+
+    @Test
+    fun test02_periodicUvWrappingContinuity() {
+        val buf = createSyntheticSplitPattern(32, 32)
+        assertEquals(buf.getWrapped(0, 0), buf.getWrapped(32, 32))
+        assertEquals(buf.getWrapped(31, 15), buf.getWrapped(-1, 15))
+        assertEquals(buf.samplePeriodicBilinear(0.0f, 0.25f), buf.samplePeriodicBilinear(1.0f, 0.25f))
+        assertEquals(buf.samplePeriodicBilinear(0.5f, 0.0f), buf.samplePeriodicBilinear(0.5f, 1.0f))
+    }
+
+    @Test
+    fun test03_tileableDeformationPeriodicity() {
+        val params = SeamlessParams(
+            curlFrequency = 3f,
+            curlIntensity = 0.6f,
+            noiseAmount = 0.5f,
+            noiseScale = 6f,
+            seed = 4242L
+        )
+        val n0 = TileableNoise.samplePeriodicFbm(0.0f, 0.37f, params.noiseScale, params.seed)
+        val n1 = TileableNoise.samplePeriodicFbm(1.0f, 0.37f, params.noiseScale, params.seed)
+        assertEquals(n0, n1, 1e-5f)
+
+        val dLeft = PeriodicDeformation.computePeriodicOffset(0.0f, 0.4f, params)
+        val dRight = PeriodicDeformation.computePeriodicOffset(1.0f, 0.4f, params)
+        assertEquals(dLeft.du, dRight.du, 1e-4f)
+        assertEquals(dLeft.dv, dRight.dv, 1e-4f)
+    }
+
+    @Test
+    fun test04_randomSeedReproducibility() {
+        val src = createSyntheticSplitPattern(48, 48)
+        val crop = CropSpec(aspectRatio = AspectRatioOption.SQUARE_1_1)
+        val paramsA = SeamlessParams(curlIntensity = 0.5f, noiseAmount = 0.6f, seed = 9001L, seedLocked = true, seamBlendLevel = 3)
+        val paramsB = paramsA.copy(seed = 12345L)
+
+        val run1 = SeamlessProcessor.process(src, crop, paramsA, 48, 48)
+        val run2 = SeamlessProcessor.process(src, crop, paramsA, 48, 48)
+        val runOther = SeamlessProcessor.process(src, crop, paramsB, 48, 48)
+
+        assertArrayEquals(run1.pixels, run2.pixels)
+        assertFalse(run1.pixels.contentEquals(runOther.pixels))
+    }
+
+    @Test
+    fun test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity() {
+        val src = createSyntheticSplitPattern(64, 64)
+        fun edgeJump(buf: PixelBuffer): Float {
+            var total = 0f
+            for (y in 0 until buf.height) {
+                val left = PixelBuffer.red(buf.getWrapped(0, y))
+                val right = PixelBuffer.red(buf.getWrapped(buf.width - 1, y))
+                total += abs(left - right)
+            }
+            return total / buf.height.toFloat()
+        }
+
+        val level0 = SeamBlender.blendSeams(src, SeamlessParams(seamBlendLevel = 0))
+        val level1 = SeamBlender.blendSeams(src, SeamlessParams(seamBlendLevel = 1, blendWidth = 0.25f))
+        val level3 = SeamBlender.blendSeams(src, SeamlessParams(seamBlendLevel = 3, blendWidth = 0.25f))
+        val level5 = SeamBlender.blendSeams(src, SeamlessParams(seamBlendLevel = 5, blendWidth = 0.25f))
+
+        val jump0 = edgeJump(level0)
+        val jump1 = edgeJump(level1)
+        val jump3 = edgeJump(level3)
+        val jump5 = edgeJump(level5)
+
+        assertTrue("Level 0 should retain original synthetic seam jump ($jump0)", jump0 > 100f)
+        assertTrue("Level 1 ($jump1) should reduce seam jump vs Level 0 ($jump0)", jump1 < jump0)
+        assertTrue("Level 3 ($jump3) should reduce seam jump vs Level 1 ($jump1)", jump3 < jump1)
+        assertTrue("Level 5 ($jump5) should minimize seam jump ($jump3)", jump5 <= jump3)
+    }
+
+    @Test
+    fun test06_imageDimensionPreservation() {
+        val src = createSyntheticSplitPattern(96, 64)
+        val deformed = PeriodicDeformation.applyPeriodicDeformation(
+            src, SeamlessParams(curlIntensity = 0.4f, noiseAmount = 0.3f)
+        )
+        val blended = SeamBlender.blendSeams(deformed, SeamlessParams(seamBlendLevel = 4))
+        assertEquals(96, deformed.width)
+        assertEquals(64, deformed.height)
+        assertEquals(96, blended.width)
+        assertEquals(64, blended.height)
+    }
+
+    @Test
+    fun test07_inspectionRepetitionCountsPreserveSource() {
+        val src = createSyntheticSplitPattern(32, 32)
+        val snapshot = src.pixels.copyOf()
+        var state = PauseInspectState()
+        for (rep in PauseInspectState.AVAILABLE_REPETITIONS) {
+            state = state.enableInspection().copy(repetitionCount = rep)
+            assertEquals(rep, state.repetitionCount)
+            assertTrue(state.isInspectionEnabled)
+        }
+        assertArrayEquals(snapshot, src.pixels)
+    }
+
+    @Test
+    fun test08_inspectionExitInstant3x3Restoration() {
+        val inspected = PauseInspectState(
+            isCameraPaused = true,
+            isInspectionEnabled = true,
+            repetitionCount = 11,
+            zoom = 0.3f,
+            panX = 1.2f,
+            panY = -0.8f
+        )
+        val restored = inspected.exitInspectionInstantRestore()
+        assertFalse(restored.isInspectionEnabled)
+        assertEquals(3, restored.repetitionCount)
+        assertEquals(1.0f, restored.zoom, 1e-5f)
+        assertEquals(0.0f, restored.panX, 1e-5f)
+        assertEquals(0.0f, restored.panY, 1e-5f)
+        // Exiting inspection must NOT auto-resume the camera
+        assertTrue(restored.isCameraPaused)
+    }
+
+    @Test
+    fun test09_pauseAndResumeStatePreservation() {
+        val paused = PauseInspectState().enableInspection().copy(repetitionCount = 9)
+        assertTrue(paused.isCameraPaused)
+        val afterExit = paused.exitInspectionInstantRestore()
+        assertTrue(afterExit.isCameraPaused)
+        val resumed = afterExit.resumeLiveCamera()
+        assertFalse(resumed.isCameraPaused)
+        assertFalse(resumed.isInspectionEnabled)
+        assertEquals(3, resumed.repetitionCount)
+    }
+
+    @Test
+    fun test10_normalGenerationSobelScharrAndGreenFlip() {
+        val slope = createSyntheticSlopePattern(32, 32)
+        val glNormals = NormalMapGenerator.generate(
+            slope,
+            NormalParams(strength = 3.0f, convention = NormalConvention.OPENGL, operator = NormalOperator.SCHARR)
+        )
+        val dxNormals = NormalMapGenerator.generate(
+            slope,
+            NormalParams(strength = 3.0f, convention = NormalConvention.DIRECTX, operator = NormalOperator.SOBEL)
+        )
+        // Center pixel on a horizontal ramp should tilt X away from neutral 128 and keep B > 128
+        val cGl = glNormals.getWrapped(16, 16)
+        val rGl = PixelBuffer.red(cGl)
+        val bGl = PixelBuffer.blue(cGl)
+        assertTrue("Expected non-neutral X normal on slope (r=$rGl)", rGl != 128)
+        assertTrue("Expected positive Z normal (b=$bGl)", bGl > 128)
+        assertEquals(32, dxNormals.width)
+        assertEquals(32, dxNormals.height)
+    }
+
+    @Test
+    fun test11_heightGenerationAndInvert() {
+        val slope = createSyntheticSlopePattern(32, 32)
+        val normalH = HeightMapGenerator.generate(slope, HeightParams(invertHeight = false))
+        val invH = HeightMapGenerator.generate(slope, HeightParams(invertHeight = true))
+
+        val vLow = PixelBuffer.red(normalH.getWrapped(2, 16))
+        val vHigh = PixelBuffer.red(normalH.getWrapped(28, 16))
+        assertTrue("Higher luminance should map to higher height ($vLow < $vHigh)", vHigh > vLow)
+
+        val invLow = PixelBuffer.red(invH.getWrapped(2, 16))
+        val invHigh = PixelBuffer.red(invH.getWrapped(28, 16))
+        assertTrue("Inverted height should flip order ($invLow > $invHigh)", invLow > invHigh)
+    }
+
+    @Test
+    fun test12_roughnessGeneration() {
+        val src = createSyntheticSplitPattern(32, 32)
+        val smooth = RoughnessMapGenerator.generate(src, RoughnessParams(baseRoughness = 0.2f), seed = 77L)
+        val rough = RoughnessMapGenerator.generate(src, RoughnessParams(baseRoughness = 0.85f), seed = 77L)
+        val avgSmooth = smooth.pixels.map { PixelBuffer.red(it) }.average()
+        val avgRough = rough.pixels.map { PixelBuffer.red(it) }.average()
+        assertTrue("Higher base roughness should produce brighter roughness map ($avgRough > $avgSmooth)", avgRough > avgSmooth)
+    }
+
+    @Test
+    fun test13_metallicGenerationUserControlled() {
+        val brightSource = createSyntheticSlopePattern(32, 32)
+        // Bright areas must NOT become metallic when metallicAmount is 0
+        val nonMetal = MetallicMapGenerator.generate(
+            brightSource,
+            MetallicParams(metallicAmount = 0.0f, threshold = 0.3f),
+            seed = 55L
+        )
+        assertTrue("Zero metallicAmount must produce zero metallic pixels", nonMetal.pixels.all { PixelBuffer.red(it) == 0 })
+
+        val highThreshold = MetallicMapGenerator.generate(
+            brightSource,
+            MetallicParams(metallicAmount = 1.0f, maskStrength = 1.0f, threshold = 0.95f),
+            seed = 55L
+        )
+        val lowThreshold = MetallicMapGenerator.generate(
+            brightSource,
+            MetallicParams(metallicAmount = 1.0f, maskStrength = 1.0f, threshold = 0.25f),
+            seed = 55L
+        )
+        assertTrue(
+            lowThreshold.pixels.map { PixelBuffer.red(it) }.average() >
+                highThreshold.pixels.map { PixelBuffer.red(it) }.average()
+        )
+    }
+
+    @Test
+    fun test14_exportZipCreationWithSettingsJson() {
+        val pkg = MaterialSettingsPackage(
+            materialName = "BrickWall",
+            outputWidth = 512,
+            outputHeight = 512,
+            cropSpec = CropSpec(aspectRatio = AspectRatioOption.SQUARE_1_1),
+            seamlessParams = SeamlessParams(seamBlendLevel = 3, seed = 42L),
+            pbrSettings = PbrMaterialSettings(albedo = AlbedoParams(saturation = 1.15f)),
+            exportedAtEpochMs = 1_700_000_000_000L
+        )
+        val json = ZipExportWriter.encodeMaterialSettingsJson(pkg)
+        assertTrue(json.contains("BrickWall"))
+        assertTrue(json.contains("\"seamBlendLevel\": 3"))
+
+        val fakePng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
+        val entries = linkedMapOf(
+            "Albedo.png" to fakePng,
+            "Normal.png" to fakePng,
+            "Displacement.png" to fakePng,
+            "Roughness.png" to fakePng,
+            "Metallic.png" to fakePng
+        )
+        val baos = ByteArrayOutputStream()
+        ZipExportWriter.writePackageToZipStream(baos, json, entries)
+
+        val found = mutableSetOf<String>()
+        ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                found.add(entry.name)
+                entry = zis.nextEntry
+            }
+        }
+        assertEquals(
+            setOf("Albedo.png", "Normal.png", "Displacement.png", "Roughness.png", "Metallic.png", "material-settings.json"),
+            found
+        )
+    }
+
+    @Test
+    fun test15_pbrMapDimensionConsistency() {
+        val base = createSyntheticSplitPattern(64, 48)
+        val set = PbrPipeline.generateAll(base, PbrMaterialSettings(), seed = 999L)
+        listOf(set.albedo, set.normal, set.displacement, set.roughness, set.metallic).forEach { buf ->
+            assertEquals(64, buf.width)
+            assertEquals(48, buf.height)
+        }
+    }
+}

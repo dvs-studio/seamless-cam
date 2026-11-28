@@ -1,0 +1,6 @@
+{
+  "name": "Seamless Texture Studio",
+  "description": "Native Android Studio project for live 3x3 tiled camera capture, seamless texture generation, PBR material authoring, and ZIP export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1136 @@
+# SEAMLESS TEXTURE STUDIO
+## Complete Android Application Development Specification
+
+**Project type:** Native Android camera, seamless texture generation and PBR material creation application.
+
+**Suggested application name:** Seamless Texture Studio.
+
+**Primary development role:** Act as a senior Android developer, graphics programmer, image-processing engineer, 3D rendering specialist and professional UI/UX designer.
+
+Your task is to design and develop a complete, functioning Android application for capturing physical surfaces, converting ordinary photographs into seamlessly repeating textures, generating PBR material maps and exporting complete material packages.
+
+This is a graphics production application, not an ordinary camera application.
+
+Its central experience should allow users to:
+
+1. Open the camera and photograph a physical surface.
+2. See the camera image repeated in a live 3 × 3 tiled preview.
+3. Adjust seamless deformation, curling, noise and edge blending.
+4. Pause the live preview and inspect the texture at progressively larger repetition levels.
+5. Resume the camera or capture the preserved image.
+6. Import existing photographs and process them using the same algorithms.
+7. Generate Albedo, Normal, Displacement, Roughness and Metallic maps.
+8. Inspect the resulting material on a 3D cube, sphere or plane.
+9. Export individual maps or a complete PBR material package.
+
+The application must be genuinely functional, with real image processing, camera integration, 3D rendering and export operations.
+
+---
+
+# 1. TECHNICAL FOUNDATION
+
+Build a genuine native Android Studio project.
+
+Do not create a website, PWA, React application or browser-based camera interface.
+
+### Development technology
+
+- Kotlin as the primary programming language.
+- Jetpack Compose for the user interface.
+- Native Android View integration where necessary.
+- CameraX for camera preview and image capture.
+- OpenGL ES 2.0 as the baseline GPU rendering technology.
+- Kotlin image-processing components with CPU fallback.
+- AndroidX libraries.
+- Gradle build system.
+- Android Photo Picker and Storage Access Framework where appropriate.
+
+Use stable, compatible dependencies and avoid unnecessary experimental libraries.
+
+### Android compatibility
+
+- Minimum SDK: API 24 (Android 7.0).
+- Compile SDK: API 36.
+- Target SDK: API 36.
+- Explicit compatibility testing for Android 7 and Android 14.
+- Forward compatibility for newer Android versions.
+
+Check API availability before accessing newer Android functionality.
+
+Use runtime permission handling appropriate to each Android version.
+
+Do not require unrestricted storage access unnecessarily.
+
+### Performance
+
+The application must accommodate older Android devices.
+
+Use OpenGL ES 2.0 as the baseline rather than requiring Vulkan or OpenGL ES 3.
+
+Use GPU processing for live previews and CPU fallbacks where necessary.
+
+The preview can use a reduced-resolution processing buffer, but final capture and export must use the highest practical source resolution.
+
+Perform expensive calculations off the main UI thread.
+
+Use background processing, cancellation, progress reporting and memory management.
+
+Do not use deprecated RenderScript.
+
+---
+
+# 2. APPLICATION ORGANISATION
+
+The application has two primary workspaces:
+
+- CAPTURE
+- EDIT
+
+Capture is the default opening workspace.
+
+Capture is for photographing physical surfaces and creating seamless textures directly from the camera.
+
+Edit is for importing existing photographs, resizing, cropping and applying the same seamless-processing algorithms.
+
+Both workspaces must share the same image-processing engine and inspection functionality.
+
+After the texture has been prepared, the user can proceed to the PBR material editor.
+
+Use a dark professional graphics-workstation aesthetic:
+
+- Graphite and charcoal surfaces.
+- Restrained cyan or amber highlights.
+- Subtle borders.
+- Clean typography.
+- Compact toolbars.
+- Carefully spaced controls.
+- Smooth but restrained interface transitions.
+
+The application must be optimised for portrait phones while supporting landscape orientation and tablets.
+
+---
+
+# 3. CAPTURE WORKSPACE – LIVE CAMERA
+
+This is the primary feature of the application.
+
+When Capture opens, initialise the rear camera and display a live image.
+
+Use CameraX Preview and ImageCapture.
+
+The live image must be processed into a repeating texture preview.
+
+Do not merely place a decorative grid over the ordinary camera feed.
+
+## 3.1 Initial 3 × 3 seamless preview
+
+The default preview should contain nine repetitions of the camera image.
+
+The central tile is the primary inspection area.
+
+It should occupy approximately 70% of the available preview stage's visual emphasis.
+
+The eight surrounding tiles should be subdued and partially faded.
+
+Their purpose is to show how the central image repeats beyond its boundaries.
+
+Requirements:
+
+- Central image remains dominant.
+- Surrounding tiles are recognisable but subdued.
+- Every tile updates with the camera.
+- All tiles use consistent texture coordinates.
+- No independent distortion of surrounding tiles.
+- No inconsistent scaling between repetitions.
+- Tile boundaries must correspond to the actual image boundaries.
+
+The central tile should remain visually prominent regardless of screen aspect ratio.
+
+Use GPU texture mapping with repeated or mathematically wrapped texture coordinates.
+
+The 3 × 3 layout is the initial presentation, not a permanent limitation on the renderer.
+
+## 3.2 Camera quality and aspect ratios
+
+Capture the highest practical image resolution supported by the selected camera.
+
+Use CameraX ImageCapture with quality prioritisation and appropriate resolution selection.
+
+Never use a screenshot of the live interface as the final source image.
+
+Capture the full-resolution camera output and process it independently of the preview buffer.
+
+Default capture ratio: 1:1.
+
+Provide:
+
+- 1:1
+- 3:2
+- 2:3
+- 5:4
+- 4:5
+- 16:9
+- 9:16
+
+Changing the aspect ratio should update the crop boundary and tiled preview immediately.
+
+Retain the source image until final cropping and processing have been confirmed.
+
+## 3.3 Capture controls
+
+Place a prominent dedicated shutter button near the bottom centre.
+
+Include a settings dialogue containing:
+
+- Touch-to-capture enable/disable.
+- Capture quality preference.
+- Aspect ratio.
+- Flash settings where supported.
+- Preview appearance.
+- Optional countdown.
+
+Touch-to-capture must be disabled by default.
+
+When enabled, touching the central preview captures the image.
+
+Touching a slider, button or other interface element must never trigger an accidental capture.
+
+The dedicated shutter must always remain available.
+
+---
+
+# 4. PAUSE AND SEAMLESS INSPECTION MODE
+
+Provide a dedicated Pause / Inspect button.
+
+This is an essential part of the application.
+
+The purpose is to allow users to freeze the current image and inspect its repeating pattern without the camera continuing to change.
+
+## 4.1 Pause behaviour
+
+When Pause is selected:
+
+- Freeze the current camera frame.
+- Preserve the current crop.
+- Preserve the selected aspect ratio.
+- Preserve the current seamless-processing parameters.
+- Preserve the current random seed.
+- Preserve the current processed image.
+- Stop live image updates.
+- Suspend unnecessary processing while paused.
+
+The user should be examining precisely the same processed image that was displayed when Pause was selected.
+
+Change the button into a Resume button.
+
+Resume must restore the live camera preview without resetting the user's settings.
+
+Do not confuse pausing the preview with permanently stopping the camera hardware. Manage the camera lifecycle safely.
+
+## 4.2 Expanded repetition inspection
+
+The initial 3 × 3 preview is the default layout, not a fixed limit.
+
+When paused, allow the user to zoom out and reveal more repetitions of the same texture.
+
+Suggested repetition levels:
+
+- 3 × 3
+- 5 × 5
+- 7 × 7
+- 9 × 9
+- 11 × 11
+- Additional levels where performance permits.
+
+These are rendering levels, not separately generated images.
+
+Use the same frozen processed texture for all repetitions.
+
+Do not generate independent image copies.
+
+Use GPU-friendly repeated texture coordinates.
+
+## 4.3 Inspection controls
+
+Provide:
+
+- Pinch-to-zoom.
+- Plus and minus buttons.
+- Pan navigation.
+- Repetition-level selector.
+- Current zoom display.
+- Current repetition count.
+- Reset view.
+- Resume live preview.
+- Exit inspection.
+
+Zooming out reveals more surrounding repetitions.
+
+Zooming in enlarges the central texture.
+
+The user should be able to pan around the repeating image to inspect different regions.
+
+As repetition count increases, allow the surrounding tiles to become more visible.
+
+## 4.4 Inspection exit and instant restoration
+
+This requirement is particularly important.
+
+Inspection mode must be temporary.
+
+Provide a clearly visible inspection toggle or checkbox.
+
+When the user unchecks the inspection option or exits inspection:
+
+**Immediately restore the original live 3 × 3 preview interface.**
+
+Do not make the user manually reduce the repetition count back to 3 × 3.
+
+Do not require a second confirmation dialogue.
+
+Do not reload the application.
+
+Do not reset the camera.
+
+Do not discard any processing parameters.
+
+Do not reset the crop, deformation, noise, randomisation or blending settings.
+
+The transition should be immediate and smooth.
+
+When the inspection state changes from enabled to disabled:
+
+1. Exit the expanded inspection renderer.
+2. Restore the original 3 × 3 presentation.
+3. Restore the central tile's dominant visual emphasis.
+4. Restore the subdued surrounding tiles.
+5. Restore the normal Capture interface controls.
+6. Preserve the current frozen image if still paused.
+7. Resume the live camera only when the user explicitly selects Resume.
+
+Inspection mode and camera pause must therefore be treated as separate states.
+
+Exiting inspection does not automatically resume the camera.
+
+## 4.5 Full-resolution capture from inspection
+
+Provide a dedicated Capture / Use Frame action.
+
+It must use the preserved full-resolution source frame.
+
+Never capture the tiled screen preview.
+
+Apply the final selected image-processing parameters to the full-resolution source.
+
+Allow the user to proceed to final texture processing without having to restart the camera.
+
+---
+
+# 5. SEAMLESS TRANSFORMATION ENGINE
+
+Provide a collapsible adjustment panel.
+
+Include the following controls.
+
+### Curl / Edge Deformation
+
+Changes regular image boundaries into winding, snaking or irregular forms.
+
+The purpose is to introduce controlled deformation that makes repetition less visually obvious.
+
+### Curl Frequency
+
+Controls how frequently the image boundary bends.
+
+### Curl Intensity
+
+Controls the strength of the deformation.
+
+### Noise Amount
+
+Controls the intensity of irregular variation.
+
+### Noise Scale
+
+Controls the size and distribution of the noise.
+
+### Randomisation
+
+Include a Randomise button.
+
+Allow the user to lock a successful random seed and reproduce the same result.
+
+### Seam Blend Level
+
+Provide separate minus and plus buttons.
+
+The numeric level should be directly selectable through a dialogue.
+
+Allowed values: 0–5.
+
+Level definitions:
+
+- 0: No additional blending.
+- 1: Light edge bleed.
+- 2: Stronger overlap and transition feathering.
+- 3: Multiscale blending.
+- 4: Extensive local seam correction.
+- 5: Maximum iterative seam repair.
+
+Provide additional blend width and softness controls.
+
+This must be a genuine image-processing operation, not a whole-image blur.
+
+Retain the original central image detail wherever possible.
+
+## 5.1 Seamless algorithm requirements
+
+Use tileable mathematical deformation and periodic noise.
+
+The processing pipeline must:
+
+1. Receive the original image.
+2. Apply the selected crop.
+3. Generate a periodic deformation field.
+4. Apply curl and noise settings.
+5. Apply selected edge bleed and blending.
+6. Generate a tileable output.
+7. Render the resulting image in the repeated preview.
+
+The algorithm must account for both horizontal and vertical boundaries.
+
+Use consistent periodic coordinates to prevent new discontinuities.
+
+Implement an actual iterative seam-correction process.
+
+Do not promise that every source photograph can become perfectly seamless. Provide controls for improving difficult images.
+
+Provide before-and-after comparison and Reset.
+
+---
+
+# 6. EDIT WORKSPACE – IMAGE IMPORT
+
+Allow users to import photographs from their devices.
+
+Use Android Photo Picker with a document-picker fallback.
+
+After selecting an image, open a dedicated cropping interface.
+
+Provide:
+
+- Real-time resizing.
+- Image repositioning.
+- Zoom.
+- Aspect-ratio selection.
+- Crop boundary.
+- 3 × 3 tiled preview.
+- Confirm.
+- Reset.
+- Return to original.
+
+The crop should remain non-destructive.
+
+After confirmation, expose the same seamless-processing controls as Capture.
+
+The imported image must support the same Pause / Inspect functionality.
+
+The user should be able to freeze the processed result and expand the repetition count for examination.
+
+The same instant restoration rule applies: disabling inspection immediately returns to the original 3 × 3 layout.
+
+Allow the user to return to cropping without importing the photograph again.
+
+---
+
+# 7. PBR MATERIAL EDITOR
+
+After the seamless texture is prepared, provide a dedicated PBR material production workspace.
+
+The central component is a functioning 3D material viewer.
+
+Provide three preview objects:
+
+- Cube.
+- Sphere.
+- Plane.
+
+Include:
+
+- Rotation and orbit.
+- Zoom.
+- Studio lighting.
+- Realistic material response.
+- Live map updates.
+
+The selected object must display the generated PBR material.
+
+The 3D viewer must be genuinely interactive.
+
+---
+
+# 8. RESPONSIVE PBR ACCORDION ARCHITECTURE
+
+The PBR workspace must have two intelligently selected interface layouts.
+
+Do not force the same interface arrangement onto small phones and large tablets.
+
+The four PBR map editors must retain the same functionality in both layouts.
+
+## 8.1 Mobile portrait layout – four-panel arrangement
+
+On mobile phones in portrait orientation, create a compact four-panel accordion arrangement.
+
+The four accordions should be positioned around the central working area conceptually as follows:
+
+<escape>┌──────────────────┬──────────────────┐
+│ TOP LEFT         │ TOP RIGHT        │
+│ ALBEDO           │ NORMAL           │
+├──────────────────┼──────────────────┤
+│ BOTTOM LEFT      │ BOTTOM RIGHT     │
+│ DISPLACEMENT     │ ROUGHNESS /      │
+│                  │ METALLIC         │
+└──────────────────┴──────────────────┘</escape>
+
+The four panels should be compact, with their primary purpose being to provide quick access to the corresponding maps.
+
+Each panel should show:
+
+- Icon.
+- Map name.
+- Small preview thumbnail.
+- Individual export button.
+- Expand/collapse control.
+
+The central 3D viewer should remain the primary working area.
+
+On a phone, the panels may be displayed as compact accordion cards beneath or around the viewer, depending on available screen dimensions.
+
+Use a responsive arrangement that avoids overcrowding the actual 3D viewer.
+
+When a panel is expanded, provide its controls in a dedicated editing state.
+
+When the image thumbnail is selected, replace the 3D viewer with the selected 2D map editor.
+
+Provide a clear Close action.
+
+Closing the editor must immediately restore the 3D viewer and return the selected accordion to its compact state.
+
+Do not attempt to squeeze four fully expanded control panels onto a mobile screen.
+
+## 8.2 Tablet and large-screen layout
+
+When sufficient screen width and height are available, use a more spacious workstation layout.
+
+The four accordion panels should occupy the four corners of the main working region:
+
+- Top left: Albedo.
+- Top right: Normal.
+- Bottom left: Displacement.
+- Bottom right: Roughness and Metallic.
+
+Position the 3D viewer centrally.
+
+The central viewer should have sufficient space for the cube, sphere or plane.
+
+The four corner panels should remain independently accessible.
+
+Allow panels to expand to reveal controls without unnecessarily covering the central viewer.
+
+Use the available screen dimensions to determine the appropriate layout.
+
+Do not use a hardcoded tablet device list alone. Base layout selection on available window size and usable space.
+
+Support portrait tablets, landscape tablets and foldable devices.
+
+## 8.3 Responsive transition
+
+When the application window changes size:
+
+- Recalculate the available workspace.
+- Switch between mobile and large-screen layouts when appropriate.
+- Preserve all selected map settings.
+- Preserve the current material.
+- Preserve the selected preview object.
+- Preserve generated maps.
+- Avoid resetting the editor.
+
+The layout must adapt smoothly without clipping or overlapping controls.
+
+---
+
+# 9. FOUR PBR MAP ACCORDIONS
+
+## 9.1 Top-left – Albedo / Colour
+
+Provide:
+
+- Hue.
+- Saturation.
+- Lightness.
+- Input black level.
+- Input white level.
+- Gamma / midtones.
+- Output black level.
+- Output white level.
+- Reset.
+
+Implement Levels-style tonal adjustment.
+
+The generated albedo should retain the important colour information of the source image.
+
+Do not accidentally modify the other PBR maps when adjusting albedo.
+
+## 9.2 Top-right – Normal Map
+
+Generate a real normal map using image-gradient calculations such as Sobel or Scharr.
+
+Provide:
+
+- Normal strength.
+- Fine detail.
+- Smoothing.
+- Contrast.
+- Invert green channel.
+- DirectX / OpenGL convention.
+- Reset.
+- Regenerate.
+
+Display the actual generated normal image.
+
+Connect the resulting map to the 3D material.
+
+## 9.3 Bottom-left – Displacement / Height
+
+Generate a height map from the source image using luminance and tonal processing.
+
+Provide:
+
+- Height scale.
+- Midpoint.
+- Contrast.
+- Brightness.
+- Black and white levels.
+- Fine detail.
+- Smoothing.
+- Invert height.
+- Reset.
+- Regenerate.
+
+Show the generated map.
+
+Allow the user to inspect its effect on the 3D material.
+
+Where actual geometric displacement is not supported by the selected rendering path, provide a clearly identified height or parallax approximation.
+
+## 9.4 Bottom-right – Roughness and Metallic
+
+This accordion contains two independent maps.
+
+### Roughness
+
+Generate a procedural roughness map.
+
+Provide:
+
+- Base roughness.
+- Roughness contrast.
+- Fine surface variation.
+- Large-scale variation.
+- Highlight behaviour.
+- Smoothing.
+- Invert.
+
+### Metallic
+
+Generate a separate metallic map.
+
+Provide:
+
+- Metallic amount.
+- Mask strength.
+- Threshold.
+- Contrast.
+- Variation.
+- Reset.
+- Regenerate.
+
+Do not automatically assume bright areas are metallic.
+
+Allow the user to determine which regions behave as metallic surfaces.
+
+The roughness and metallic maps must influence the 3D material's reflective appearance.
+
+The user should be able to distinguish smooth reflective surfaces from rough, less reflective surfaces.
+
+All procedural controls must actually generate or modify image data.
+
+---
+
+# 10. INDIVIDUAL MAP EDITING MODE
+
+Each accordion must support two ways of interaction:
+
+1. Expand the accordion to access its controls.
+2. Tap its image preview to open a dedicated 2D editing view.
+
+When the image preview is tapped:
+
+- Replace the central 3D viewer with the selected map.
+- Display the selected image at a useful size.
+- Show the relevant map controls.
+- Preserve all other maps.
+- Allow the user to inspect and adjust the map.
+
+Provide a Close control.
+
+When Close is selected:
+
+- Remove the dedicated 2D editing view.
+- Restore the 3D viewer.
+- Return the accordion to its compact icon-and-name state.
+- Refresh the material preview with the latest settings.
+
+Only one dedicated map-editing view should occupy the primary viewing area at a time.
+
+---
+
+# 11. IMAGE-PROCESSING ARCHITECTURE
+
+Keep the systems independent and maintainable.
+
+Create dedicated modules for:
+
+- Camera capture.
+- Live camera rendering.
+- Tile repetition.
+- Inspection mode.
+- Crop and image transformation.
+- Periodic deformation.
+- Tileable noise.
+- Edge blending.
+- Albedo processing.
+- Normal generation.
+- Height generation.
+- Roughness generation.
+- Metallic generation.
+- 3D material rendering.
+- Export.
+- Project settings.
+
+Maintain a common source image and crop definition for all PBR maps.
+
+Retain processing parameters so that the user can regenerate maps without starting over.
+
+Use deterministic generation when a random seed is locked.
+
+Use appropriate background execution and progress indicators for larger images.
+
+Handle memory limitations and unsupported image formats gracefully.
+
+---
+
+# 12. EXPORT WORKSPACE
+
+Provide individual map export and complete material export.
+
+## 12.1 Individual export
+
+Each accordion must have an individual export button.
+
+Allow export of:
+
+- Albedo.
+- Normal.
+- Displacement.
+- Roughness.
+- Metallic.
+
+Roughness and Metallic must have separate export actions despite sharing one accordion.
+
+## 12.2 Overall export
+
+Provide one prominent overall Export button.
+
+Open a dialogue containing:
+
+- Output resolution.
+- Output format.
+- Destination.
+- File naming.
+- Include original source.
+- Include material settings.
+- Include preview image.
+
+Available resolutions:
+
+- 512 × 512.
+- 1024 × 1024.
+- 2048 × 2048.
+- 4096 × 4096, where supported.
+- Source resolution.
+
+Use PNG for lossless PBR maps.
+
+Allow JPEG as an optional Albedo format.
+
+All maps must have identical output dimensions.
+
+## 12.3 Material package
+
+Export a ZIP containing:
+
+- Albedo.png
+- Normal.png
+- Displacement.png
+- Roughness.png
+- Metallic.png
+- material-settings.json
+
+Optionally include the original source image and a preview.
+
+The JSON file must contain:
+
+- Image dimensions.
+- Crop ratio.
+- Seamless algorithm settings.
+- Deformation parameters.
+- Noise settings.
+- Random seed.
+- Blending level.
+- Albedo settings.
+- Normal settings.
+- Height settings.
+- Roughness settings.
+- Metallic settings.
+
+The ZIP must contain the actual generated maps, never placeholders or thumbnails.
+
+Use MediaStore and Storage Access Framework appropriately for the Android version.
+
+---
+
+# 13. UI AND UX REQUIREMENTS
+
+### Capture interface
+
+- Compact top navigation.
+- Camera settings.
+- Large central 3 × 3 tiled preview.
+- Faded surrounding tiles.
+- Aspect-ratio selection.
+- Expandable seamless controls.
+- Dedicated Pause / Inspect button.
+- Dedicated Capture button.
+- Resume control.
+- Inspection repetition controls.
+
+### Edit interface
+
+- Image import.
+- Crop and resize.
+- Aspect-ratio controls.
+- Live 3 × 3 preview.
+- Seamless adjustment controls.
+- Pause / Inspect.
+- Confirm and reset.
+
+### PBR interface
+
+- Material title.
+- Central interactive 3D viewer.
+- Cube, sphere and plane selection.
+- Four map accordions.
+- Mobile and tablet layouts.
+- Individual map editing.
+- Individual export.
+- Overall export.
+
+All controls must work.
+
+Avoid:
+
+- Sliders overflowing their containers.
+- Buttons overlapping image previews.
+- Unnecessary empty space.
+- Unreadable text.
+- Decorative controls without functionality.
+- Static 3D mockups.
+- Fake progress indicators.
+
+Use smooth, restrained transitions.
+
+---
+
+# 14. QUALITY ASSURANCE
+
+Create automated tests for:
+
+1. Aspect-ratio cropping.
+2. Periodic UV wrapping.
+3. Tileable deformation.
+4. Random seed reproducibility.
+5. Seam blending levels 0–5.
+6. Image dimension preservation.
+7. Inspection repetition counts.
+8. Inspection exit and 3 × 3 restoration.
+9. Pause and resume state preservation.
+10. Normal generation.
+11. Height generation.
+12. Roughness generation.
+13. Metallic generation.
+14. Export creation.
+15. PBR map dimension consistency.
+
+Test with synthetic patterns that make edge discontinuities easy to recognise.
+
+Check that increasing repetition levels does not change the underlying source image.
+
+Verify that exiting inspection restores the correct 3 × 3 interface without changing the frozen texture or its settings.
+
+Test Android API 24 and API 34 compatibility.
+
+Test on a recent Android emulator or physical device.
+
+Do not claim successful testing without actual execution.
+
+---
+
+# 15. GITHUB ACTIONS – AUTOMATED ANDROID BUILD
+
+Create the following workflow:
+
+`.github/workflows/android.yml`
+
+Use this as the predefined build-action reference.
+
+```yaml
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and Test Android App
+    runs-on: ubuntu-latest
+
+    env:
+      ANDROID_COMPILE_SDK: '36'
+      ANDROID_BUILD_TOOLS: '36.0.0'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Verify environment
+        run: |
+          java -version
+          ./gradlew --version
+          sdkmanager --list_installed
+
+      - name: Build and test application
+        run: |
+          ./gradlew --no-daemon clean \
+            testDebugUnitTest \
+            lintDebug \
+            assembleDebug \
+            assembleRelease \
+            bundleRelease
+
+      - name: Upload Android artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seamless-texture-studio-android-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            app/build/reports/lint-results-debug.html
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14
+```
+
+### Workflow requirements
+
+- Create the complete Gradle wrapper.
+- Ensure all workflow tasks match the actual project.
+- Use compatible Java and Android SDK versions.
+- Produce a debug APK.
+- Produce a release APK.
+- Produce a release AAB.
+- Upload available build outputs as downloadable GitHub Actions artifacts.
+- Keep release signing optional until signing credentials are configured.
+- Never commit private signing keys.
+- Correct workflow failures rather than leaving broken automation.
+
+The workflow must be committed as part of the project.
+
+---
+
+# 16. PROJECT DOCUMENTATION
+
+Maintain the following files:
+
+- README.md
+- DEVELOPMENT.md
+- IMAGE_PROCESSING.md
+- PBR_SYSTEM.md
+- ANDROID_COMPATIBILITY.md
+- BUILD_AND_RELEASE.md
+- ROADMAP.md
+- CHANGELOG.md
+
+Document:
+
+- Architecture.
+- Image-processing algorithms.
+- Seamless preview implementation.
+- Inspection mode.
+- PBR map generation.
+- Android compatibility.
+- Build instructions.
+- Known limitations.
+- Completed features.
+- Outstanding work.
+
+Maintain a clear development handover for future AI coding agents.
+
+Do not delete useful documentation during development.
+
+---
+
+# 17. DEVELOPMENT PRIORITIES
+
+Develop in this order:
+
+**Phase 1 – Foundation**
+- Native Android project.
+- Gradle configuration.
+- Application navigation.
+- Camera permissions.
+- Android compatibility.
+
+**Phase 2 – Camera and preview**
+- CameraX integration.
+- Full-resolution capture.
+- 3 × 3 live tiled preview.
+- Central tile emphasis.
+
+**Phase 3 – Seamless image engine**
+- Periodic deformation.
+- Curl controls.
+- Tileable noise.
+- Randomisation.
+- Seam blending levels.
+
+**Phase 4 – Inspection**
+- Pause and Resume.
+- Expanded repetition levels.
+- Zoom and pan.
+- Inspection state.
+- Instant restoration to 3 × 3.
+
+**Phase 5 – Image editing**
+- Image import.
+- Crop and resize.
+- Shared seamless-processing engine.
+
+**Phase 6 – PBR editor**
+- Interactive 3D viewer.
+- Responsive four-panel accordion.
+- Albedo.
+- Normal.
+- Displacement.
+- Roughness.
+- Metallic.
+
+**Phase 7 – Export**
+- Individual map exports.
+- Complete ZIP package.
+- Material JSON.
+
+**Phase 8 – Quality assurance**
+- Automated tests.
+- Android compatibility.
+- Performance optimisation.
+- GitHub Actions.
+- Documentation.
+
+---
+
+# 18. FINAL DEVELOPMENT INSTRUCTIONS
+
+Do not stop after generating a visual mockup.
+
+Build a complete, functional native Android application.
+
+The camera must work.
+
+The tiled preview must actually repeat the camera image.
+
+The seamless algorithms must modify real image data.
+
+The Pause / Inspect mode must freeze the image and permit expanded repetition inspection.
+
+Disabling inspection must instantly restore the original 3 × 3 interface.
+
+The PBR maps must be genuinely generated.
+
+The 3D viewer must display the actual material.
+
+The export system must produce usable files.
+
+The GitHub Actions workflow must build the actual Android project.
+
+Do not substitute essential functions with decorative controls or placeholder images.
+
+Do not claim functionality that has not been implemented.
+
+Prioritise a stable and maintainable architecture over unnecessary complexity.
+
+When a feature requires a more advanced implementation, build the best practical version and document any limitations.
+
+**THE MOST IMPORTANT PRODUCT PRINCIPLE:**
+
+Seamless Texture Studio must make it possible to photograph an ordinary physical surface, immediately inspect its repeating appearance, refine its seamlessness, and transform it into a complete PBR material without requiring a separate desktop application.
+
+The camera and seamless inspection experience are the defining features. The PBR workspace is the production environment that completes the workflow.

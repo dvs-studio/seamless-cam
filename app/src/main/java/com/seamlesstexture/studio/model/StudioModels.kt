@@ -1,0 +1,268 @@
+package com.seamlesstexture.studio.model
+
+import kotlinx.serialization.Serializable
+
+enum class WorkspaceTab(val label: String) {
+    CAPTURE("Capture"),
+    EDIT("Edit"),
+    PBR("PBR"),
+    PROJECTS("Projects")
+}
+
+@Serializable
+enum class AspectRatioOption(
+    val label: String,
+    val ratioWidth: Int,
+    val ratioHeight: Int
+) {
+    SQUARE_1_1("1:1", 1, 1),
+    RATIO_3_2("3:2", 3, 2),
+    RATIO_2_3("2:3", 2, 3),
+    RATIO_5_4("5:4", 5, 4),
+    RATIO_4_5("4:5", 4, 5),
+    RATIO_16_9("16:9", 16, 9),
+    RATIO_9_16("9:16", 9, 16);
+
+    val aspectRatio: Float
+        get() = ratioWidth.toFloat() / ratioHeight.toFloat()
+}
+
+@Serializable
+enum class FlashPreference(val label: String) {
+    OFF("Off"),
+    ON("On"),
+    AUTO("Auto")
+}
+
+@Serializable
+enum class CaptureQuality(val label: String) {
+    HIGH_QUALITY("Max Quality"),
+    BALANCED("Balanced")
+}
+
+@Serializable
+data class CameraSettingsState(
+    val touchToCapture: Boolean = false,
+    val quality: CaptureQuality = CaptureQuality.HIGH_QUALITY,
+    val aspectRatio: AspectRatioOption = AspectRatioOption.SQUARE_1_1,
+    val flash: FlashPreference = FlashPreference.OFF,
+    val surroundingTileOpacity: Float = 0.34f,
+    val showTileBoundaries: Boolean = true,
+    val countdownSeconds: Int = 0
+)
+
+@Serializable
+data class CropSpec(
+    val aspectRatio: AspectRatioOption = AspectRatioOption.SQUARE_1_1,
+    val zoom: Float = 1.0f,
+    val panX: Float = 0.0f,
+    val panY: Float = 0.0f
+)
+
+@Serializable
+data class SeamlessParams(
+    val curlFrequency: Float = 2.0f,
+    val curlIntensity: Float = 0.0f,
+    val noiseAmount: Float = 0.0f,
+    val noiseScale: Float = 4.0f,
+    val seed: Long = 1337L,
+    val seedLocked: Boolean = false,
+    val seamBlendLevel: Int = 2,
+    val blendWidth: Float = 0.18f,
+    val blendSoftness: Float = 0.65f
+) {
+    fun clamped(): SeamlessParams = copy(
+        curlFrequency = curlFrequency.coerceIn(1.0f, 12.0f),
+        curlIntensity = curlIntensity.coerceIn(0.0f, 1.0f),
+        noiseAmount = noiseAmount.coerceIn(0.0f, 1.0f),
+        noiseScale = noiseScale.coerceIn(1.0f, 24.0f),
+        seamBlendLevel = seamBlendLevel.coerceIn(0, 5),
+        blendWidth = blendWidth.coerceIn(0.02f, 0.45f),
+        blendSoftness = blendSoftness.coerceIn(0.05f, 1.0f)
+    )
+}
+
+data class PauseInspectState(
+    val isCameraPaused: Boolean = false,
+    val isInspectionEnabled: Boolean = false,
+    val repetitionCount: Int = 3,
+    val zoom: Float = 1.0f,
+    val panX: Float = 0.0f,
+    val panY: Float = 0.0f
+) {
+    companion object {
+        val AVAILABLE_REPETITIONS = listOf(3, 5, 7, 9, 11, 13)
+    }
+
+    fun enableInspection(): PauseInspectState = copy(
+        isCameraPaused = true,
+        isInspectionEnabled = true,
+        repetitionCount = if (repetitionCount < 5) 5 else repetitionCount,
+        zoom = if (zoom >= 1.0f) 0.6f else zoom
+    )
+
+    fun exitInspectionInstantRestore(): PauseInspectState = copy(
+        isInspectionEnabled = false,
+        repetitionCount = 3,
+        zoom = 1.0f,
+        panX = 0.0f,
+        panY = 0.0f
+        // Note: isCameraPaused intentionally preserved so exiting inspection never auto-resumes camera
+    )
+
+    fun resumeLiveCamera(): PauseInspectState = copy(
+        isCameraPaused = false,
+        isInspectionEnabled = false,
+        repetitionCount = 3,
+        zoom = 1.0f,
+        panX = 0.0f,
+        panY = 0.0f
+    )
+}
+
+@Serializable
+enum class PreviewGeometry(val label: String) {
+    CUBE("Cube"),
+    SPHERE("Sphere"),
+    PLANE("Plane")
+}
+
+enum class PbrMapType(val title: String, val fileBaseName: String) {
+    ALBEDO("Albedo", "Albedo"),
+    NORMAL("Normal", "Normal"),
+    DISPLACEMENT("Displacement", "Displacement"),
+    ROUGHNESS("Roughness", "Roughness"),
+    METALLIC("Metallic", "Metallic")
+}
+
+enum class PbrAccordionSlot(val title: String) {
+    TOP_LEFT_ALBEDO("Albedo"),
+    TOP_RIGHT_NORMAL("Normal"),
+    BOTTOM_LEFT_DISPLACEMENT("Displacement"),
+    BOTTOM_RIGHT_SURFACE("Roughness / Metallic")
+}
+
+@Serializable
+enum class NormalConvention(val label: String) {
+    OPENGL("OpenGL (+Y)"),
+    DIRECTX("DirectX (-Y)")
+}
+
+@Serializable
+enum class NormalOperator(val label: String) {
+    SOBEL("Sobel"),
+    SCHARR("Scharr")
+}
+
+@Serializable
+data class AlbedoParams(
+    val hueShift: Float = 0.0f,
+    val saturation: Float = 1.0f,
+    val lightness: Float = 0.0f,
+    val inputBlack: Float = 0.0f,
+    val inputWhite: Float = 1.0f,
+    val gamma: Float = 1.0f,
+    val outputBlack: Float = 0.0f,
+    val outputWhite: Float = 1.0f
+)
+
+@Serializable
+data class NormalParams(
+    val strength: Float = 2.5f,
+    val fineDetail: Float = 0.35f,
+    val smoothing: Float = 0.15f,
+    val contrast: Float = 1.0f,
+    val invertGreen: Boolean = false,
+    val convention: NormalConvention = NormalConvention.OPENGL,
+    val operator: NormalOperator = NormalOperator.SCHARR
+)
+
+@Serializable
+data class HeightParams(
+    val heightScale: Float = 0.5f,
+    val midpoint: Float = 0.5f,
+    val contrast: Float = 1.0f,
+    val brightness: Float = 0.0f,
+    val blackLevel: Float = 0.0f,
+    val whiteLevel: Float = 1.0f,
+    val fineDetail: Float = 0.3f,
+    val smoothing: Float = 0.1f,
+    val invertHeight: Boolean = false
+)
+
+@Serializable
+data class RoughnessParams(
+    val baseRoughness: Float = 0.55f,
+    val contrast: Float = 1.1f,
+    val fineVariation: Float = 0.25f,
+    val largeVariation: Float = 0.2f,
+    val highlightBehavior: Float = 0.5f,
+    val smoothing: Float = 0.1f,
+    val invert: Boolean = false
+)
+
+@Serializable
+data class MetallicParams(
+    val metallicAmount: Float = 0.0f,
+    val maskStrength: Float = 0.6f,
+    val threshold: Float = 0.62f,
+    val contrast: Float = 1.2f,
+    val variation: Float = 0.15f
+)
+
+@Serializable
+data class PbrMaterialSettings(
+    val albedo: AlbedoParams = AlbedoParams(),
+    val normal: NormalParams = NormalParams(),
+    val height: HeightParams = HeightParams(),
+    val roughness: RoughnessParams = RoughnessParams(),
+    val metallic: MetallicParams = MetallicParams()
+)
+
+@Serializable
+enum class ExportResolution(val label: String, val sizePx: Int?) {
+    RES_512("512 × 512", 512),
+    RES_1024("1024 × 1024", 1024),
+    RES_2048("2048 × 2048", 2048),
+    RES_4096("4096 × 4096", 4096),
+    SOURCE("Source Resolution", null)
+}
+
+@Serializable
+enum class AlbedoFormat(val label: String, val extension: String) {
+    PNG("PNG (Lossless)", "png"),
+    JPEG("JPEG (Albedo only)", "jpg")
+}
+
+data class ExportConfig(
+    val materialName: String = "SurfaceMaterial",
+    val resolution: ExportResolution = ExportResolution.RES_1024,
+    val albedoFormat: AlbedoFormat = AlbedoFormat.PNG,
+    val includeOriginalSource: Boolean = false,
+    val includeMaterialSettings: Boolean = true,
+    val includePreviewImage: Boolean = true
+)
+
+@Serializable
+data class MaterialSettingsPackage(
+    val materialName: String,
+    val outputWidth: Int,
+    val outputHeight: Int,
+    val cropSpec: CropSpec,
+    val seamlessParams: SeamlessParams,
+    val pbrSettings: PbrMaterialSettings,
+    val exportedAtEpochMs: Long
+)
+
+@Serializable
+data class SavedProjectRecord(
+    val id: String,
+    val name: String,
+    val updatedAtEpochMs: Long,
+    val sourceWidth: Int,
+    val sourceHeight: Int,
+    val cropSpec: CropSpec,
+    val seamlessParams: SeamlessParams,
+    val pbrSettings: PbrMaterialSettings,
+    val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE
+)

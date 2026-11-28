@@ -1,0 +1,199 @@
+package com.seamlesstexture.studio
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.seamlesstexture.studio.model.WorkspaceTab
+import com.seamlesstexture.studio.ui.screens.CaptureScreen
+import com.seamlesstexture.studio.ui.screens.EditScreen
+import com.seamlesstexture.studio.ui.screens.PbrScreen
+import com.seamlesstexture.studio.ui.screens.ProjectsScreen
+import com.seamlesstexture.studio.ui.theme.SeamlessTextureStudioTheme
+import com.seamlesstexture.studio.ui.theme.StudioColors
+import com.seamlesstexture.studio.viewmodel.StudioViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            SeamlessTextureStudioTheme {
+                SeamlessTextureStudioApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
+        }
+    }
+
+    Scaffold(
+        containerColor = StudioColors.BgCharcoal,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudioColors.BgCharcoal)
+            .safeDrawingPadding()
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Compact Top Workstation Navigation
+                TopWorkspaceBar(
+                    activeTab = state.activeTab,
+                    onSelectTab = { viewModel.selectTab(it) }
+                )
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (state.activeTab) {
+                        WorkspaceTab.CAPTURE -> CaptureScreen(state = state, viewModel = viewModel)
+                        WorkspaceTab.EDIT -> EditScreen(state = state, viewModel = viewModel)
+                        WorkspaceTab.PBR -> PbrScreen(state = state, viewModel = viewModel)
+                        WorkspaceTab.PROJECTS -> ProjectsScreen(state = state, viewModel = viewModel)
+                    }
+                }
+            }
+
+            // Real Background Processing Progress Overlay
+            if (state.isBusy) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(StudioColors.BgCharcoal.copy(alpha = 0.78f))
+                        .clickable(enabled = false) {},
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        color = StudioColors.SurfaceGraphite,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, StudioColors.AccentCyan),
+                        modifier = Modifier
+                            .fillMaxWidth(0.8f)
+                            .padding(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = state.busyLabel.ifEmpty { "Processing…" },
+                                color = StudioColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            LinearProgressIndicator(
+                                progress = { state.busyProgress.coerceIn(0f, 1f) },
+                                color = StudioColors.AccentCyan,
+                                trackColor = StudioColors.BorderSubtle,
+                                modifier = Modifier.fillMaxWidth().height(6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopWorkspaceBar(
+    activeTab: WorkspaceTab,
+    onSelectTab: (WorkspaceTab) -> Unit
+) {
+    Surface(
+        color = StudioColors.SurfaceGraphite,
+        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "STS",
+                color = StudioColors.AccentCyan,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.width(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WorkspaceTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (selected) StudioColors.AccentCyan.copy(alpha = 0.18f)
+                                else StudioColors.SurfaceElevated
+                            )
+                            .clickable { onSelectTab(tab) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = tab.label,
+                            color = if (selected) StudioColors.AccentCyan else StudioColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

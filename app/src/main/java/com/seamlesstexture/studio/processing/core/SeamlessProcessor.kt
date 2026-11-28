@@ -1,0 +1,49 @@
+package com.seamlesstexture.studio.processing.core
+
+import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.SeamlessParams
+
+/**
+ * Shared seamless-processing pipeline used by both Capture and Edit workspaces.
+ * Order: Source -> Non-destructive Crop -> Periodic Deformation + Noise -> Seam Blend (Levels 0-5).
+ */
+object SeamlessProcessor {
+
+    fun process(
+        source: PixelBuffer,
+        cropSpec: CropSpec,
+        params: SeamlessParams,
+        targetWidth: Int? = null,
+        targetHeight: Int? = null,
+        onProgress: ((Float) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): PixelBuffer {
+        val clampedParams = params.clamped()
+        onProgress?.invoke(0.05f)
+        val cropped = CropEngine.applyCrop(
+            source = source,
+            cropSpec = cropSpec,
+            targetWidth = targetWidth,
+            targetHeight = targetHeight
+        )
+        if (isCancelled?.invoke() == true) return cropped
+
+        onProgress?.invoke(0.25f)
+        val deformed = PeriodicDeformation.applyPeriodicDeformation(
+            source = cropped,
+            params = clampedParams,
+            onProgress = { p -> onProgress?.invoke(0.25f + p * 0.35f) },
+            isCancelled = isCancelled
+        )
+        if (isCancelled?.invoke() == true) return deformed
+
+        val blended = SeamBlender.blendSeams(
+            source = deformed,
+            params = clampedParams,
+            onProgress = { p -> onProgress?.invoke(0.60f + p * 0.40f) },
+            isCancelled = isCancelled
+        )
+        onProgress?.invoke(1.0f)
+        return blended
+    }
+}

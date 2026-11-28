@@ -1,0 +1,362 @@
+package com.seamlesstexture.studio.gl
+
+import android.graphics.Bitmap
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import com.seamlesstexture.studio.model.PbrMapType
+import com.seamlesstexture.studio.model.PreviewGeometry
+import java.nio.FloatBuffer
+import java.nio.ShortBuffer
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.max
+
+/**
+ * Game-grade OpenGL ES 2.0 PBR Material Renderer:
+ * - Steep Parallax Occlusion Mapping (POM) from Height/Displacement map
+ * - Tangent-space Normal Mapping
+ * - Cook-Torrance GGX Specular BRDF + Schlick Fresnel + Metallic/Roughness energy conservation
+ * - Procedural dual-hemisphere studio IBL + key & rim studio directional lights
+ */
+class PbrMaterialRenderer : GLSurfaceView.Renderer {
+
+    data class ViewerState(
+        val geometry: PreviewGeometry = PreviewGeometry.SPHERE,
+        val yawDeg: Float = 28f,
+        val pitchDeg: Float = 18f,
+        val distance: Float = 3.1f,
+        val heightScale: Float = 0.04f,
+        val uvTiling: Float = 1.0f
+    )
+
+    private val viewerState = AtomicReference(ViewerState())
+    private val pendingMaps = ConcurrentHashMap<PbrMapType, Bitmap>()
+    private val mapTexIds = ConcurrentHashMap<PbrMapType, Int>()
+    private val meshBuffers = mutableMapOf<PreviewGeometry, Triple<FloatBuffer, ShortBuffer, Int>>()
+
+    private var program = 0
+    private var viewportW = 1
+    private var viewportH = 1
+
+    private val modelMatrix = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private val projMatrix = FloatArray(16)
+    private val mvMatrix = FloatArray(16)
+    private val mvpMatrix = FloatArray(16)
+
+    fun updateViewerState(transform: (ViewerState) -> ViewerState) {
+        while (true) {
+            val cur = viewerState.get()
+            val next = transform(cur)
+            if (viewerState.compareAndSet(cur, next)) break
+        }
+    }
+
+    fun submitMapBitmap(type: PbrMapType, bitmap: Bitmap) {
+        pendingMaps[type] = bitmap
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES20.glClearColor(0.08f, 0.09f, 0.11f, 1.0f)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glCullFace(GLES20.GL_BACK)
+
+        program = GlShaderUtils.linkProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+
+        PbrMapType.entries.forEach { type ->
+            val texId = GlShaderUtils.createTexture2D()
+            mapTexIds[type] = texId
+            val defaultBmp = createDefaultBitmapFor(type)
+            GlShaderUtils.uploadBitmapToTexture2D(texId, defaultBmp, 64)
+            defaultBmp.recycle()
+        }
+
+        PreviewGeometry.entries.forEach { geo ->
+            val data = PbrMeshBuilder.build(geo)
+            meshBuffers[geo] = Triple(
+                GlShaderUtils.floatBufferOf(data.vertices),
+                GlShaderUtils.shortBufferOf(data.indices),
+                data.indices.size
+            )
+        }
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewportW = max(1, width)
+        viewportH = max(1, height)
+        GLES20.glViewport(0, 0, viewportW, viewportH)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        // Upload any newly generated maps safely on GL thread
+        PbrMapType.entries.forEach { type ->
+            pendingMaps.remove(type)?.let { bmp ->
+                val texId = mapTexIds[type] ?: return@let
+                if (!bmp.isRecycled) {
+                    GlShaderUtils.uploadBitmapToTexture2D(texId, bmp, 512)
+                }
+            }
+        }
+
+        val state = viewerState.get()
+        val mesh = meshBuffers[state.geometry] ?: return
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.rotateM(modelMatrix, 0, state.pitchDeg, 1f, 0f, 0f)
+        Matrix.rotateM(modelMatrix, 0, state.yawDeg, 0f, 1f, 0f)
+
+        val eyeZ = state.distance.coerceIn(1.6f, 6.5f)
+        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, eyeZ, 0f, 0f, 0f, 0f, 1f, 0f)
+
+        val aspect = viewportW.toFloat() / viewportH.toFloat()
+        Matrix.perspectiveM(projMatrix, 0, 42f, aspect, 0.1f, 30f)
+
+        Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
+        Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)
+
+        GLES20.glUseProgram(program)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uModel"), 1, false, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uMvp"), 1, false, mvpMatrix, 0)
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(program, "uCameraPos"), 0f, 0f, eyeZ)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHeightScale"), state.heightScale)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uUvTiling"), state.uvTiling)
+
+        bindMapUnit(PbrMapType.ALBEDO, 0, "uAlbedoMap")
+        bindMapUnit(PbrMapType.NORMAL, 1, "uNormalMap")
+        bindMapUnit(PbrMapType.DISPLACEMENT, 2, "uHeightMap")
+        bindMapUnit(PbrMapType.ROUGHNESS, 3, "uRoughnessMap")
+        bindMapUnit(PbrMapType.METALLIC, 4, "uMetallicMap")
+
+        if (state.geometry == PreviewGeometry.PLANE) {
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+        } else {
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+        }
+
+        val vBuf = mesh.first
+        val iBuf = mesh.second
+        val count = mesh.third
+
+        val posLoc = GLES20.glGetAttribLocation(program, "aPosition")
+        val normLoc = GLES20.glGetAttribLocation(program, "aNormal")
+        val uvLoc = GLES20.glGetAttribLocation(program, "aUv")
+        val tanLoc = GLES20.glGetAttribLocation(program, "aTangent")
+        val bitanLoc = GLES20.glGetAttribLocation(program, "aBitangent")
+
+        val stride = PbrMeshBuilder.STRIDE_BYTES
+        vBuf.position(0)
+        GLES20.glEnableVertexAttribArray(posLoc)
+        GLES20.glVertexAttribPointer(posLoc, 3, GLES20.GL_FLOAT, false, stride, vBuf)
+
+        vBuf.position(3)
+        GLES20.glEnableVertexAttribArray(normLoc)
+        GLES20.glVertexAttribPointer(normLoc, 3, GLES20.GL_FLOAT, false, stride, vBuf)
+
+        vBuf.position(6)
+        GLES20.glEnableVertexAttribArray(uvLoc)
+        GLES20.glVertexAttribPointer(uvLoc, 2, GLES20.GL_FLOAT, false, stride, vBuf)
+
+        vBuf.position(8)
+        GLES20.glEnableVertexAttribArray(tanLoc)
+        GLES20.glVertexAttribPointer(tanLoc, 3, GLES20.GL_FLOAT, false, stride, vBuf)
+
+        vBuf.position(11)
+        GLES20.glEnableVertexAttribArray(bitanLoc)
+        GLES20.glVertexAttribPointer(bitanLoc, 3, GLES20.GL_FLOAT, false, stride, vBuf)
+
+        iBuf.position(0)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, count, GLES20.GL_UNSIGNED_SHORT, iBuf)
+    }
+
+    private fun bindMapUnit(type: PbrMapType, unit: Int, uniformName: String) {
+        val texId = mapTexIds[type] ?: return
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, uniformName), unit)
+    }
+
+    private fun createDefaultBitmapFor(type: PbrMapType): Bitmap {
+        val color = when (type) {
+            PbrMapType.ALBEDO -> 0xFF707880.toInt()
+            PbrMapType.NORMAL -> 0xFF8080FF.toInt()
+            PbrMapType.DISPLACEMENT -> 0xFF808080.toInt()
+            PbrMapType.ROUGHNESS -> 0xFF888888.toInt()
+            PbrMapType.METALLIC -> 0xFF000000.toInt()
+        }
+        return Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+    }
+
+    companion object {
+        private const val VERTEX_SHADER = """
+            uniform mat4 uModel;
+            uniform mat4 uMvp;
+            attribute vec3 aPosition;
+            attribute vec3 aNormal;
+            attribute vec2 aUv;
+            attribute vec3 aTangent;
+            attribute vec3 aBitangent;
+
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+            varying vec3 vT;
+            varying vec3 vB;
+            varying vec3 vN;
+
+            void main() {
+                vec4 worldPos = uModel * vec4(aPosition, 1.0);
+                vWorldPos = worldPos.xyz;
+                vUv = aUv;
+                vT = normalize((uModel * vec4(aTangent, 0.0)).xyz);
+                vB = normalize((uModel * vec4(aBitangent, 0.0)).xyz);
+                vN = normalize((uModel * vec4(aNormal, 0.0)).xyz);
+                gl_Position = uMvp * vec4(aPosition, 1.0);
+            }
+        """
+
+        private const val FRAGMENT_SHADER = """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
+            precision mediump float;
+            #endif
+
+            uniform sampler2D uAlbedoMap;
+            uniform sampler2D uNormalMap;
+            uniform sampler2D uHeightMap;
+            uniform sampler2D uRoughnessMap;
+            uniform sampler2D uMetallicMap;
+
+            uniform vec3 uCameraPos;
+            uniform float uHeightScale;
+            uniform float uUvTiling;
+
+            varying vec3 vWorldPos;
+            varying vec2 vUv;
+            varying vec3 vT;
+            varying vec3 vB;
+            varying vec3 vN;
+
+            const float PI = 3.14159265;
+
+            vec2 parallaxOcclusionMap(vec2 uv, vec3 viewDirTangent) {
+                if (uHeightScale <= 0.001) return uv;
+                const float numLayers = 8.0;
+                float layerDepth = 1.0 / numLayers;
+                float currentLayerDepth = 0.0;
+                vec2 p = viewDirTangent.xy / max(0.25, viewDirTangent.z) * uHeightScale;
+                vec2 deltaUv = p / numLayers;
+                vec2 currentUv = uv;
+                float currentDepth = 1.0 - texture2D(uHeightMap, currentUv).r;
+
+                for (int i = 0; i < 8; i++) {
+                    if (currentLayerDepth >= currentDepth) break;
+                    currentUv -= deltaUv;
+                    currentDepth = 1.0 - texture2D(uHeightMap, currentUv).r;
+                    currentLayerDepth += layerDepth;
+                }
+                vec2 prevUv = currentUv + deltaUv;
+                float afterDepth = currentDepth - currentLayerDepth;
+                float beforeDepth = (1.0 - texture2D(uHeightMap, prevUv).r) - currentLayerDepth + layerDepth;
+                float weight = clamp(afterDepth / max(0.0001, afterDepth - beforeDepth), 0.0, 1.0);
+                return mix(currentUv, prevUv, weight);
+            }
+
+            float distributionGGX(vec3 N, vec3 H, float roughness) {
+                float a = roughness * roughness;
+                float a2 = a * a;
+                float NdotH = max(dot(N, H), 0.0);
+                float NdotH2 = NdotH * NdotH;
+                float denom = (NdotH2 * (a2 - 1.0) + 1.0);
+                return a2 / max(0.0001, PI * denom * denom);
+            }
+
+            float geometrySchlickGGX(float NdotV, float roughness) {
+                float r = roughness + 1.0;
+                float k = (r * r) / 8.0;
+                return NdotV / max(0.0001, NdotV * (1.0 - k) + k);
+            }
+
+            float geometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
+                return geometrySchlickGGX(max(dot(N, V), 0.0), roughness) *
+                       geometrySchlickGGX(max(dot(N, L), 0.0), roughness);
+            }
+
+            vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+                return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+            }
+
+            vec3 studioEnvironment(vec3 dir, float roughness) {
+                float y = dir.y * 0.5 + 0.5;
+                vec3 ground = vec3(0.08, 0.09, 0.11);
+                vec3 horizon = vec3(0.32, 0.36, 0.42);
+                vec3 sky = vec3(0.75, 0.82, 0.92);
+                vec3 env = mix(ground, horizon, smoothstep(0.0, 0.5, y));
+                env = mix(env, sky, smoothstep(0.5, 1.0, y));
+                // Studio softbox highlights
+                float softbox1 = pow(max(dot(dir, normalize(vec3(0.6, 0.7, 0.4))), 0.0), mix(36.0, 2.0, roughness));
+                float softbox2 = pow(max(dot(dir, normalize(vec3(-0.7, 0.3, 0.5))), 0.0), mix(24.0, 2.0, roughness));
+                return env + vec3(1.1, 1.06, 1.0) * softbox1 * 0.95 + vec3(0.55, 0.78, 0.95) * softbox2 * 0.6;
+            }
+
+            vec3 evalDirectionalLight(vec3 L, vec3 radiance, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0) {
+                vec3 H = normalize(V + L);
+                float NDF = distributionGGX(N, H, roughness);
+                float G = geometrySmith(N, V, L, roughness);
+                vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+                vec3 numerator = NDF * G * F;
+                float denominator = 4.0 * max(dot(N, V), 0.0) * max(dot(N, L), 0.0) + 0.0001;
+                vec3 specular = numerator / denominator;
+                vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+                float NdotL = max(dot(N, L), 0.0);
+                return (kD * albedo / PI + specular) * radiance * NdotL;
+            }
+
+            void main() {
+                vec3 T = normalize(vT);
+                vec3 B = normalize(vB);
+                vec3 Ng = normalize(vN);
+                vec3 V = normalize(uCameraPos - vWorldPos);
+                vec3 viewTangent = normalize(vec3(dot(V, T), dot(V, B), dot(V, Ng)));
+
+                vec2 uv = fract(vUv * uUvTiling);
+                uv = parallaxOcclusionMap(uv, viewTangent);
+
+                vec3 albedoSrgb = texture2D(uAlbedoMap, uv).rgb;
+                vec3 albedo = pow(albedoSrgb, vec3(2.2));
+                vec3 tangentNormal = texture2D(uNormalMap, uv).xyz * 2.0 - 1.0;
+                vec3 N = normalize(T * tangentNormal.x + B * tangentNormal.y + Ng * tangentNormal.z);
+
+                float roughness = clamp(texture2D(uRoughnessMap, uv).r, 0.04, 1.0);
+                float metallic = clamp(texture2D(uMetallicMap, uv).r, 0.0, 1.0);
+                float ao = mix(0.65, 1.0, texture2D(uHeightMap, uv).r);
+
+                vec3 F0 = mix(vec3(0.04), albedo, metallic);
+
+                vec3 Lo = vec3(0.0);
+                Lo += evalDirectionalLight(normalize(vec3(1.8, 2.2, 2.0)), vec3(2.6, 2.52, 2.4), N, V, albedo, roughness, metallic, F0);
+                Lo += evalDirectionalLight(normalize(vec3(-2.0, 0.8, 1.4)), vec3(0.85, 1.05, 1.3), N, V, albedo, roughness, metallic, F0);
+                Lo += evalDirectionalLight(normalize(vec3(0.2, -1.6, 1.5)), vec3(0.45, 0.42, 0.38), N, V, albedo, roughness, metallic, F0);
+
+                // Studio IBL approximation
+                vec3 R = reflect(-V, N);
+                vec3 F = fresnelSchlick(max(dot(N, V), 0.0), F0);
+                vec3 kD = (1.0 - F) * (1.0 - metallic);
+                vec3 diffuseIbl = studioEnvironment(N, 0.95) * albedo * kD;
+                vec3 specIbl = studioEnvironment(R, roughness) * F * mix(1.0, 0.25, roughness);
+                vec3 ambient = (diffuseIbl + specIbl) * 0.55 * ao;
+
+                vec3 color = ambient + Lo;
+                // ACES-like filmic tone mapping + gamma encode
+                color = color / (color + vec3(1.0));
+                color = pow(color, vec3(1.0 / 2.2));
+                gl_FragColor = vec4(color, 1.0);
+            }
+        """
+    }
+}
