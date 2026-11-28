@@ -11,9 +11,9 @@
 
 ## Build & CI
 
-- **Min SDK**: API 24 (Android 7.0)
+- **Min SDK**: API 24
 - **Compile / Target SDK**: API 36
 - **Toolchain**: Java 17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10
-- **Automated CI**: `.github/workflows/android.yml` builds and runs `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease`.
+- **Automated CI**: `.github/workflows/android.yml` requests `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease`.
 
-See `BUILD_AND_RELEASE.md` and `DEVELOPMENT.md` for detailed build and handover instructions.
+**Current verification status:** the latest recorded Android CI run is blocked by an out-of-range hexadecimal `Long` literal in `TileableNoise.hash01()`. The source correction is documented but has not yet been applied or verified. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact compiler output, minimal correction, and verification steps. Read [AGENTS.md](AGENTS.md) before using an AI coding agent, and see [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) and [DEVELOPMENT.md](DEVELOPMENT.md) for build and handover instructions.
