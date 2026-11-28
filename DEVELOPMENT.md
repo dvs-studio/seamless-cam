@@ -17,6 +17,25 @@ Seamless Texture Studio follows a clean unidirectional state flow (`StudioViewMo
 ## Pause vs. Inspection State Machine
 
 `PauseInspectState` keeps `isCameraPaused` and `isInspectionEnabled` strictly separated:
+
 - Enabling Inspection automatically sets `isCameraPaused = true`, snapshots the live OES frame into an offscreen FBO texture, and triggers a background full-resolution `ImageCapture` into `pausedFullResFile` so `Use Frame` always processes full sensor resolution.
 - Unchecking Inspection calls `exitInspectionInstantRestore()`, immediately resetting `repetitionCount = 3`, `zoom = 1.0f`, `pan = 0`, and `isInspectionEnabled = false` while preserving `isCameraPaused = true` and the frozen texture.
 - Selecting `Resume` explicitly clears `isCameraPaused` and resumes `SurfaceTexture.updateTexImage()` without rebinding CameraX.
+
+## Current Build Handover — 2026-11-28
+
+The latest checked-in source revision has not yet passed CI. The recorded failure is a Kotlin compiler rejection in `processing/core/TileableNoise.kt`, not a Gradle/Android SDK setup problem.
+
+In `hash01()`, the x-coordinate multiplier `0x9E3779B97F4A7C15L` is larger than the signed `Long` range. The intended 64-bit pattern is representable by the signed literal `-0x61C8864680B583EBL` (decimal `-7046029254386353131L`), which is already used for the y-coordinate multiplier. Proposed replacement:
+
+```kotlin
+var h = seed xor
+    (x.toLong() * -0x61C8864680B583EBL) xor
+    (y.toLong() * -0x61C8864680B583EBL)
+```
+
+This is a source-level correction proposal only. It has not been committed to `TileableNoise.kt` and has not been validated by a successful CI run. Do not tell users that tests or release artifacts are verified until the next workflow run proves it.
+
+After the correction, run `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`. Confirm the 15 JVM tests, lint, debug/release APKs, and release AAB. The failed run stopped at main Kotlin compilation, so it did not demonstrate whether those later checks pass.
+
+See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the run/job IDs, exact log message, complete diagnosis, and follow-up verification checklist. AI agents must also follow [AGENTS.md](AGENTS.md).
