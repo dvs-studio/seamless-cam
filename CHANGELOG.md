@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Build and documentation
+- Added an agent handover guide and a detailed Android CI diagnostic for the Kotlin out-of-range `Long` literal reported in `TileableNoise.hash01()`.
+- Documented the equivalent signed 64-bit multiplier and the tests, lint, APK/AAB, and artifact checks required after applying the source correction.
+- The application source fix remains outstanding; this entry records the diagnosis and proposed remedy, not a verified build repair.
+
 ## [1.0.0] - 2026-11-26
 
 ### Added
