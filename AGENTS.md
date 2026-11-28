@@ -40,4 +40,4 @@ For the current `TileableNoise.kt` CI blocker, the bit pattern `0x9E3779B97F4A7C
 
 ## Current build status
 
-The latest inspected run is recorded in [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). It reports a Kotlin out-of-range hexadecimal `Long` literal in `TileableNoise.hash01()`. The diagnostic document contains the proposed source correction and verification sequence. The source file has not been changed by this documentation update.
+The latest inspected run is recorded in [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). It reported a Kotlin out-of-range hexadecimal `Long` literal in `TileableNoise.hash01()`. The named-constant correction (`HASH_COORDINATE_MULTIPLIER = -7046029254386353131L`) has now been applied in `TileableNoise.kt`, and remains pending verification by the next Android CI run.

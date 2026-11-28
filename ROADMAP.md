@@ -14,7 +14,7 @@
 
 - **Android CI is currently blocked at Kotlin compilation.** The latest recorded run ([Android CI #1](https://github.com/dvs-studio/seamless-cam/actions/runs/46166248665)) reports `TileableNoise.kt:64:40 Value out of range`.
 - The x-coordinate hash multiplier in `TileableNoise.hash01()` is written as `0x9E3779B97F4A7C15L`, outside the signed `Long` range. Its equivalent signed bit-pattern literal is `-0x61C8864680B583EBL`, already used for the y-coordinate multiplier.
-- The documented minimal correction has not yet been applied or CI-verified. Once applied, rerun tests, lint, and all APK/AAB packaging tasks. The current failed run does not validate those downstream tasks.
+- The documented `HASH_COORDINATE_MULTIPLIER` (`-7046029254386353131L`) correction has now been applied in `TileableNoise.kt`, and awaits execution of tests, lint, and all APK/AAB packaging tasks in the next CI run. The earlier failed run does not validate those downstream tasks.
 - Do not describe the application as CI-green or release-build verified until the workflow passes and produces the expected artifacts.
 
 See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the proposed patch and exact verification sequence.

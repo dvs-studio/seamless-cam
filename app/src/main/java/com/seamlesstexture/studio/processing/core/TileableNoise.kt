@@ -60,8 +60,12 @@ object TileableNoise {
 
     private fun quintic(t: Float): Float = t * t * t * (t * (t * 6f - 15f) + 10f)
 
+    private const val HASH_COORDINATE_MULTIPLIER = -7046029254386353131L
+
     private fun hash01(x: Int, y: Int, seed: Long): Float {
-        var h = seed xor (x.toLong() * 0x9E3779B97F4A7C15L) xor (y.toLong() * -0x61C8864680B583EBL)
+        var h = seed xor
+            (x.toLong() * HASH_COORDINATE_MULTIPLIER) xor
+            (y.toLong() * HASH_COORDINATE_MULTIPLIER)
         h = (h xor (h ushr 30)) * -0x40A7B892E31B1A47L
         h = (h xor (h ushr 27)) * -0x6B2FB644ECACE571L
         h = h xor (h ushr 31)

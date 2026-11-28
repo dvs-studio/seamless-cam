@@ -58,7 +58,7 @@ This retains the intended 64-bit hash bit pattern. Do not respond to this partic
 
 The failed compilation prevented the workflow from completing the downstream unit-test, lint, APK, and AAB tasks. Artifact upload still ran because it is configured with `if: always()`, but the log warned that no matching APK/AAB/report files existed. This is a consequence of the early build failure.
 
-**Important:** this is a proposed correction recorded for the next source edit, not a claim that the source or CI has already been fixed. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the run/job identifiers, full explanation, alternative named-constant correction, and verification checklist.
+**Important:** the `HASH_COORDINATE_MULTIPLIER` fix has now been applied to `TileableNoise.kt`, but remains unverified until the next GitHub Actions workflow run executes. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the run/job identifiers, full explanation, and verification checklist.
 
 ## Full CI Command
 

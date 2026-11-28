@@ -2,10 +2,9 @@
 
 ## [Unreleased]
 
-### Build and documentation
-- Added an agent handover guide and a detailed Android CI diagnostic for the Kotlin out-of-range `Long` literal reported in `TileableNoise.hash01()`.
-- Documented the equivalent signed 64-bit multiplier and the tests, lint, APK/AAB, and artifact checks required after applying the source correction.
-- The application source fix remains outstanding; this entry records the diagnosis and proposed remedy, not a verified build repair.
+### Fixed (Pending CI Verification)
+- Replaced the out-of-range x-coordinate hexadecimal `Long` literal (`0x9E3779B97F4A7C15L`) in `TileableNoise.hash01()` with `private const val HASH_COORDINATE_MULTIPLIER = -7046029254386353131L`, preserving the exact 64-bit hash pattern.
+- Updated handover and diagnostic documentation to record the applied source fix while keeping CI status unverified until the next workflow run passes.
 
 ## [1.0.0] - 2026-11-26
 

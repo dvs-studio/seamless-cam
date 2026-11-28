@@ -34,7 +34,7 @@ var h = seed xor
     (y.toLong() * -0x61C8864680B583EBL)
 ```
 
-This is a source-level correction proposal only. It has not been committed to `TileableNoise.kt` and has not been validated by a successful CI run. Do not tell users that tests or release artifacts are verified until the next workflow run proves it.
+This correction (`private const val HASH_COORDINATE_MULTIPLIER = -7046029254386353131L`) has now been applied to `TileableNoise.kt`, but has not yet been validated by a successful Android CI run because JDK/Android SDK are not installed in the authoring container. Do not mark tests or release artifacts as verified until the next GitHub Actions workflow run completes and passes.
 
 After the correction, run `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`. Confirm the 15 JVM tests, lint, debug/release APKs, and release AAB. The failed run stopped at main Kotlin compilation, so it did not demonstrate whether those later checks pass.
 

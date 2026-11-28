@@ -1,6 +1,6 @@
 # Build Diagnostics and Known CI Blocker
 
-**Status:** Open — source correction proposed, not yet applied or CI-verified  
+**Status:** Source fix applied locally — awaiting GitHub Actions CI verification  
 **Last inspected:** 2026-11-28  
 **Branch:** `main`
 
