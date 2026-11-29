@@ -1,0 +1,76 @@
+# AI Studio Repository Handoff — Seamless Texture Studio
+
+## Repository access
+
+- Repository: https://github.com/dvs-studio/seamless-cam
+- Default branch: `main`
+- Current baseline when this handoff was written: `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`
+- Native project root: repository root (Android Gradle project)
+
+Use the GitHub repository already connected/authorized in the AI Studio workspace. Open or clone **this exact repository**, select `main`, and pull the latest commit before editing. Do not create a replacement project, unrelated fork, detached ZIP copy, or second repository. After work, inspect the diff, commit to the intended branch, and push through the workspace's authenticated Git integration. If the environment only has read access, report that limitation rather than claiming a push succeeded.
+
+A tracked file named `.git` is not a valid portable connection file: Git reserves `.git` for repository metadata (normally a directory, or a special worktree pointer file managed by Git). Do not create, overwrite, or commit a fake `.git` file. GitHub access is supplied by the AI Studio workspace's repository connection and permissions, not by a file in the source tree.
+
+## Required reading order
+
+Before touching source, read these files in full:
+
+1. `AGENTS.md` — mandatory agent rules and architecture boundaries.
+2. `README.md` — product purpose and current status.
+3. `ROADMAP.md` — completed capabilities and outstanding work.
+4. `DEVELOPMENT.md` — architecture and state-flow handover.
+5. `BUILD_AND_RELEASE.md` — local build, signing, and CI contract.
+6. `ANDROID_COMPATIBILITY.md` — API and device constraints.
+7. `IMAGE_PROCESSING.md` and `PBR_SYSTEM.md` — processing/PBR design constraints.
+8. `BUILD_DIAGNOSTICS.md` and `CHANGELOG.md` — historical failures, exact fix, and verification history.
+
+Then inspect the actual implementation, tests, Gradle files/version catalog, and `.github/workflows/android.yml`. Treat source and CI logs as authoritative when docs and implementation disagree.
+
+## Corrected processing issue — context for future agents
+
+The 2026-11-29 upgrade introduced a Level 5 seam-blending regression. Level 3 multiscale seam blending produced matching opposite boundary samples, but the later iterative relaxation pass updated opposite sides independently. Different inward neighbours caused left/right and top/bottom boundary values to drift apart.
+
+The source correction is already implemented in:
+
+- `app/src/main/java/com/seamlesstexture/studio/processing/core/SeamBlender.kt`
+- Helper: `enforcePeriodicBoundaryEquality(r, g, b, w, h)`
+- Applied after each Level 5 relaxation iteration.
+- It averages each left/right pair and writes the same average to both pixels; it then does the equivalent for top/bottom pairs. This preserves pair-average colour and keeps corners consistent.
+- Do not replace this with one-sided copying, remove the enforcement, or independently relax opposite edge samples.
+
+Regression coverage is in:
+
+- `app/src/test/java/com/seamlesstexture/studio/SeamlessStudioTestSuite.kt`
+- `test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity`
+- `test20_level5MaintainsPeriodicBoundaryEqualityAfterRelaxation`
+
+The suite has 20 tests. The original failure and exact reasoning are in `BUILD_DIAGNOSTICS.md`.
+
+## Existing commits and CI evidence
+
+- `ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2` — processing correction.
+- `0fd4a10ecfc6b7c1803454ecabc897b988f5811b` — test20 and incident documentation.
+- CI run #10 failed the 19-test suite and exposed the regression: https://github.com/dvs-studio/seamless-cam/actions/runs/46262043201
+- CI run #11 passed the corrected implementation against the previous 19-test suite: https://github.com/dvs-studio/seamless-cam/actions/runs/46263467968
+- CI run #12 passed with the new 20-test suite and all requested build/release checks: https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930
+
+Run #12 completed `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease`; both APKs passed `apksigner verify`; artifact upload succeeded (8 files, 48,622,813 bytes). The CI certificate is temporary and is not a production signing identity.
+
+## Required workflow for the next task
+
+1. Pull latest `main` and record the exact starting commit.
+2. Read the required MD files above before planning.
+3. Identify the user's actual requested change. Do not assume the prior Level 5 fix needs to be rewritten; it is already implemented and CI-verified.
+4. Inspect all affected source and tests before editing. Preserve Kotlin/JVM processing separation, API 24 minimum, SDK 36 compile/target, JDK 17, Gradle 8.13 wrapper, AGP 8.10.1, Kotlin 2.2.10, and OpenGL ES 2.0 baseline unless concrete evidence requires a separately justified change.
+5. Make the smallest correct implementation change and add a regression test for each new invariant.
+6. Update the relevant project MD files, including this handoff and `BUILD_DIAGNOSTICS.md` when build behaviour or failures change.
+7. Run from the repository root:
+   ```bash
+   ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+   ```
+8. Inspect the GitHub Actions run for the exact pushed commit. Confirm unit tests, lint, both APKs, AAB, signature verification, and artifact contents from actual logs. A successful artifact-upload step alone is not proof of a successful build.
+9. Review `git diff`, commit, and push to the connected repository. Report exact commit SHA and CI URL; never claim a push or green build without confirmation.
+
+## Signing warning
+
+Never commit keystores, signing passwords, or private credentials. CI's ephemeral test key changes between runs. Android in-place upgrades require the same signing identity as the installed app; use the established production key for real releases.

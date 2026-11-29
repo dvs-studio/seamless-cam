@@ -24,4 +24,4 @@ Android package upgrades require the installed package and incoming package to b
 
 ## CI verification note — 2026-11-29
 
-The latest failed upgrade run successfully generated the temporary test keystore and completed Gradle's debug/release signing validation tasks, but it stopped at a JVM unit-test failure before APK packaging and the `apksigner verify` step. Signing configuration is therefore configured, but the latest run does not prove that an APK was produced or certificate verification passed. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
+Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. It completed the 20-test JVM suite, lint, debug/release APK packaging, release AAB packaging, and `apksigner verify` for both APKs. Both APKs verified with APK Signature Scheme v2. The workflow uploaded eight build/report files (artifact ID `15310509494`, 48,622,813 bytes). This confirms the CI test-signing flow only; the generated certificate is ephemeral and is not a production upgrade identity. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).

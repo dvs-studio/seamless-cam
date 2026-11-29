@@ -28,7 +28,7 @@ The subsequent feature-upgrade run #10 ([failed run](https://github.com/dvs-stud
 
 Implemented in commit [`ca9d1a1`](https://github.com/dvs-studio/seamless-cam/commit/ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2): `SeamBlender` now re-averages left/right and top/bottom boundary pairs after every relaxation iteration, preserving the average colour and exact periodic match. Added test 20 to assert both axes remain equal at Level 5. The suite now has 20 tests.
 
-**Status:** correction committed; Android CI verification is pending. Run the full command:
+**Status — verified green:** run #12 passed on commit `0fd4a10` with all 20 JVM tests, lint, debug/release APKs, release AAB, APK signature verification, and artifact upload. See [run #12](https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930) and [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). Run the full command after any subsequent source change:
 
 ```bash
 ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease

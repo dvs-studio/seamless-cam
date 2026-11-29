@@ -18,6 +18,8 @@
 
 ## Current CI status — 2026-11-29
 
-The earlier Kotlin `Long` literal compile failure is fixed, and run #9 passed the previous 15-test suite. A later feature-upgrade run #10 compiled both Kotlin variants but exposed a Level 5 seam-blending regression in one of 19 tests. The processing correction and a two-axis Level 5 regression test are committed; the new CI run is pending. Do not treat the latest app build as release verified until all tests, lint, APK/AAB packaging, signing checks, and artifact checks pass.
+<badge>CI passed</badge>
 
-See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md), [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md), and [AGENTS.md](AGENTS.md).
+Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. The 20-test JVM suite, lint, debug/release APK builds, release AAB, both APK signature checks, and artifact upload all completed successfully. See [run #12](https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930) and [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). CI used an ephemeral test certificate; production signing and physical-device testing remain separate checks.
+
+For AI coding agents, start with [AGENTS.md](AGENTS.md) and follow [AI_STUDIO_HANDOFF.md](AI_STUDIO_HANDOFF.md) for the repository access and task handoff procedure. See [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) for reproducible validation.

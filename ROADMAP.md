@@ -8,14 +8,15 @@
 - Hybrid GPU/CPU seamless transformation engine: periodic curl, tileable FBM noise, deterministic seed locking, and Levels 0–5 multiscale/iterative seam blending.
 - Non-destructive Photo Picker / SAF image import and crop.
 - Five PBR map generators, lower-bottom-center Lightbox editor, 360° trackball orbit, 1×–4× surface tiling, local project persistence, and ZIP + material-settings export.
-- 19-test JVM QA suite plus Android 14 test-signing support; a Level 5 two-axis regression test has now been added, bringing the suite to 20.
+- 20-test JVM QA suite plus Android 14 test-signing support; the Level 5 two-axis periodic-boundary regression is covered and passed in Android CI run #12.
 
-## Outstanding build verification
+## Verified build status
 
 - The Kotlin hash literal compile blocker was fixed; Android CI run #9 passed the previous 15-test suite.
-- Android CI run #10 compiled debug and release Kotlin but failed one test: Level 5 seam blending did not preserve the edge continuity established by Level 3 because iterative relaxation independently changed opposite boundary pixels.
-- The correction in commit [`ca9d1a1`](https://github.com/dvs-studio/seamless-cam/commit/ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2) restores pairwise edge equality after each relaxation pass and adds a Level 5 test for both axes.
-- **Status: awaiting a fresh successful CI run.** Do not call the app release-build verified until all 20 tests, lint, APK/AAB packaging, signature verification, and artifact checks pass.
+- Android CI run #10 exposed the Level 5 regression: iterative relaxation independently changed opposite boundary pixels after cross-fading.
+- Commit [`ca9d1a1`](https://github.com/dvs-studio/seamless-cam/commit/ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2) restores pairwise edge equality after each relaxation pass while preserving each pair's average colour.
+- Commit [`0fd4a10`](https://github.com/dvs-studio/seamless-cam/commit/0fd4a10ecfc6b7c1803454ecabc897b988f5811b) adds test20 and updates the handover documentation.
+- **Verified:** Android CI run #12 passed the full 20-test, lint, APK, AAB, signature-verification, and artifact-upload pipeline. This is CI verification, not a substitute for physical-device testing or production signing.
 
 See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact run IDs and verification checklist.
 

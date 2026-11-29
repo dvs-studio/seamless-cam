@@ -62,4 +62,6 @@ The 2026-11-29 Level 5 regression and correction are documented in [BUILD_DIAGNO
 
 ## Current verification status
 
-The previous 15-test CI run passed on 2026-11-28, before the later feature upgrade. The 19-test upgrade run on 2026-11-29 compiled debug and release Kotlin but failed one seam-blending unit test. The boundary-relaxation correction and a Level 5 two-axis regression test are now committed; the new Android CI run must pass before the project can be marked green. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
+**Verified green on 2026-11-29:** Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b` with the 20-test suite. The workflow completed `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease`; both debug and release APKs passed `apksigner verify`; the Android artifact upload succeeded (8 files, 48,622,813 bytes). See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
+
+Run #12 validates the Level 5 periodic-boundary correction and test20. It does not replace physical-device testing or provide a stable production signing identity. When making later source changes, run the full CI contract again; do not assume this historical green run verifies new commits.

@@ -52,7 +52,7 @@ The first compile blocker was the out-of-range Kotlin `Long` literal in `Tileabl
 
 A later feature-upgrade run on 2026-11-29 compiled both debug and release Kotlin sources and started lint analysis, but failed `:app:testDebugUnitTest`: 19 tests ran and `test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity` failed at `SeamlessStudioTestSuite.kt:147`. The new Level 5 relaxation pass was breaking the opposite-edge equality produced by multiscale cross-fading. The source fix re-enforces pairwise periodic boundary equality after every relaxation iteration while preserving each pair's average. A new Level 5 regression test checks both horizontal and vertical edges.
 
-**Current status:** source correction and regression test committed; the newest CI run must pass before release readiness is claimed. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for run IDs, root cause, task outcomes, and verification requirements.
+**Verified status (2026-11-29):** Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. The 20-test JVM suite, `lintDebug`, debug APK, release APK, release AAB, both APK signature checks, and artifact upload all completed successfully. Artifact: [run #12](https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930), ID `15310509494`, eight files, 48,622,813 bytes. The run used temporary test signing, not a production signing identity. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
 
 ## Toolchain policy
 

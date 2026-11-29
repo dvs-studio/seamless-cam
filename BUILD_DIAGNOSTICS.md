@@ -106,3 +106,29 @@ The source correction and regression test are committed. A new Android CI run mu
 6. The artifact contains the expected APKs, AAB, lint report, and test XML.
 
 Do not mark the issue resolved until the new run confirms every applicable check. The Gradle 8.13 out-of-date/deprecation notice is informational and is not the cause of this unit-test failure. Do not upgrade the toolchain as a substitute for fixing the failed image-processing invariant.
+
+
+## Successful verification — Android CI run #12
+
+- **Workflow:** Android CI, run #12
+- **Run ID:** `46263774930`
+- **Run URL:** https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930
+- **Commit under test:** `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`
+- **Job:** Build and Test Android App
+- **Job ID:** `141349055290`
+- **Conclusion:** `success`
+- **Gradle result:** `BUILD SUCCESSFUL in 4m 27s`; 108 actionable tasks (107 executed, 1 up-to-date).
+
+The run used the 20-test source tree, including `test20_level5MaintainsPeriodicBoundaryEqualityAfterRelaxation`. The `:app:testDebugUnitTest` task completed successfully. The complete requested Gradle command also completed `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease`; the lint HTML report was generated.
+
+### Signing and artifact outcomes
+
+- `apksigner verify --verbose` passed for `app/build/outputs/apk/debug/app-debug.apk`.
+- `apksigner verify --verbose` passed for `app/build/outputs/apk/release/app-release.apk`.
+- Both APKs report APK Signature Scheme v2 verification as true, with one signer each.
+- Artifact upload succeeded: artifact ID `15310509494`, name `seamless-texture-studio-android-12`, eight files, 48,622,813 bytes.
+- The uploaded artifact includes the debug APK, release APK, release AAB, lint report, and JVM test XML (eight files total).
+
+**Conclusion:** the Level 5 correction and 20-test regression suite are verified by Android CI. This is a CI/test-signing result only. The ephemeral PKCS12 certificate is not a stable production signing identity, and physical CameraX/GLES behaviour still requires representative-device testing.
+
+The earlier run #10 remains documented above as the failure that exposed the regression. Run #11 validated the source correction against the previous 19-test suite; run #12 is the successful run that includes test20. Do not collapse these historical distinctions.
