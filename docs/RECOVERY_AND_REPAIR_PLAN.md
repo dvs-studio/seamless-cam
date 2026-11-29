@@ -364,3 +364,82 @@ The historical CI run #12 verified the previous Level 5 correction and 20 JVM te
 - Do not break API 24 or require GLES3/Vulkan.
 - Do not change signing identity or commit signing credentials.
 - Do not claim the missing logo is fixed until the exact original user artwork is used.
+
+## 16. Manual image transform before PBR — required Capture and Edit feature
+
+This requirement extends the current recovery task. The application must not be camera-only: every successfully decoded user image within the declared format-support matrix must be eligible for the same editing and PBR preparation path.
+
+### 16.1 User-facing behaviour
+
+Provide manual image adjustment in **both Capture and Edit**, before the committed source is sent to the PBR engine:
+
+- **Scale:** continuous zoom/scale control with a visible value, sensible minimum/maximum, Fit and Reset.
+- **Rotation:** continuous angle adjustment plus convenient quarter-turn actions (90° clockwise/counter-clockwise); support arbitrary angles rather than restricting users to 90° increments.
+- **Position:** horizontal/vertical repositioning using drag/pan and accessible controls where useful.
+- **Preview:** show the complete effect on the actual tile/crop framing. The user can compare, reset, confirm or cancel before proceeding.
+- **Consistent semantics:** same transform model, bounds, defaults and rendering rules in Capture and Edit. Use shared composables/components where practical, without forcing camera-only state into the imported-image editor.
+
+Capture must expose adjustment during framing and frozen capture review. Apply the committed transform to the full-resolution ImageCapture pixels, not just a CameraX preview overlay. Camera lens zoom and mirror toggles remain independent capture controls. Edit must expose the same adjustment controls for gallery/SAF images even when no camera is active.
+
+### 16.2 Transform model and processing order
+
+Add a serializable, non-destructive transform spec to the active source/WIP model. It should represent at minimum:
+- scale factor;
+- rotation angle in degrees;
+- normalized X/Y translation or pan;
+- pivot (normally image/canvas centre);
+- explicit output bounds and fit/cover/fill policy.
+
+Keep the original source immutable. UI interactions update transform parameters and render previews from the original source; do not resample the already transformed preview on every gesture. Commit/render the final transform once at the selected working resolution, using a high-quality deterministic resampler.
+
+Required shared pipeline:
+1. Decode and preserve the immutable original source.
+2. Normalize EXIF orientation once for imported images; handle camera sensor/display orientation without double rotation.
+3. Apply the confirmed user transform (scale, rotation, position) with explicit bounds/fill behaviour.
+4. Apply the confirmed crop/aspect ratio.
+5. Run the canonical CPU SeamlessProcessor.
+6. Validate the canonical single tile and periodic edge/gradient metrics.
+7. Generate Albedo, Normal, Displacement/Height, Roughness and Metallic from that exact transformed canonical source revision.
+8. Build 3×3 QA atlases only for preview/inspection; never use an atlas as map-generator input.
+
+If implementation evidence requires crop and transform to be ordered differently, document the reason and prove Capture and Edit use the same order. Do not let a live GPU approximation become the PBR input.
+
+### 16.3 Rotation bounds, edge fill and image quality
+
+Rotation can expose canvas corners that were not covered by the original image. Define and test the output-canvas policy rather than allowing black/transparent wedges to appear accidentally. Offer a visible Fit/Contain versus Fill/Cover decision if both are meaningful; show the resulting crop in preview. Preserve source aspect ratio. Do not stretch to fill. Keep the original and transform parameters so the user can revise the decision at any time.
+
+Use one affine transform calculation for preview and final processing. Avoid cumulative resampling and avoid repeatedly allocating full-resolution buffers during drag. A downsampled preview is acceptable, but the final full-resolution render must use the same matrix and policy. Verify interpolation at periodic boundaries and ensure the subsequent seamless processor can still produce a periodic tile.
+
+### 16.4 State, persistence and revision safety
+
+Persist transform parameters with the active WIP and saved project. Restore them across Capture/Edit navigation and app recreation. Confirm/cancel must be explicit; cancelling returns to the previously committed parameters and must not mutate the original image.
+
+Any change to source, orientation, transform, crop or seamless settings increments the relevant revision and invalidates downstream crop/canonical/PBR/QA artifacts. Existing RevisionGuard/request-token rules must reject stale results. A previous map set must never be presented as current for a new transform.
+
+### 16.5 Implementation sequence
+
+1. Trace source selection and full-resolution capture through StudioViewModel to sendEditTextureToPbrStudio(); identify the exact current transform/crop state and persistence model.
+2. Add a pure Kotlin/JVM-testable transform spec and affine sampling engine under processing/core. Keep Android Bitmap/Compose/CameraX dependencies outside the core.
+3. Add deterministic tests for identity, scale, position, quarter-turn and arbitrary rotation, output bounds, fill policy, non-square images, EXIF-normalized input, and no cumulative resampling.
+4. Wire the same transform state into Capture live framing/frozen review and Edit imported-image preview. Ensure actual full-resolution capture and import output use the committed transform.
+5. Add save/restore, reset/cancel, revision invalidation and stale-result tests.
+6. Route the confirmed transform through crop and canonical CPU processing; prove all five PBR maps and the 3D renderer use the same source revision.
+7. Add device checks for CameraX preview/capture alignment, touch gestures, portrait/landscape, large images and API 24 memory constraints.
+8. Run the existing test22 focused diagnostic/repair as well as the full unit-test, lint, APK/AAB and CI contract. Do not bypass the existing PBR QA gate.
+
+### 16.6 Acceptance checklist
+
+- [ ] Camera capture can be scaled, rotated and repositioned before commit.
+- [ ] Frozen capture review can refine those adjustments before Proceed.
+- [ ] The full-resolution capture receives the same confirmed transform as the preview.
+- [ ] Imported images can be scaled, rotated and repositioned in Edit before PBR.
+- [ ] Capture and Edit share transform semantics and produce equivalent pixels for identical source/settings.
+- [ ] EXIF orientation is applied once; camera orientation is not double-applied.
+- [ ] Fit/cover/fill behaviour is explicit, previewed and reversible; no accidental stretch or black wedges.
+- [ ] Original source remains immutable; transform is non-destructive and persisted.
+- [ ] Reset/cancel and WIP restore work.
+- [ ] Transform revision invalidates old crop, canonical result, QA and PBR maps.
+- [ ] All five maps use the exact transformed canonical source revision.
+- [ ] Pure JVM tests pass; device tests verify CameraX alignment and interaction.
+
+
