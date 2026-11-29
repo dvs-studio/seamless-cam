@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased] — 2026-11-29 implementation pending Android CI verification
+
+### Branding & Gallery Import
+- Replaced the generic vector launcher foreground with the user's exact Stonehenge "S" logo artwork across adaptive (`drawable-nodpi/ic_launcher_foreground.png` + `mipmap-anydpi-v26`), legacy `mdpi`–`xxxhdpi` square/round mipmaps, `MainActivity` top bar (`drawable-nodpi/app_logo.png` without placeholder "STS" text), and the web workspace preview (`index.html`, `src/App.tsx`).
+- Added API-aware image container detection (`ImageFormatInspector`, API 28+ `ImageDecoder`, API 24–27 `BitmapFactory` + `ExifInterface`) and multi-photo phone-gallery selection (`PickMultipleVisualMedia` + `OpenMultipleDocuments` fallback) with sequential import queue reporting (`ImportBatchReportDialog`).
+
+### Persistence, Processing & Inspection
+- Added persistent WIP recovery (`WipManifest` + `AtomicFileStore` `.tmp`-then-rename storage) and `RevisionGuard` stale-job cancellation across Capture, Edit, and PBR; async procedural starter generation never overwrites an imported or restored project.
+- Unified Edit post-crop preview and PBR input on the canonical CPU `SeamlessProcessor` output (`bypassSeamless` shader mode + `Before`/`After` raw comparison) and propagated `CancellationException` on cancel.
+- Fixed Pause/Inspection zoom-out tile coverage (`PauseInspectState.computeRequiredRepetitionCount`, `applyZoomAndPan`, `fitGrid`) across both button and pinch/pan gesture paths.
+
+### OpenGL ES 2.0, PBR & QA
+- Added aspect-preserving GLES2 uploads (`GlTextureLayout` POT periodic gutters, `GL_MAX_TEXTURE_SIZE` and NPOT capability queries) plus `GLSurfaceView` `LifecycleEventObserver` resume/pause handling and GL context loss re-upload in `PbrMaterialRenderer` and `SeamlessPreviewRenderer`.
+- Added independent 3×3 PBR Pre-Tiling QA diagnostics (`PbrPreTilingQa` value + edge-gradient continuity across all 5 maps, never fed back into map generators), linear-light `AlbedoProcessor` levels clamping, resolution-aware `NormalMapGenerator` gradients, `ContentScale.Fit` on thumbnails, responsive `PbrScreen` breakpoints, and 2D pinch-zoom/pan inside the Lightbox.
+- Expanded `SeamlessStudioTestSuite.kt` with JVM regression tests `test21`–`test26` (26 tests total). Pending fresh Android CI execution of `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`.
+
 ## [Unreleased] — 2026-11-29 import, preview and PBR audit handoff
 
 ### Documentation
@@ -31,6 +47,8 @@
 
 ## [Unreleased] — feature work pending verification
 
+- Replaced launcher and in-app branding with the custom Stonehenge "S" app logo across adaptive icons (`mipmap-anydpi-v26` + `#5CCBEB` sky background + feathered `drawable-nodpi/ic_launcher_foreground.png`), legacy `mdpi`–`xxxhdpi` square/round mipmaps, `MainActivity` top-bar badge (`drawable-nodpi/app_logo.png`), and the web workspace preview (`index.html`, `src/App.tsx`).
+- Updated `SeamlessPreviewRenderer.evalSeamless` so vertical wrap blending averages left/right opposites before vertical mixing, preserving four-corner symmetry in the live GPU preview.
 - Added temporary release APK signing for Android 14 testing: local debug-signing fallback when production release secrets are unset, plus ephemeral PKCS12 CI certificate generation and post-build `apksigner verify`.
 - Corrected live CameraX feed orientation; added Mirror X/Y, pixel-accurate 3×3 border controls, brighter outer tile default, pinch-to-zoom, and two-step capture review.
 - Added top-bar portrait/landscape orientation toggle.

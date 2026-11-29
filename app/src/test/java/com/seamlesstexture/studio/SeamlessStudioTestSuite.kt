@@ -1,6 +1,7 @@
 package com.seamlesstexture.studio
 
 import com.seamlesstexture.studio.export.ZipExportWriter
+import com.seamlesstexture.studio.gl.GlTextureLayout
 import com.seamlesstexture.studio.gl.PbrMeshBuilder
 import com.seamlesstexture.studio.model.AlbedoParams
 import com.seamlesstexture.studio.model.AspectRatioOption
@@ -17,9 +18,14 @@ import com.seamlesstexture.studio.model.PbrMaterialSettings
 import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.RoughnessParams
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.WipManifest
+import com.seamlesstexture.studio.model.WipStage
 import com.seamlesstexture.studio.processing.core.CropEngine
+import com.seamlesstexture.studio.processing.core.DetectedImageFormat
+import com.seamlesstexture.studio.processing.core.ImageFormatInspector
 import com.seamlesstexture.studio.processing.core.PeriodicDeformation
 import com.seamlesstexture.studio.processing.core.PixelBuffer
+import com.seamlesstexture.studio.processing.core.RevisionGuard
 import com.seamlesstexture.studio.processing.core.SeamBlender
 import com.seamlesstexture.studio.processing.core.SeamlessProcessor
 import com.seamlesstexture.studio.processing.core.TileableNoise
@@ -27,14 +33,19 @@ import com.seamlesstexture.studio.processing.pbr.HeightMapGenerator
 import com.seamlesstexture.studio.processing.pbr.MetallicMapGenerator
 import com.seamlesstexture.studio.processing.pbr.NormalMapGenerator
 import com.seamlesstexture.studio.processing.pbr.PbrPipeline
+import com.seamlesstexture.studio.processing.pbr.PbrPreTilingQa
 import com.seamlesstexture.studio.processing.pbr.RoughnessMapGenerator
+import com.seamlesstexture.studio.storage.AtomicFileStore
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.util.concurrent.CancellationException
 import java.util.zip.ZipInputStream
 import kotlin.math.abs
 
@@ -413,6 +424,225 @@ class SeamlessStudioTestSuite {
                 PixelBuffer.red(output.getWrapped(x, output.height - 1))
             )
         }
+    }
+
+    @Test
+    fun test21_nonSquareGlTextureLayoutPreservesAspectAndPeriodicGutters() {
+        val src = createSyntheticSlopePattern(width = 320, height = 180)
+        val spec = GlTextureLayout.computeUploadSpec(
+            sourceWidth = src.width,
+            sourceHeight = src.height,
+            maxTextureDim = 512,
+            npotRepeatSupported = false,
+            desiredGutterPx = 4
+        )
+        assertTrue(GlTextureLayout.isPowerOfTwo(spec.textureWidth))
+        assertTrue(GlTextureLayout.isPowerOfTwo(spec.textureHeight))
+        assertEquals(320f / 180f, spec.contentWidth.toFloat() / spec.contentHeight.toFloat(), 0.04f)
+
+        val packed = GlTextureLayout.packPeriodicGutterPot(src, spec)
+        assertEquals(spec.textureWidth, packed.width)
+        assertEquals(spec.textureHeight, packed.height)
+        val g = spec.gutterPx
+        assertTrue(g >= 2)
+        // Left gutter just before content start must match the right edge of content
+        for (y in 0 until spec.contentHeight) {
+            val py = g + y
+            assertEquals(
+                packed.getWrapped(g + spec.contentWidth - 1, py),
+                packed.getWrapped(g - 1, py)
+            )
+            assertEquals(
+                packed.getWrapped(g, py),
+                packed.getWrapped(g + spec.contentWidth, py)
+            )
+        }
+    }
+
+    @Test
+    fun test22_preTiling3x3QaAtlasAndGradientSeamDetection() {
+        val rawSplit = createSyntheticSplitPattern(64, 64)
+        val splitReport = PbrPreTilingQa.evaluateBuffer("Split", null, rawSplit)
+        assertFalse("Raw unblended split must fail QA continuity check", splitReport.passed)
+
+        val canonical = SeamlessProcessor.process(
+            source = rawSplit,
+            cropSpec = CropSpec(aspectRatio = AspectRatioOption.LANDSCAPE_4_3),
+            params = SeamlessParams(
+                curlIntensity = 0.25f,
+                noiseAmount = 0.15f,
+                seamBlendLevel = 5,
+                blendWidth = 0.28f,
+                seed = 777L
+            ),
+            targetWidth = 96,
+            targetHeight = 72
+        )
+        val atlas = PbrPreTilingQa.build3x3Atlas(canonical, maxLongSide = 300)
+        assertEquals(4f / 3f, atlas.width.toFloat() / atlas.height.toFloat(), 0.04f)
+
+        val pbrSet = PbrPipeline.generateAll(
+            canonical,
+            PbrMaterialSettings(
+                normal = NormalParams(strength = 2.0f),
+                metallic = MetallicParams(metallicAmount = 0.4f)
+            ),
+            seed = 777L
+        )
+        val qaReport = PbrPreTilingQa.evaluatePbrSet(
+            sourceRevision = 1L,
+            canonicalTile = canonical,
+            pbrSet = pbrSet
+        )
+        assertTrue("Canonical Level 5 base + all 5 PBR maps must pass 3x3 QA (${qaReport.failedItems})", qaReport.allPassed)
+    }
+
+    @Test
+    fun test23_cancellationThrowsInsteadOfReturningPartialBuffer() {
+        val src = createSyntheticSplitPattern(48, 48)
+        val params = SeamlessParams(curlIntensity = 0.5f, noiseAmount = 0.4f, seamBlendLevel = 5)
+
+        var deformCalls = 0
+        var deformThrew = false
+        try {
+            PeriodicDeformation.applyPeriodicDeformation(
+                source = src,
+                params = params,
+                isCancelled = { (++deformCalls) > 2 }
+            )
+        } catch (_: CancellationException) {
+            deformThrew = true
+        }
+        assertTrue("PeriodicDeformation must throw CancellationException when cancelled", deformThrew)
+
+        var blendThrew = false
+        try {
+            SeamBlender.blendSeams(
+                source = src,
+                params = params,
+                isCancelled = { true }
+            )
+        } catch (_: CancellationException) {
+            blendThrew = true
+        }
+        assertTrue("SeamBlender must throw CancellationException when cancelled", blendThrew)
+
+        var processThrew = false
+        try {
+            SeamlessProcessor.process(
+                source = src,
+                cropSpec = CropSpec(),
+                params = params,
+                isCancelled = { true }
+            )
+        } catch (_: CancellationException) {
+            processThrew = true
+        }
+        assertTrue("SeamlessProcessor must throw CancellationException when cancelled", processThrew)
+    }
+
+    @Test
+    fun test24_pauseZoomOutCoverageAndAspectRepetitionCount() {
+        val repAtDefault = PauseInspectState.computeRequiredRepetitionCount(
+            zoom = 1.0f,
+            viewportAspect = 16f / 9f,
+            tileAspect = 1f
+        )
+        val repZoomedOutWide = PauseInspectState.computeRequiredRepetitionCount(
+            zoom = 0.35f,
+            viewportAspect = 16f / 9f,
+            tileAspect = 3f / 4f
+        )
+        val repZoomedOutTall = PauseInspectState.computeRequiredRepetitionCount(
+            zoom = 0.35f,
+            viewportAspect = 9f / 16f,
+            tileAspect = 16f / 9f
+        )
+        assertTrue("Zoomed-out wide viewport must increase repetition count ($repZoomedOutWide > $repAtDefault)", repZoomedOutWide > repAtDefault)
+        assertTrue("Zoomed-out tall viewport must increase repetition count ($repZoomedOutTall > $repAtDefault)", repZoomedOutTall > repAtDefault)
+        assertTrue(repZoomedOutWide in 5..13 && repZoomedOutWide % 2 == 1)
+        assertTrue(repZoomedOutTall in 5..13 && repZoomedOutTall % 2 == 1)
+
+        val paused = PauseInspectState().applyZoomAndPan(
+            zoom = 0.32f,
+            panX = 0.4f,
+            panY = -0.3f,
+            viewportAspect = 16f / 9f,
+            tileAspect = 4f / 3f
+        )
+        assertTrue(paused.isCameraPaused)
+        assertTrue(paused.repetitionCount >= 5)
+    }
+
+    @Test
+    fun test25_atomicWipManifestRoundTripAndRevisionGuard() {
+        val tempDir = Files.createTempDirectory("seamless_wip_test").toFile()
+        try {
+            val manifest = WipManifest(
+                projectId = "proj-test-1",
+                sourceRevision = 3L,
+                cropRevision = 4L,
+                seamlessRevision = 5L,
+                pbrRevision = 6L,
+                stage = WipStage.PBR_READY,
+                materialTitle = "Cobble Stone",
+                originalFilename = "cobble.heic",
+                detectedFormat = "HEIF/HEIC",
+                originalSourceFileName = "wip_original.heic",
+                canonicalFileName = "wip_canonical.png",
+                sourceWidth = 1024,
+                sourceHeight = 768,
+                mirrorX = true,
+                mirrorY = false
+            )
+            AtomicFileStore.saveWipManifest(tempDir, manifest)
+            val leftovers = tempDir.listFiles()?.filter { it.name.endsWith(".tmp") } ?: emptyList()
+            assertTrue("Atomic write must leave zero .tmp files", leftovers.isEmpty())
+
+            val loaded = AtomicFileStore.loadWipManifest(tempDir)
+            assertNotNull(loaded)
+            assertEquals(manifest.projectId, loaded?.projectId)
+            assertEquals(manifest.sourceRevision, loaded?.sourceRevision)
+            assertEquals(manifest.stage, loaded?.stage)
+            assertEquals(manifest.originalFilename, loaded?.originalFilename)
+            assertTrue(loaded?.mirrorX == true)
+
+            val g0 = RevisionGuard()
+            val g1 = g0.nextSource()
+            val g2 = g1.nextSeamless()
+            val g3 = g2.nextPbr()
+            assertFalse(g2.matchesCanonical(g1.sourceRevision, g1.seamlessRevision))
+            assertTrue(g2.matchesCanonical(g2.sourceRevision, g2.seamlessRevision))
+            assertFalse(g3.matchesPbr(g2.sourceRevision, g2.pbrRevision))
+            assertTrue(g3.matchesPbr(g3.sourceRevision, g3.pbrRevision))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun test26_imageFormatHeaderDetectionAndApiDecoderRules() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val webp = "RIFF\u0000\u0000\u0000\u0000WEBP".toByteArray(Charsets.US_ASCII)
+        val gif = "GIF89a".toByteArray(Charsets.US_ASCII)
+        val bmp = "BM\u0000\u0000".toByteArray(Charsets.US_ASCII)
+        val heic = "\u0000\u0000\u0000\u0018ftypheic".toByteArray(Charsets.US_ASCII)
+        val avif = "\u0000\u0000\u0000\u0018ftypavif".toByteArray(Charsets.US_ASCII)
+
+        assertEquals(DetectedImageFormat.JPEG, ImageFormatInspector.detectFromHeaderAndMime(jpeg))
+        assertEquals(DetectedImageFormat.PNG, ImageFormatInspector.detectFromHeaderAndMime(png))
+        assertEquals(DetectedImageFormat.WEBP, ImageFormatInspector.detectFromHeaderAndMime(webp))
+        assertEquals(DetectedImageFormat.GIF, ImageFormatInspector.detectFromHeaderAndMime(gif))
+        assertEquals(DetectedImageFormat.BMP, ImageFormatInspector.detectFromHeaderAndMime(bmp))
+        assertEquals(DetectedImageFormat.HEIF, ImageFormatInspector.detectFromHeaderAndMime(heic))
+        assertEquals(DetectedImageFormat.AVIF, ImageFormatInspector.detectFromHeaderAndMime(avif))
+
+        assertNotNull(ImageFormatInspector.unsupportedReasonOrNull(DetectedImageFormat.HEIF, sdkInt = 26))
+        assertEquals(null, ImageFormatInspector.unsupportedReasonOrNull(DetectedImageFormat.HEIF, sdkInt = 28))
+        assertNotNull(ImageFormatInspector.unsupportedReasonOrNull(DetectedImageFormat.AVIF, sdkInt = 30))
+        assertEquals(null, ImageFormatInspector.unsupportedReasonOrNull(DetectedImageFormat.AVIF, sdkInt = 31))
+        assertEquals(null, ImageFormatInspector.unsupportedReasonOrNull(DetectedImageFormat.JPEG, sdkInt = 24))
     }
 
 }

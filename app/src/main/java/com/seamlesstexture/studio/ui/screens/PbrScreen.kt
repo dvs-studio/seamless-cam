@@ -33,14 +33,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Terrain
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,15 +59,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -74,6 +81,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.seamlesstexture.studio.export.MaterialExporter
 import com.seamlesstexture.studio.gl.PbrMaterialRenderer
 import com.seamlesstexture.studio.model.AlbedoFormat
@@ -83,6 +93,9 @@ import com.seamlesstexture.studio.model.NormalOperator
 import com.seamlesstexture.studio.model.PbrAccordionSlot
 import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PreviewGeometry
+import com.seamlesstexture.studio.model.WorkspaceTab
+import com.seamlesstexture.studio.processing.pbr.MapSeamQaResult
+import com.seamlesstexture.studio.processing.pbr.PbrQaReport
 import com.seamlesstexture.studio.ui.components.PrecisionSliderRow
 import com.seamlesstexture.studio.ui.theme.StudioColors
 import com.seamlesstexture.studio.viewmodel.StudioUiState
@@ -137,7 +150,9 @@ fun PbrScreen(
             .fillMaxSize()
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        val isLargeWorkstation = maxWidth >= 720.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
+        // Explicit tablet 4-corner threshold (>=840dp && >=520dp) vs medium landscape split vs portrait
+        val isFullWorkstation = maxWidth >= 840.dp && maxHeight >= 520.dp
+        val isMediumLandscape = !isFullWorkstation && maxWidth > maxHeight && maxWidth >= 560.dp
         val activeLightboxSlot = state.expandedAccordion
 
         Column(
@@ -148,8 +163,10 @@ fun PbrScreen(
                 materialTitle = state.materialTitle,
                 previewGeometry = state.previewGeometry,
                 uvTiling = state.pbrUvTiling,
+                qaReport = state.qaReport,
                 onSelectGeometry = { viewModel.setPreviewGeometry(it) },
                 onSelectTiling = { viewModel.setPbrUvTiling(it) },
+                onOpenQaModal = { viewModel.togglePreTilingQaDialog(true) },
                 onResetOrbit = { pbrRenderer.resetOrbit() },
                 onSaveProject = { viewModel.saveCurrentProject() },
                 onOpenExport = { viewModel.toggleExportDialog(true) }
@@ -169,7 +186,7 @@ fun PbrScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(if (isLargeWorkstation) 0.44f else 0.40f)
+                                .weight(if (isFullWorkstation || isMediumLandscape) 0.44f else 0.38f)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
@@ -184,17 +201,16 @@ fun PbrScreen(
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .then(
-                                        if (isLargeWorkstation) Modifier.widthIn(max = 680.dp).fillMaxWidth(0.75f)
+                                        if (isFullWorkstation || isMediumLandscape) Modifier.widthIn(max = 680.dp).fillMaxWidth(0.75f)
                                         else Modifier.fillMaxWidth()
                                     )
                             )
                         }
 
-                        // Lower scrim box: tapping anywhere outside the centered lightbox returns it to accordion controls
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(if (isLargeWorkstation) 0.56f else 0.60f)
+                                .weight(if (isFullWorkstation || isMediumLandscape) 0.56f else 0.62f)
                                 .background(StudioColors.BgCharcoal.copy(alpha = 0.52f), RoundedCornerShape(10.dp))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -216,14 +232,14 @@ fun PbrScreen(
                                 },
                                 onClose = { viewModel.closeLightbox() },
                                 modifier = Modifier
-                                    .widthIn(max = 620.dp)
-                                    .fillMaxWidth(if (isLargeWorkstation) 0.88f else 1f)
+                                    .widthIn(max = 640.dp)
+                                    .fillMaxWidth(if (isFullWorkstation || isMediumLandscape) 0.88f else 1f)
                                     .fillMaxHeight()
                             )
                         }
                     }
-                } else if (isLargeWorkstation) {
-                    // Tablet / Foldable / Landscape 4-Corner Workstation Layout
+                } else if (isFullWorkstation) {
+                    // Full Tablet 4-Corner Workstation Layout
                     Box(modifier = Modifier.fillMaxSize()) {
                         Interactive3dStage(
                             renderer = pbrRenderer,
@@ -232,7 +248,7 @@ fun PbrScreen(
                             onResetOrbit = { pbrRenderer.resetOrbit() },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 210.dp, vertical = 4.dp)
+                                .padding(horizontal = 212.dp, vertical = 4.dp)
                         )
 
                         Box(
@@ -291,8 +307,73 @@ fun PbrScreen(
                             )
                         }
                     }
+                } else if (isMediumLandscape) {
+                    // Phone / Small Tablet Landscape Split: 3D Viewport Left + 2x2 Accordion Grid Right
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Interactive3dStage(
+                            renderer = pbrRenderer,
+                            geometry = state.previewGeometry,
+                            uvTiling = state.pbrUvTiling,
+                            onResetOrbit = { pbrRenderer.resetOrbit() },
+                            modifier = Modifier
+                                .weight(0.55f)
+                                .fillMaxHeight()
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(0.45f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.TOP_LEFT_ALBEDO,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.TOP_RIGHT_NORMAL,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.BOTTOM_RIGHT_SURFACE,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 } else {
-                    // Mobile Portrait Layout: Central 3D Viewer + Compact 4-Panel 2x2 Accordion Grid
+                    // Mobile Portrait Layout: Central 3D Viewer + Compact 2x2 Accordion Grid
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -362,6 +443,20 @@ fun PbrScreen(
         }
     }
 
+    if (state.showPreTilingQaDialog) {
+        PreTilingQaDialog(
+            qaReport = state.qaReport,
+            qaAtlases = state.qaAtlasBitmaps,
+            canReturnToEdit = state.hasImportedSource,
+            onRegenerateAll = { viewModel.regenerateAllPbrWithQa() },
+            onBackToEdit = {
+                viewModel.togglePreTilingQaDialog(false)
+                viewModel.selectTab(WorkspaceTab.EDIT)
+            },
+            onDismiss = { viewModel.togglePreTilingQaDialog(false) }
+        )
+    }
+
     if (state.showExportDialog) {
         OverallExportDialog(
             state = state,
@@ -381,8 +476,10 @@ private fun PbrHeaderBar(
     materialTitle: String,
     previewGeometry: PreviewGeometry,
     uvTiling: Float,
+    qaReport: PbrQaReport?,
     onSelectGeometry: (PreviewGeometry) -> Unit,
     onSelectTiling: (Float) -> Unit,
+    onOpenQaModal: () -> Unit,
     onResetOrbit: () -> Unit,
     onSaveProject: () -> Unit,
     onOpenExport: () -> Unit
@@ -409,6 +506,31 @@ private fun PbrHeaderBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val qaPassed = qaReport?.allPassed ?: true
+                OutlinedButton(
+                    onClick = onOpenQaModal,
+                    border = BorderStroke(
+                        1.dp,
+                        if (qaPassed) StudioColors.AccentCyan.copy(alpha = 0.6f) else StudioColors.AccentAmber
+                    ),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (qaPassed) Icons.Default.GridView else Icons.Default.WarningAmber,
+                        contentDescription = "3×3 Pre-Tile QA",
+                        tint = if (qaPassed) StudioColors.AccentCyan else StudioColors.AccentAmber,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = if (qaPassed) "3×3 QA" else "QA Warn",
+                        color = if (qaPassed) StudioColors.TextPrimary else StudioColors.AccentAmber,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
                 IconButton(
                     onClick = onResetOrbit,
                     modifier = Modifier
@@ -500,6 +622,23 @@ private fun Interactive3dStage(
     onResetOrbit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
+
+    DisposableEffect(lifecycleOwner, glView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> glView?.onResume()
+                Lifecycle.Event.ON_PAUSE -> glView?.onPause()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -512,6 +651,7 @@ private fun Interactive3dStage(
                     setEGLContextClientVersion(2)
                     setRenderer(renderer)
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    glView = this
                 }
             },
             modifier = Modifier
@@ -700,6 +840,10 @@ private fun PbrBottomCenterLightbox(
         PbrAccordionSlot.BOTTOM_RIGHT_SURFACE -> Icons.Default.AutoAwesome
     }
 
+    var previewScale by remember(activeMap) { mutableFloatStateOf(1f) }
+    var previewOffsetX by remember(activeMap) { mutableFloatStateOf(0f) }
+    var previewOffsetY by remember(activeMap) { mutableFloatStateOf(0f) }
+
     Surface(
         color = StudioColors.SurfaceGraphite,
         shape = RoundedCornerShape(12.dp),
@@ -716,7 +860,6 @@ private fun PbrBottomCenterLightbox(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Lightbox Header Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -792,30 +935,61 @@ private fun PbrBottomCenterLightbox(
                 }
             }
 
-            // Embedded 2D Map Preview inside Lightbox alongside quick map summary + live sliders below
+            // Pinch-Zoomable Aspect-Preserving 2D Map Preview inside Lightbox
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MapThumbnailBox(
-                    bitmap = state.mapThumbnails[activeMap],
-                    contentDescription = "${activeMap.title} 2D Map Preview",
-                    onClick = {},
-                    modifier = Modifier.size(96.dp)
-                )
+                val bmp = state.mapThumbnails[activeMap]
+                Box(
+                    modifier = Modifier
+                        .size(104.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(StudioColors.BgCharcoal)
+                        .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(6.dp))
+                        .clipToBounds()
+                        .pointerInput(activeMap) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (previewScale * zoom).coerceIn(1f, 6f)
+                                previewScale = nextScale
+                                val maxOff = (nextScale - 1f) * 52f
+                                previewOffsetX = (previewOffsetX + pan.x).coerceIn(-maxOff, maxOff)
+                                previewOffsetY = (previewOffsetY + pan.y).coerceIn(-maxOff, maxOff)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bmp != null && !bmp.isRecycled) {
+                        val img = remember(bmp) { bmp.asImageBitmap() }
+                        Image(
+                            bitmap = img,
+                            contentDescription = "${activeMap.title} 2D Map Preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = previewScale
+                                    scaleY = previewScale
+                                    translationX = previewOffsetX
+                                    translationY = previewOffsetY
+                                }
+                        )
+                    }
+                }
+
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "${activeMap.title} 2D Map Preview",
+                        text = "${activeMap.title} 2D Map (${bmp?.width ?: 0}×${bmp?.height ?: 0})",
                         color = StudioColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Adjust parameters below while inspecting live 3D PBR reflections above. Tap outside to close.",
+                        text = "Pinch preview to zoom. Adjust parameters below while viewing 3D PBR reflections above.",
                         color = StudioColors.TextMuted,
                         fontSize = 11.sp
                     )
@@ -838,11 +1012,23 @@ private fun PbrBottomCenterLightbox(
                             Spacer(Modifier.width(3.dp))
                             Text("Refresh", fontSize = 10.sp)
                         }
+                        if (previewScale > 1.05f) {
+                            OutlinedButton(
+                                onClick = {
+                                    previewScale = 1f
+                                    previewOffsetX = 0f
+                                    previewOffsetY = 0f
+                                },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("Fit", fontSize = 10.sp)
+                            }
+                        }
                     }
                 }
             }
 
-            // Full Precision Sliders inside Lightbox
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -860,6 +1046,129 @@ private fun PbrBottomCenterLightbox(
             }
         }
     }
+}
+
+@Composable
+private fun PreTilingQaDialog(
+    qaReport: PbrQaReport?,
+    qaAtlases: Map<String, Bitmap>,
+    canReturnToEdit: Boolean,
+    onRegenerateAll: () -> Unit,
+    onBackToEdit: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val allPassed = qaReport?.allPassed ?: true
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.SurfaceGraphite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (allPassed) Icons.Default.CheckCircle else Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = if (allPassed) StudioColors.AccentCyan else StudioColors.AccentAmber
+                )
+                Text(
+                    text = if (allPassed) "3×3 Pre-Tiling QA Passed" else "3×3 Pre-Tiling QA Warning",
+                    color = StudioColors.TextPrimary,
+                    fontSize = 16.sp
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (qaReport != null) {
+                    Text(
+                        text = "Inspect 3×3 wrap continuity across all 6 buffers (${qaReport.canonicalWidth}×${qaReport.canonicalHeight}). PBR maps are generated from the canonical 1×1 tile, never from the 3×3 QA atlas.",
+                        color = StudioColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                    if (!allPassed) {
+                        Surface(
+                            color = StudioColors.AccentAmber.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, StudioColors.AccentAmber),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Detected discontinuity: ${qaReport.failedItems.joinToString(", ")}",
+                                color = StudioColors.AccentAmber,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
+                    val allResults: List<MapSeamQaResult> = listOf(qaReport.sourceQa) + qaReport.mapQa
+                    allResults.forEach { item ->
+                        val atlasBmp = qaAtlases[item.label]
+                        Surface(
+                            color = StudioColors.SurfaceElevated,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (item.passed) StudioColors.BorderSubtle else StudioColors.AccentAmber
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                MapThumbnailBox(
+                                    bitmap = atlasBmp,
+                                    contentDescription = "${item.label} 3×3 QA Atlas",
+                                    onClick = {},
+                                    modifier = Modifier.size(64.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${item.label} ${if (item.passed) "✓" else "⚠"}",
+                                        color = if (item.passed) StudioColors.AccentCyan else StudioColors.AccentAmber,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "H maxΔ ${item.horizontal.maxValueDelta} • gradΔ ${item.horizontal.maxGradientDelta.toInt()} | V maxΔ ${item.vertical.maxValueDelta} • gradΔ ${item.vertical.maxGradientDelta.toInt()}",
+                                        color = StudioColors.TextMuted,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text("No 3×3 QA data computed yet.", color = StudioColors.TextMuted, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (canReturnToEdit) {
+                    OutlinedButton(onClick = onBackToEdit) {
+                        Text("Back to Edit", fontSize = 11.sp)
+                    }
+                }
+                OutlinedButton(onClick = onRegenerateAll) {
+                    Text("Regenerate", fontSize = 11.sp)
+                }
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan)
+                ) {
+                    Text("Close", color = StudioColors.BgCharcoal, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -913,7 +1222,7 @@ private fun MapThumbnailBox(
             Image(
                 bitmap = img,
                 contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -972,8 +1281,6 @@ private fun NormalControls(state: StudioUiState, viewModel: StudioViewModel) {
             Text("Reset", fontSize = 11.sp)
         }
         OutlinedButton(onClick = { viewModel.regenerateMap(PbrMapType.NORMAL) }, modifier = Modifier.weight(1f).height(32.dp)) {
-            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(3.dp))
             Text("Regenerate", fontSize = 11.sp)
         }
     }
@@ -982,13 +1289,13 @@ private fun NormalControls(state: StudioUiState, viewModel: StudioViewModel) {
 @Composable
 private fun HeightControls(state: StudioUiState, viewModel: StudioViewModel) {
     val h = state.pbrSettings.height
-    PrecisionSliderRow("Height Scale (Parallax)", h.heightScale, 0f..1.5f, { v -> viewModel.updateHeightParams { it.copy(heightScale = v) } })
+    PrecisionSliderRow("Height Scale", h.heightScale, 0f..2f, { v -> viewModel.updateHeightParams { it.copy(heightScale = v) } })
     PrecisionSliderRow("Midpoint", h.midpoint, 0.1f..0.9f, { v -> viewModel.updateHeightParams { it.copy(midpoint = v) } })
-    PrecisionSliderRow("Contrast", h.contrast, 0.2f..2.5f, { v -> viewModel.updateHeightParams { it.copy(contrast = v) } })
-    PrecisionSliderRow("Brightness", h.brightness, -0.4f..0.4f, { v -> viewModel.updateHeightParams { it.copy(brightness = v) } })
+    PrecisionSliderRow("Height Contrast", h.contrast, 0.2f..2.5f, { v -> viewModel.updateHeightParams { it.copy(contrast = v) } })
+    PrecisionSliderRow("Height Brightness", h.brightness, -0.5f..0.5f, { v -> viewModel.updateHeightParams { it.copy(brightness = v) } })
     PrecisionSliderRow("Black Level", h.blackLevel, 0f..0.8f, { v -> viewModel.updateHeightParams { it.copy(blackLevel = v) } })
     PrecisionSliderRow("White Level", h.whiteLevel, 0.2f..1f, { v -> viewModel.updateHeightParams { it.copy(whiteLevel = v) } })
-    PrecisionSliderRow("Fine Detail", h.fineDetail, 0f..1.5f, { v -> viewModel.updateHeightParams { it.copy(fineDetail = v) } })
+    PrecisionSliderRow("Fine Detail", h.fineDetail, 0f..1f, { v -> viewModel.updateHeightParams { it.copy(fineDetail = v) } })
     PrecisionSliderRow("Smoothing", h.smoothing, 0f..1f, { v -> viewModel.updateHeightParams { it.copy(smoothing = v) } })
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Invert Height", color = StudioColors.TextPrimary, fontSize = 12.sp)

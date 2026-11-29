@@ -15,11 +15,12 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
 
 /**
- * Game-grade OpenGL ES 2.0 PBR Material Renderer:
+ * OpenGL ES 2.0 PBR Material Renderer:
  * - Steep Parallax Occlusion Mapping (POM) from Height/Displacement map
  * - Tangent-space Normal Mapping
  * - Cook-Torrance GGX Specular BRDF + Schlick Fresnel + Metallic/Roughness energy conservation
  * - Procedural dual-hemisphere studio IBL + key & rim studio directional lights
+ * - Aspect-preserving GLES2 UV transform + automatic texture re-upload on GL context recreation
  */
 class PbrMaterialRenderer : GLSurfaceView.Renderer {
 
@@ -52,7 +53,9 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
 
     private val viewerState = AtomicReference(ViewerState())
     private val pendingMaps = ConcurrentHashMap<PbrMapType, Bitmap>()
+    private val retainedMaps = ConcurrentHashMap<PbrMapType, Bitmap>()
     private val mapTexIds = ConcurrentHashMap<PbrMapType, Int>()
+    private val mapUploadSpecs = ConcurrentHashMap<PbrMapType, GlTextureUploadSpec>()
     private val meshBuffers = mutableMapOf<PreviewGeometry, Triple<FloatBuffer, ShortBuffer, Int>>()
 
     private var program = 0
@@ -106,7 +109,10 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
     }
 
     fun submitMapBitmap(type: PbrMapType, bitmap: Bitmap) {
-        pendingMaps[type] = bitmap
+        if (!bitmap.isRecycled) {
+            retainedMaps[type] = bitmap
+            pendingMaps[type] = bitmap
+        }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -120,9 +126,14 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         PbrMapType.entries.forEach { type ->
             val texId = GlShaderUtils.createTexture2D()
             mapTexIds[type] = texId
-            val defaultBmp = createDefaultBitmapFor(type)
-            GlShaderUtils.uploadBitmapToTexture2D(texId, defaultBmp, 64)
-            defaultBmp.recycle()
+            val retained = retainedMaps[type]?.takeIf { !it.isRecycled }
+            if (retained != null) {
+                mapUploadSpecs[type] = GlShaderUtils.uploadBitmapPreservingAspect(texId, retained, maxTextureDim = 512)
+            } else {
+                val defaultBmp = createDefaultBitmapFor(type)
+                mapUploadSpecs[type] = GlShaderUtils.uploadBitmapPreservingAspect(texId, defaultBmp, maxTextureDim = 64)
+                defaultBmp.recycle()
+            }
         }
 
         PreviewGeometry.entries.forEach { geo ->
@@ -144,12 +155,12 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        // Upload any newly generated maps safely on GL thread
+        // Upload any newly generated maps safely on GL thread without stretching non-square buffers
         PbrMapType.entries.forEach { type ->
             pendingMaps.remove(type)?.let { bmp ->
                 val texId = mapTexIds[type] ?: return@let
                 if (!bmp.isRecycled) {
-                    GlShaderUtils.uploadBitmapToTexture2D(texId, bmp, 512)
+                    mapUploadSpecs[type] = GlShaderUtils.uploadBitmapPreservingAspect(texId, bmp, maxTextureDim = 512)
                 }
             }
         }
@@ -175,11 +186,11 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHeightScale"), state.heightScale)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uUvTiling"), state.uvTiling.coerceIn(1f, 6f))
 
-        bindMapUnit(PbrMapType.ALBEDO, 0, "uAlbedoMap")
-        bindMapUnit(PbrMapType.NORMAL, 1, "uNormalMap")
-        bindMapUnit(PbrMapType.DISPLACEMENT, 2, "uHeightMap")
-        bindMapUnit(PbrMapType.ROUGHNESS, 3, "uRoughnessMap")
-        bindMapUnit(PbrMapType.METALLIC, 4, "uMetallicMap")
+        bindMapUnit(PbrMapType.ALBEDO, 0, "uAlbedoMap", "uAlbedoUvXform")
+        bindMapUnit(PbrMapType.NORMAL, 1, "uNormalMap", "uNormalUvXform")
+        bindMapUnit(PbrMapType.DISPLACEMENT, 2, "uHeightMap", "uHeightUvXform")
+        bindMapUnit(PbrMapType.ROUGHNESS, 3, "uRoughnessMap", "uRoughnessUvXform")
+        bindMapUnit(PbrMapType.METALLIC, 4, "uMetallicMap", "uMetallicUvXform")
 
         if (state.geometry == PreviewGeometry.PLANE) {
             GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -222,11 +233,24 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, count, GLES20.GL_UNSIGNED_SHORT, iBuf)
     }
 
-    private fun bindMapUnit(type: PbrMapType, unit: Int, uniformName: String) {
+    private fun bindMapUnit(type: PbrMapType, unit: Int, uniformName: String, xformUniformName: String) {
         val texId = mapTexIds[type] ?: return
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, uniformName), unit)
+
+        val spec = mapUploadSpecs[type]
+        if (spec != null) {
+            GLES20.glUniform4f(
+                GLES20.glGetUniformLocation(program, xformUniformName),
+                spec.uvScaleX,
+                spec.uvScaleY,
+                spec.uvBiasX,
+                spec.uvBiasY
+            )
+        } else {
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(program, xformUniformName), 1f, 1f, 0f, 0f)
+        }
     }
 
     private fun createDefaultBitmapFor(type: PbrMapType): Bitmap {
@@ -250,7 +274,6 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         }
 
         private fun orthonormalizeRotation(m: FloatArray) {
-            // Column 0 (X) and Column 1 (Y) in column-major 4x4 matrix
             val x0 = m[0]; val x1 = m[1]; val x2 = m[2]
             val xLen = kotlin.math.sqrt(x0 * x0 + x1 * x1 + x2 * x2).coerceAtLeast(1e-5f)
             val ux0 = x0 / xLen; val ux1 = x1 / xLen; val ux2 = x2 / xLen
@@ -311,6 +334,12 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             uniform sampler2D uRoughnessMap;
             uniform sampler2D uMetallicMap;
 
+            uniform vec4 uAlbedoUvXform;
+            uniform vec4 uNormalUvXform;
+            uniform vec4 uHeightUvXform;
+            uniform vec4 uRoughnessUvXform;
+            uniform vec4 uMetallicUvXform;
+
             uniform vec3 uCameraPos;
             uniform float uHeightScale;
             uniform float uUvTiling;
@@ -323,28 +352,32 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
 
             const float PI = 3.14159265;
 
+            vec4 samplePeriodicMap(sampler2D tex, vec2 tiledUv, vec4 xform) {
+                vec2 wrapped = fract(tiledUv) * xform.xy + xform.zw;
+                return texture2D(tex, wrapped);
+            }
+
             vec2 parallaxOcclusionMap(vec2 uv, vec3 viewDirTangent) {
                 if (uHeightScale <= 0.001) return fract(uv);
                 const float numLayers = 8.0;
                 float layerDepth = 1.0 / numLayers;
                 float currentLayerDepth = 0.0;
-                // Offset limiting keeps grazing top/horizon angles distortion-free while preserving depth relief
                 float ndotv = clamp(viewDirTangent.z, 0.0, 1.0);
                 float horizonAtten = smoothstep(0.05, 0.45, ndotv);
                 vec2 p = (viewDirTangent.xy / (ndotv + 0.55)) * uHeightScale * horizonAtten;
                 vec2 deltaUv = p / numLayers;
                 vec2 currentUv = uv;
-                float currentDepth = 1.0 - texture2D(uHeightMap, fract(currentUv)).r;
+                float currentDepth = 1.0 - samplePeriodicMap(uHeightMap, currentUv, uHeightUvXform).r;
 
                 for (int i = 0; i < 8; i++) {
                     if (currentLayerDepth >= currentDepth) break;
                     currentUv -= deltaUv;
-                    currentDepth = 1.0 - texture2D(uHeightMap, fract(currentUv)).r;
+                    currentDepth = 1.0 - samplePeriodicMap(uHeightMap, currentUv, uHeightUvXform).r;
                     currentLayerDepth += layerDepth;
                 }
                 vec2 prevUv = currentUv + deltaUv;
                 float afterDepth = currentDepth - currentLayerDepth;
-                float beforeDepth = (1.0 - texture2D(uHeightMap, fract(prevUv)).r) - currentLayerDepth + layerDepth;
+                float beforeDepth = (1.0 - samplePeriodicMap(uHeightMap, prevUv, uHeightUvXform).r) - currentLayerDepth + layerDepth;
                 float weight = clamp(afterDepth / max(0.0001, afterDepth - beforeDepth), 0.0, 1.0);
                 return fract(mix(currentUv, prevUv, weight));
             }
@@ -380,7 +413,6 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
                 vec3 sky = vec3(0.75, 0.82, 0.92);
                 vec3 env = mix(ground, horizon, smoothstep(0.0, 0.5, y));
                 env = mix(env, sky, smoothstep(0.5, 1.0, y));
-                // Studio softbox highlights
                 float softbox1 = pow(max(dot(dir, normalize(vec3(0.6, 0.7, 0.4))), 0.0), mix(36.0, 2.0, roughness));
                 float softbox2 = pow(max(dot(dir, normalize(vec3(-0.7, 0.3, 0.5))), 0.0), mix(24.0, 2.0, roughness));
                 return env + vec3(1.1, 1.06, 1.0) * softbox1 * 0.95 + vec3(0.55, 0.78, 0.95) * softbox2 * 0.6;
@@ -408,14 +440,14 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
 
                 vec2 uv = parallaxOcclusionMap(vUv * uUvTiling, viewTangent);
 
-                vec3 albedoSrgb = texture2D(uAlbedoMap, uv).rgb;
+                vec3 albedoSrgb = samplePeriodicMap(uAlbedoMap, uv, uAlbedoUvXform).rgb;
                 vec3 albedo = pow(albedoSrgb, vec3(2.2));
-                vec3 tangentNormal = texture2D(uNormalMap, uv).xyz * 2.0 - 1.0;
+                vec3 tangentNormal = samplePeriodicMap(uNormalMap, uv, uNormalUvXform).xyz * 2.0 - 1.0;
                 vec3 N = normalize(T * tangentNormal.x + B * tangentNormal.y + Ng * tangentNormal.z);
 
-                float roughness = clamp(texture2D(uRoughnessMap, uv).r, 0.04, 1.0);
-                float metallic = clamp(texture2D(uMetallicMap, uv).r, 0.0, 1.0);
-                float ao = mix(0.65, 1.0, texture2D(uHeightMap, uv).r);
+                float roughness = clamp(samplePeriodicMap(uRoughnessMap, uv, uRoughnessUvXform).r, 0.04, 1.0);
+                float metallic = clamp(samplePeriodicMap(uMetallicMap, uv, uMetallicUvXform).r, 0.0, 1.0);
+                float ao = mix(0.65, 1.0, samplePeriodicMap(uHeightMap, uv, uHeightUvXform).r);
 
                 vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
@@ -424,7 +456,6 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
                 Lo += evalDirectionalLight(normalize(vec3(-2.0, 0.8, 1.4)), vec3(0.85, 1.05, 1.3), N, V, albedo, roughness, metallic, F0);
                 Lo += evalDirectionalLight(normalize(vec3(0.2, -1.6, 1.5)), vec3(0.45, 0.42, 0.38), N, V, albedo, roughness, metallic, F0);
 
-                // Studio IBL approximation
                 vec3 R = reflect(-V, N);
                 vec3 F = fresnelSchlick(max(dot(N, V), 0.0), F0);
                 vec3 kD = (1.0 - F) * (1.0 - metallic);
@@ -433,7 +464,6 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
                 vec3 ambient = (diffuseIbl + specIbl) * 0.55 * ao;
 
                 vec3 color = ambient + Lo;
-                // ACES-like filmic tone mapping + gamma encode
                 color = color / (color + vec3(1.0));
                 color = pow(color, vec3(1.0 / 2.2));
                 gl_FragColor = vec4(color, 1.0);

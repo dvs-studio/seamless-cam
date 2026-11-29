@@ -149,3 +149,17 @@ The source-audited plan is in docs/RECOVERY_AND_REPAIR_PLAN.md. Findings include
 - PBR requires 3×3 QA previews and edge-gradient tests for all five maps, while generators must continue using a single canonical tile.
 
 Do not remove Level 5 boundary-pair averaging in SeamBlender. Preserve API 24 / SDK 36 / JDK17 / Gradle 8.13 / AGP 8.10.1 / Kotlin 2.2.10 / GLES2. The current Android workflow does not run connectedAndroidTest.
+
+## Pending Android CI verification — 2026-11-29 recovery implementation
+
+All phases of `docs/RECOVERY_AND_REPAIR_PLAN.md` have now been implemented in Kotlin/XML/drawables, extending `SeamlessStudioTestSuite.kt` from 20 to 26 pure-JVM tests (`test21`–`test26`). Because the workspace container does not provide JDK/Gradle binaries, Android compilation, `testDebugUnitTest`, `lintDebug`, APK/AAB packaging, and `apksigner verify` have **not** run locally and must be verified by a fresh GitHub Actions Android CI run:
+
+```bash
+./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+```
+
+Preserved invariants:
+- `SeamBlender.enforcePeriodicBoundaryEquality` and `TileableNoise.HASH_COORDINATE_MULTIPLIER = -7046029254386353131L` remain untouched.
+- `processing/core/`, `processing/pbr/`, `GlTextureLayout.kt`, and `AtomicFileStore` remain pure-JVM testable for `testDebugUnitTest`.
+- `PbrPreTilingQa` 3×3 atlases remain display/QA derivatives only and are never passed to `PbrPipeline` map generators.
+

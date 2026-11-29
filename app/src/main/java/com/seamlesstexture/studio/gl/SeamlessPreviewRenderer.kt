@@ -6,7 +6,6 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
-import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.SeamlessParams
@@ -15,18 +14,22 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
-import kotlin.math.min
 
 /**
- * OpenGL ES 2.0 renderer powering both the live CameraX 3x3 tiled preview and
- * static/frozen image seamless inspection up to 13x13+ repetitions using a single texture.
+ * OpenGL ES 2.0 renderer powering:
+ * - Live CameraX 3x3 tiled GLSL estimate preview
+ * - Static/frozen image inspection across 3x3..13x13 repetitions
+ * - Authoritative post-crop CPU SeamlessProcessor Edit preview via bypassSeamless=true + optional raw Before texture
+ * - Aspect-preserving GLES2 uploads with periodic gutters
  */
 class SeamlessPreviewRenderer(
-    private val onSurfaceTextureReady: (SurfaceTexture) -> Unit = {}
+    private val onSurfaceTextureReady: (SurfaceTexture) -> Unit = {},
+    private val onViewportSizeChanged: (Int, Int) -> Unit = { _, _ -> }
 ) : GLSurfaceView.Renderer {
 
     data class RenderConfig(
         val useLiveCamera: Boolean = true,
+        val bypassSeamless: Boolean = false,
         val cropSpec: CropSpec = CropSpec(),
         val seamlessParams: SeamlessParams = SeamlessParams(),
         val pauseInspect: PauseInspectState = PauseInspectState(),
@@ -42,6 +45,11 @@ class SeamlessPreviewRenderer(
 
     private val configRef = AtomicReference(RenderConfig())
     private val pendingStaticBitmap = AtomicReference<Bitmap?>(null)
+    private val retainedStaticBitmap = AtomicReference<Bitmap?>(null)
+    private val pendingBeforeBitmap = AtomicReference<Bitmap?>(null)
+    private val retainedBeforeBitmap = AtomicReference<Bitmap?>(null)
+    private val hasBeforeBitmap = AtomicBoolean(false)
+
     private val frameAvailable = AtomicBoolean(false)
     private val captureFrozenSnapshotRequested = AtomicBoolean(false)
 
@@ -49,9 +57,13 @@ class SeamlessPreviewRenderer(
     private var staticProgram = 0
     private var cameraTexId = 0
     private var staticTexId = 0
+    private var staticBeforeTexId = 0
     private var frozenFboId = 0
     private var frozenFboTexId = 0
     private var hasFrozenFboFrame = false
+
+    private var staticUploadSpec = GlTextureUploadSpec(512, 512, 512, 512, 0, 1f, 1f, 0f, 0f)
+    private var beforeUploadSpec = GlTextureUploadSpec(512, 512, 512, 512, 0, 1f, 1f, 0f, 0f)
 
     private var surfaceTexture: SurfaceTexture? = null
     private val stMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
@@ -78,8 +90,21 @@ class SeamlessPreviewRenderer(
     }
 
     fun setStaticBitmap(bitmap: Bitmap?) {
-        if (bitmap != null) {
+        if (bitmap != null && !bitmap.isRecycled) {
+            retainedStaticBitmap.set(bitmap)
             pendingStaticBitmap.set(bitmap)
+        }
+    }
+
+    fun setStaticBeforeBitmap(bitmap: Bitmap?) {
+        if (bitmap != null && !bitmap.isRecycled) {
+            retainedBeforeBitmap.set(bitmap)
+            pendingBeforeBitmap.set(bitmap)
+            hasBeforeBitmap.set(true)
+        } else {
+            retainedBeforeBitmap.set(null)
+            pendingBeforeBitmap.set(null)
+            hasBeforeBitmap.set(false)
         }
     }
 
@@ -103,7 +128,14 @@ class SeamlessPreviewRenderer(
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
         staticTexId = GlShaderUtils.createTexture2D()
+        staticBeforeTexId = GlShaderUtils.createTexture2D()
         createFrozenSnapshotTarget(1024)
+
+        retainedStaticBitmap.get()?.takeIf { !it.isRecycled }?.let { pendingStaticBitmap.set(it) }
+        retainedBeforeBitmap.get()?.takeIf { !it.isRecycled }?.let {
+            pendingBeforeBitmap.set(it)
+            hasBeforeBitmap.set(true)
+        }
 
         val st = SurfaceTexture(cameraTexId)
         st.setOnFrameAvailableListener {
@@ -117,19 +149,23 @@ class SeamlessPreviewRenderer(
         viewportW = max(1, width)
         viewportH = max(1, height)
         GLES20.glViewport(0, 0, viewportW, viewportH)
+        onViewportSizeChanged(viewportW, viewportH)
     }
 
     override fun onDrawFrame(gl: GL10?) {
         val cfg = configRef.get()
 
-        // Upload pending static bitmap if provided (Edit mode or frozen full-res capture)
         pendingStaticBitmap.getAndSet(null)?.let { bmp ->
             if (!bmp.isRecycled) {
-                GlShaderUtils.uploadBitmapToTexture2D(staticTexId, bmp, 1024)
+                staticUploadSpec = GlShaderUtils.uploadBitmapPreservingAspect(staticTexId, bmp, maxTextureDim = 1024)
+            }
+        }
+        pendingBeforeBitmap.getAndSet(null)?.let { bmp ->
+            if (!bmp.isRecycled) {
+                beforeUploadSpec = GlShaderUtils.uploadBitmapPreservingAspect(staticBeforeTexId, bmp, maxTextureDim = 1024)
             }
         }
 
-        // Update live camera texture ONLY when not paused
         if (cfg.useLiveCamera && !cfg.pauseInspect.isCameraPaused && frameAvailable.compareAndSet(true, false)) {
             surfaceTexture?.let { st ->
                 st.updateTexImage()
@@ -137,7 +173,6 @@ class SeamlessPreviewRenderer(
             }
         }
 
-        // When entering pause on live camera, freeze exact cropped camera frame into offscreen FBO texture once
         if (cfg.useLiveCamera && cfg.pauseInspect.isCameraPaused && captureFrozenSnapshotRequested.compareAndSet(true, false)) {
             captureCameraFrameToFrozenTexture(cfg)
         }
@@ -162,6 +197,32 @@ class SeamlessPreviewRenderer(
         GLES20.glBindTexture(texTarget, texId)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uTexture"), 0)
 
+        if (drawStatic) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, staticBeforeTexId)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uBeforeTexture"), 1)
+            val useBefore = if (!cfg.useLiveCamera && hasBeforeBitmap.get()) 1.0f else 0.0f
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHasBeforeTex"), useBefore)
+            GLES20.glUniform4f(
+                GLES20.glGetUniformLocation(program, "uBeforeUvXform"),
+                beforeUploadSpec.uvScaleX,
+                beforeUploadSpec.uvScaleY,
+                beforeUploadSpec.uvBiasX,
+                beforeUploadSpec.uvBiasY
+            )
+            if (usingFrozenFbo) {
+                GLES20.glUniform4f(GLES20.glGetUniformLocation(program, "uStaticUvXform"), 1f, 1f, 0f, 0f)
+            } else {
+                GLES20.glUniform4f(
+                    GLES20.glGetUniformLocation(program, "uStaticUvXform"),
+                    staticUploadSpec.uvScaleX,
+                    staticUploadSpec.uvScaleY,
+                    staticUploadSpec.uvBiasX,
+                    staticUploadSpec.uvBiasY
+                )
+            }
+        }
+
         val texMatrixLoc = GLES20.glGetUniformLocation(program, "uTexMatrix")
         if (drawStatic) {
             val identity = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
@@ -170,7 +231,6 @@ class SeamlessPreviewRenderer(
             GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, stMatrix, 0)
         }
 
-        // Bitmap uploaded via GLUtils.texImage2D has top row at t=0, whereas FBO & CameraX SurfaceTexture have bottom at t=0.
         val flipStaticY = if (!cfg.useLiveCamera) 1.0f else 0.0f
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uFlipStaticY"), flipStaticY)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uMirrorX"), if (cfg.mirrorX) 1.0f else 0.0f)
@@ -178,7 +238,6 @@ class SeamlessPreviewRenderer(
 
         val viewAspect = viewportW.toFloat() / viewportH.toFloat()
         val tileAspect = cfg.cropSpec.aspectRatio.aspectRatio
-        // Central tile covers ~70% of available stage visual emphasis regardless of screen aspect ratio
         val centralBaseFraction = 0.70f
         val tileWidthNdc: Float
         val tileHeightNdc: Float
@@ -190,12 +249,13 @@ class SeamlessPreviewRenderer(
             tileHeightNdc = centralBaseFraction * (viewAspect / tileAspect)
         }
 
-        val zoom = if (cfg.pauseInspect.isInspectionEnabled) cfg.pauseInspect.zoom.coerceIn(0.18f, 4.0f) else 1.0f
-        val panX = if (cfg.pauseInspect.isInspectionEnabled) cfg.pauseInspect.panX else 0.0f
-        val panY = if (cfg.pauseInspect.isInspectionEnabled) cfg.pauseInspect.panY else 0.0f
-        val repCount = if (cfg.pauseInspect.isInspectionEnabled) cfg.pauseInspect.repetitionCount.toFloat() else 3.0f
+        val allowTransform = cfg.pauseInspect.isInspectionEnabled || cfg.pauseInspect.isCameraPaused
+        val zoom = if (allowTransform) cfg.pauseInspect.zoom.coerceIn(0.18f, 4.0f) else 1.0f
+        val panX = if (allowTransform) cfg.pauseInspect.panX else 0.0f
+        val panY = if (allowTransform) cfg.pauseInspect.panY else 0.0f
+        val computedMinRep = PauseInspectState.computeRequiredRepetitionCount(zoom, viewAspect, tileAspect)
+        val repCount = if (allowTransform) maxOf(cfg.pauseInspect.repetitionCount, computedMinRep).toFloat() else 3.0f
 
-        // Compute normalized crop rect inside source texture
         val srcAspect = if (usingFrozenFbo) tileAspect else cfg.sourceAspectRatio
         val cropRect = if (usingFrozenFbo) floatArrayOf(0f, 0f, 1f, 1f) else computeCropRectArray(srcAspect, cfg.cropSpec)
         GLES20.glUniform4f(
@@ -210,11 +270,10 @@ class SeamlessPreviewRenderer(
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uRepCount"), repCount)
         GLES20.glUniform1f(
             GLES20.glGetUniformLocation(program, "uIsInspection"),
-            if (cfg.pauseInspect.isInspectionEnabled) 1.0f else 0.0f
+            if (cfg.pauseInspect.isInspectionEnabled || (cfg.pauseInspect.isCameraPaused && zoom < 0.99f)) 1.0f else 0.0f
         )
 
-        // Surrounding tiles brighten progressively as repetition count increases in inspection mode
-        val outerAlpha = if (cfg.pauseInspect.isInspectionEnabled) {
+        val outerAlpha = if (cfg.pauseInspect.isInspectionEnabled || (cfg.pauseInspect.isCameraPaused && repCount > 3.5f)) {
             val t = ((repCount - 3f) / 4f).coerceIn(0f, 1f)
             cfg.surroundingOpacity + (1.0f - cfg.surroundingOpacity) * t
         } else {
@@ -239,7 +298,7 @@ class SeamlessPreviewRenderer(
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBlendWidth"), sp.blendWidth)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBlendSoftness"), sp.blendSoftness)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uCompareSplit"), cfg.beforeAfterSplit)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBypassSeamless"), 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBypassSeamless"), if (cfg.bypassSeamless) 1.0f else 0.0f)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
@@ -263,7 +322,6 @@ class SeamlessPreviewRenderer(
             GLES20.glGetUniformLocation(cameraProgram, "uCropRect"),
             cropRect[0], cropRect[1], cropRect[2], cropRect[3]
         )
-        // Render exact 1:1 un-mirrored raw cropped tile into FBO so live seamless & mirror toggles keep working while paused
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uFlipStaticY"), 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uMirrorX"), 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uMirrorY"), 0.0f)
@@ -366,13 +424,38 @@ class SeamlessPreviewRenderer(
             val samplerDecl = if (isExternalCamera) {
                 "uniform samplerExternalOES uTexture;"
             } else {
-                "uniform sampler2D uTexture;"
+                """
+                uniform sampler2D uTexture;
+                uniform sampler2D uBeforeTexture;
+                uniform float uHasBeforeTex;
+                uniform vec4 uStaticUvXform;
+                uniform vec4 uBeforeUvXform;
+                """.trimIndent()
             }
             val sampleExpression = if (isExternalCamera) {
-                // CameraX SurfaceTexture.getTransformMatrix already accounts for native Y orientation and sensor rotation
                 "vec4 transformed = uTexMatrix * vec4(srcUv.x, srcUv.y, 0.0, 1.0);"
             } else {
-                "float texY = (uFlipStaticY > 0.5) ? (1.0 - srcUv.y) : srcUv.y;\nvec4 transformed = uTexMatrix * vec4(srcUv.x, texY, 0.0, 1.0);"
+                """
+                float texY = (uFlipStaticY > 0.5) ? (1.0 - srcUv.y) : srcUv.y;
+                vec2 packedUv = vec2(srcUv.x, texY) * uStaticUvXform.xy + uStaticUvXform.zw;
+                vec4 transformed = uTexMatrix * vec4(packedUv.x, packedUv.y, 0.0, 1.0);
+                """.trimIndent()
+            }
+            val rawSampleFn = if (isExternalCamera) {
+                "vec4 sampleRawBefore(vec2 tileUv) { return sampleCropped(tileUv); }"
+            } else {
+                """
+                vec4 sampleRawBefore(vec2 tileUv) {
+                    if (uHasBeforeTex < 0.5) return sampleCropped(tileUv);
+                    vec2 clampedUv = clamp(fract(tileUv), 0.0, 0.9999);
+                    if (uMirrorX > 0.5) clampedUv.x = 1.0 - clampedUv.x;
+                    if (uMirrorY > 0.5) clampedUv.y = 1.0 - clampedUv.y;
+                    vec2 srcUv = uCropRect.xy + clampedUv * uCropRect.zw;
+                    float texY = (uFlipStaticY > 0.5) ? (1.0 - srcUv.y) : srcUv.y;
+                    vec2 packedUv = vec2(srcUv.x, texY) * uBeforeUvXform.xy + uBeforeUvXform.zw;
+                    return texture2D(uBeforeTexture, packedUv);
+                }
+                """.trimIndent()
             }
 
             return """
@@ -434,13 +517,15 @@ class SeamlessPreviewRenderer(
                 }
 
                 vec4 sampleCropped(vec2 tileUv) {
-                    vec2 clampedUv = clamp(fract(tileUv), 0.001, 0.999);
+                    vec2 clampedUv = fract(tileUv);
                     if (uMirrorX > 0.5) clampedUv.x = 1.0 - clampedUv.x;
                     if (uMirrorY > 0.5) clampedUv.y = 1.0 - clampedUv.y;
                     vec2 srcUv = uCropRect.xy + clampedUv * uCropRect.zw;
                     $sampleExpression
                     return texture2D(uTexture, transformed.xy);
                 }
+
+                $rawSampleFn
 
                 vec4 evalSeamless(vec2 uv) {
                     if (uBypassSeamless > 0.5) {
@@ -469,7 +554,6 @@ class SeamlessPreviewRenderer(
                     float levelNorm = clamp(uBlendLevel / 5.0, 0.0, 1.0);
                     float bw = clamp(uBlendWidth * mix(0.45, 1.35, levelNorm), 0.02, 0.48);
 
-                    // Symmetric toroidal cross-fade converging to exact 0.5 midpoint at seams for Level 2+
                     float strength = clamp(mix(0.45, 1.0, (uBlendLevel - 1.0) / 2.0), 0.45, 1.0);
                     float edgeTarget = (strength >= 0.75) ? 0.5 : 0.5 * (strength / 0.75);
                     float falloffExp = mix(2.2, 0.85, clamp(uBlendSoftness, 0.05, 1.0));
@@ -483,10 +567,13 @@ class SeamlessPreviewRenderer(
 
                     vec4 oppX = sampleCropped(vec2(1.0 - warped.x, warped.y));
                     vec4 blendedX = mix(baseCol, oppX, wx);
-                    vec4 oppY = sampleCropped(vec2(warped.x, 1.0 - warped.y));
+                    vec4 oppY = mix(
+                        sampleCropped(vec2(warped.x, 1.0 - warped.y)),
+                        sampleCropped(vec2(1.0 - warped.x, 1.0 - warped.y)),
+                        wx
+                    );
                     vec4 blendedXY = mix(blendedX, oppY, wy);
 
-                    // Multiscale edge stabilization for Levels 3-5
                     if (uBlendLevel >= 2.5) {
                         vec2 eps = vec2(bw * 0.18, 0.0);
                         vec4 avgNeighbor = (
@@ -505,7 +592,6 @@ class SeamlessPreviewRenderer(
                     vec2 centered = vScreenUv - 0.5;
                     vec2 tileCoord = (centered / (uTileSize * uZoom)) - uPan + 0.5;
 
-                    // Outside repetition grid bounds in expanded inspection mode
                     float halfSpan = uRepCount * 0.5;
                     if (uIsInspection > 0.5) {
                         vec2 distFromCenter = abs(tileCoord - 0.5);
@@ -519,7 +605,7 @@ class SeamlessPreviewRenderer(
                     vec2 localUv = fract(tileCoord);
 
                     vec4 processed = evalSeamless(localUv);
-                    vec4 raw = sampleCropped(localUv);
+                    vec4 raw = sampleRawBefore(localUv);
                     vec4 col = (vScreenUv.x <= uCompareSplit) ? processed : raw;
 
                     float isCenterTile = (abs(cell.x) < 0.1 && abs(cell.y) < 0.1) ? 1.0 : 0.0;

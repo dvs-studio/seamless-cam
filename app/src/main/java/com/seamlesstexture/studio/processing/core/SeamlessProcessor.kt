@@ -2,6 +2,7 @@ package com.seamlesstexture.studio.processing.core
 
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.SeamlessParams
+import java.util.concurrent.CancellationException
 
 /**
  * Shared seamless-processing pipeline used by both Capture and Edit workspaces.
@@ -18,6 +19,7 @@ object SeamlessProcessor {
         onProgress: ((Float) -> Unit)? = null,
         isCancelled: (() -> Boolean)? = null
     ): PixelBuffer {
+        if (isCancelled?.invoke() == true) throw CancellationException("Seamless processing cancelled")
         val clampedParams = params.clamped()
         onProgress?.invoke(0.05f)
         val cropped = CropEngine.applyCrop(
@@ -26,7 +28,7 @@ object SeamlessProcessor {
             targetWidth = targetWidth,
             targetHeight = targetHeight
         )
-        if (isCancelled?.invoke() == true) return cropped
+        if (isCancelled?.invoke() == true) throw CancellationException("Seamless processing cancelled")
 
         onProgress?.invoke(0.25f)
         val deformed = PeriodicDeformation.applyPeriodicDeformation(
@@ -35,7 +37,7 @@ object SeamlessProcessor {
             onProgress = { p -> onProgress?.invoke(0.25f + p * 0.35f) },
             isCancelled = isCancelled
         )
-        if (isCancelled?.invoke() == true) return deformed
+        if (isCancelled?.invoke() == true) throw CancellationException("Seamless processing cancelled")
 
         val blended = SeamBlender.blendSeams(
             source = deformed,

@@ -137,7 +137,7 @@ fun ProjectsScreen(
                                     Image(
                                         bitmap = img,
                                         contentDescription = project.name,
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }

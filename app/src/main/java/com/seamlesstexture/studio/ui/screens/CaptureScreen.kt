@@ -197,7 +197,7 @@ fun CaptureScreen(
             return
         }
 
-        // Live 3x3 / Staged Capture / Inspection Tiled OpenGL ES 2.0 Preview Stage
+        // Live 3x3 Estimate / Staged Capture / Inspection Tiled OpenGL ES 2.0 Preview Stage
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -206,6 +206,7 @@ fun CaptureScreen(
             val showingStagedBitmap = state.isAwaitingCaptureConfirmation && state.pendingCapturePreviewBitmap != null
             val renderConfig = SeamlessPreviewRenderer.RenderConfig(
                 useLiveCamera = !showingStagedBitmap,
+                bypassSeamless = false,
                 cropSpec = CropSpec(aspectRatio = state.cameraSettings.aspectRatio),
                 seamlessParams = state.seamlessParams,
                 pauseInspect = state.pauseInspect,
@@ -228,13 +229,15 @@ fun CaptureScreen(
                 onLiveCameraPinchZoom = { zoomFactor ->
                     liveZoomRatio = cameraManager.adjustZoomByFactor(zoomFactor)
                 },
-                onInspectionTransform = { zoomDelta, panDx, panDy ->
+                onInspectionTransform = { zoomDelta, panDx, panDy, viewportAspect ->
                     viewModel.setInspectionZoomAndPan(
                         zoom = state.pauseInspect.zoom * zoomDelta,
                         panX = state.pauseInspect.panX + panDx,
-                        panY = state.pauseInspect.panY + panDy
+                        panY = state.pauseInspect.panY + panDy,
+                        viewportAspect = viewportAspect
                     )
                 },
+                onViewportAspectChanged = { aspect -> viewModel.updateViewportAspect(aspect) },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -256,12 +259,16 @@ fun CaptureScreen(
                     } else {
                         ""
                     }
+                    val hasLiveFilter = state.seamlessParams.seamBlendLevel > 0 ||
+                        state.seamlessParams.curlIntensity > 0.01f ||
+                        state.seamlessParams.noiseAmount > 0.01f
                     val badgeText = when {
                         state.pauseInspect.isInspectionEnabled ->
                             "INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
                         state.isAwaitingCaptureConfirmation ->
                             "CAPTURED • REVIEW 3×3"
-                        state.pauseInspect.isCameraPaused -> "PAUSED 3×3"
+                        state.pauseInspect.isCameraPaused -> "PAUSED ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
+                        hasLiveFilter -> "LIVE 3×3 EST • ${state.cameraSettings.aspectRatio.label}$zoomLabel"
                         else -> "LIVE 3×3 • ${state.cameraSettings.aspectRatio.label}$zoomLabel"
                     }
                     Text(
@@ -354,7 +361,7 @@ fun CaptureScreen(
                         cameraManager.captureFullResolution(
                             outputFile = tempFile,
                             onSuccess = { saved -> viewModel.onPausedFullResCaptured(saved) },
-                            onFailure = { /* Fallback capture available on Use Frame */ }
+                            onFailure = {}
                         )
                     }
                 }
@@ -373,6 +380,7 @@ fun CaptureScreen(
             },
             onSelectRepetition = { viewModel.setInspectionRepetitionCount(it) },
             onZoomStep = { delta -> viewModel.adjustInspectionZoom(delta) },
+            onFitGrid = { viewModel.fitInspectionGrid() },
             onResetView = { viewModel.resetInspectionView() },
             onUseFrozenFrame = {
                 if (state.isAwaitingCaptureConfirmation) {
@@ -418,7 +426,7 @@ fun CaptureScreen(
             )
         }
 
-        // Dedicated Bottom Action: Shutter Button OR Two-Step Capture Confirmation (Retake / Proceed to PBR)
+        // Dedicated Bottom Action: Shutter Button OR Two-Step Capture Confirmation
         if (state.isAwaitingCaptureConfirmation) {
             Row(
                 modifier = Modifier

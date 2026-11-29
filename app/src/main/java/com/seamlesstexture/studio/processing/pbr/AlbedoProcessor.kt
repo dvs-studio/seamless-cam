@@ -19,8 +19,8 @@ object AlbedoProcessor {
         val inWhite = params.inputWhite.coerceIn(inBlack + 0.02f, 1.0f)
         val invInRange = 1.0f / (inWhite - inBlack)
         val invGamma = 1.0f / params.gamma.coerceIn(0.1f, 5.0f)
-        val outBlack = params.outputBlack.coerceIn(0f, 1.0f)
-        val outWhite = params.outputWhite.coerceIn(0f, 1.0f)
+        val outBlack = params.outputBlack.coerceIn(0f, 0.98f)
+        val outWhite = params.outputWhite.coerceIn(outBlack + 0.02f, 1.0f)
         val outRange = outWhite - outBlack
 
         val hsl = FloatArray(3)
@@ -30,10 +30,10 @@ object AlbedoProcessor {
             var g = PixelBuffer.green(c) / 255f
             var b = PixelBuffer.blue(c) / 255f
 
-            // Levels tonal mapping per channel
-            r = applyLevels(r, inBlack, invInRange, invGamma, outBlack, outRange)
-            g = applyLevels(g, inBlack, invInRange, invGamma, outBlack, outRange)
-            b = applyLevels(b, inBlack, invInRange, invGamma, outBlack, outRange)
+            // Levels tonal mapping in linear-light space, then encode back to sRGB for HSL grading
+            r = applyLinearLevels(r, inBlack, invInRange, invGamma, outBlack, outRange)
+            g = applyLinearLevels(g, inBlack, invInRange, invGamma, outBlack, outRange)
+            b = applyLinearLevels(b, inBlack, invInRange, invGamma, outBlack, outRange)
 
             // HSL adjustment preserving source colour character
             rgbToHsl(r, g, b, hsl)
@@ -52,17 +52,19 @@ object AlbedoProcessor {
         return PixelBuffer(w, h, out)
     }
 
-    private fun applyLevels(
-        v: Float,
+    private fun applyLinearLevels(
+        srgbValue: Float,
         inBlack: Float,
         invInRange: Float,
         invGamma: Float,
         outBlack: Float,
         outRange: Float
     ): Float {
-        val norm = ((v - inBlack) * invInRange).coerceIn(0f, 1f)
-        val gammaCorrected = norm.toDouble().pow(invGamma.toDouble()).toFloat()
-        return (outBlack + gammaCorrected * outRange).coerceIn(0f, 1f)
+        val normSrgb = ((srgbValue - inBlack) * invInRange).coerceIn(0f, 1f)
+        val linear = normSrgb.toDouble().pow(2.2)
+        val gammaLinear = linear.pow(invGamma.toDouble()).toFloat()
+        val encoded = gammaLinear.coerceIn(0f, 1f).toDouble().pow(1.0 / 2.2).toFloat()
+        return (outBlack + encoded * outRange).coerceIn(0f, 1f)
     }
 
     private fun rgbToHsl(r: Float, g: Float, b: Float, out: FloatArray) {

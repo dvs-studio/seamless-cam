@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -56,18 +57,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.seamlesstexture.studio.gl.SeamlessPreviewRenderer
 import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.PauseInspectState
@@ -81,10 +89,12 @@ fun SeamlessStageView(
     renderConfig: SeamlessPreviewRenderer.RenderConfig,
     staticBitmap: Bitmap?,
     touchToCaptureEnabled: Boolean,
+    staticBeforeBitmap: Bitmap? = null,
     onSurfaceTextureReady: (SurfaceTexture) -> Unit = {},
     onTouchToCapture: () -> Unit = {},
     onLiveCameraPinchZoom: (zoomFactor: Float) -> Unit = {},
-    onInspectionTransform: (zoomDelta: Float, panDeltaX: Float, panDeltaY: Float) -> Unit = { _, _, _ -> },
+    onInspectionTransform: (zoomDelta: Float, panDeltaX: Float, panDeltaY: Float, viewportAspect: Float) -> Unit = { _, _, _, _ -> },
+    onViewportAspectChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentConfig by rememberUpdatedState(renderConfig)
@@ -92,6 +102,11 @@ fun SeamlessStageView(
     val currentOnCapture by rememberUpdatedState(onTouchToCapture)
     val currentOnLiveZoom by rememberUpdatedState(onLiveCameraPinchZoom)
     val currentOnTransform by rememberUpdatedState(onInspectionTransform)
+    val currentOnViewportAspect by rememberUpdatedState(onViewportAspectChanged)
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var glSurfaceView by remember { mutableStateOf<GLSurfaceView?>(null) }
+    var stageAspect by remember { mutableFloatStateOf(1.0f) }
 
     val renderer = remember {
         SeamlessPreviewRenderer(onSurfaceTextureReady = onSurfaceTextureReady)
@@ -105,6 +120,24 @@ fun SeamlessStageView(
         renderer.setStaticBitmap(staticBitmap)
     }
 
+    LaunchedEffect(staticBeforeBitmap) {
+        renderer.setStaticBeforeBitmap(staticBeforeBitmap)
+    }
+
+    DisposableEffect(lifecycleOwner, glSurfaceView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> glSurfaceView?.onResume()
+                Lifecycle.Event.ON_PAUSE -> glSurfaceView?.onPause()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose { renderer.release() }
     }
@@ -114,6 +147,13 @@ fun SeamlessStageView(
             .clip(RoundedCornerShape(8.dp))
             .background(StudioColors.BgCharcoal)
             .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(8.dp))
+            .onSizeChanged { intSize ->
+                if (intSize.width > 0 && intSize.height > 0) {
+                    val aspect = intSize.width.toFloat() / intSize.height.toFloat()
+                    stageAspect = aspect
+                    currentOnViewportAspect(aspect)
+                }
+            }
     ) {
         AndroidView(
             factory = { ctx ->
@@ -121,19 +161,23 @@ fun SeamlessStageView(
                     setEGLContextClientVersion(2)
                     setRenderer(renderer)
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    glSurfaceView = this
                 }
             },
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        if (currentConfig.pauseInspect.isInspectionEnabled) {
+                        val pausedOrInspecting = currentConfig.pauseInspect.isInspectionEnabled ||
+                            currentConfig.pauseInspect.isCameraPaused
+                        if (pausedOrInspecting) {
                             currentOnTransform(
                                 zoom,
                                 pan.x / size.width.toFloat().coerceAtLeast(1f),
-                                -pan.y / size.height.toFloat().coerceAtLeast(1f)
+                                -pan.y / size.height.toFloat().coerceAtLeast(1f),
+                                stageAspect
                             )
-                        } else if (currentConfig.useLiveCamera && !currentConfig.pauseInspect.isCameraPaused && zoom != 1f) {
+                        } else if (currentConfig.useLiveCamera && zoom != 1f) {
                             currentOnLiveZoom(zoom)
                         }
                     }
@@ -144,7 +188,6 @@ fun SeamlessStageView(
                             !currentConfig.pauseInspect.isInspectionEnabled &&
                             !currentConfig.pauseInspect.isCameraPaused
                         ) {
-                            // Restrict touch-to-capture to the central ~70% tile area
                             val nx = offset.x / size.width.toFloat().coerceAtLeast(1f)
                             val ny = offset.y / size.height.toFloat().coerceAtLeast(1f)
                             if (nx in 0.15f..0.85f && ny in 0.15f..0.85f) {
@@ -268,11 +311,14 @@ fun InspectionControlsBar(
     onToggleInspection: (Boolean) -> Unit,
     onSelectRepetition: (Int) -> Unit,
     onZoomStep: (Float) -> Unit,
+    onFitGrid: () -> Unit,
     onResetView: () -> Unit,
     onUseFrozenFrame: () -> Unit,
     useFrameLabel: String = "Use Frame",
+    showPauseButton: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val showZoomToolbar = pauseInspect.isCameraPaused || pauseInspect.isInspectionEnabled
     Surface(
         color = StudioColors.SurfaceGraphite,
         shape = RoundedCornerShape(8.dp),
@@ -295,27 +341,29 @@ fun InspectionControlsBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onTogglePause,
-                        border = BorderStroke(
-                            1.dp,
-                            if (pauseInspect.isCameraPaused) StudioColors.AccentAmber else StudioColors.AccentCyan
-                        ),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (pauseInspect.isCameraPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = null,
-                            tint = if (pauseInspect.isCameraPaused) StudioColors.AccentAmber else StudioColors.AccentCyan,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (pauseInspect.isCameraPaused) "Resume" else "Pause",
-                            fontSize = 12.sp,
-                            color = StudioColors.TextPrimary
-                        )
+                    if (showPauseButton) {
+                        OutlinedButton(
+                            onClick = onTogglePause,
+                            border = BorderStroke(
+                                1.dp,
+                                if (pauseInspect.isCameraPaused) StudioColors.AccentAmber else StudioColors.AccentCyan
+                            ),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (pauseInspect.isCameraPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = null,
+                                tint = if (pauseInspect.isCameraPaused) StudioColors.AccentAmber else StudioColors.AccentCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (pauseInspect.isCameraPaused) "Resume" else "Pause",
+                                fontSize = 12.sp,
+                                color = StudioColors.TextPrimary
+                            )
+                        }
                     }
 
                     Row(
@@ -368,7 +416,7 @@ fun InspectionControlsBar(
                 }
             }
 
-            AnimatedVisibility(visible = pauseInspect.isInspectionEnabled) {
+            AnimatedVisibility(visible = showZoomToolbar) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -376,56 +424,63 @@ fun InspectionControlsBar(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "${pauseInspect.repetitionCount}×${pauseInspect.repetitionCount} Grid  •  Zoom ${(pauseInspect.zoom * 100f).roundToInt()}%",
-                            color = StudioColors.AccentAmber,
+                            text = "${pauseInspect.repetitionCount}×${pauseInspect.repetitionCount} Grid • ${(pauseInspect.zoom * 100f).roundToInt()}%",
+                            color = if (pauseInspect.isInspectionEnabled) StudioColors.AccentAmber else StudioColors.AccentCyan,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onZoomStep(-0.15f) }, modifier = Modifier.size(28.dp)) {
+                            IconButton(onClick = { onZoomStep(-0.18f) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Default.Remove, contentDescription = "Zoom out", tint = StudioColors.TextPrimary, modifier = Modifier.size(16.dp))
                             }
-                            IconButton(onClick = { onZoomStep(0.15f) }, modifier = Modifier.size(28.dp)) {
+                            IconButton(onClick = { onZoomStep(0.18f) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Default.Add, contentDescription = "Zoom in", tint = StudioColors.TextPrimary, modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = onFitGrid, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.FitScreen, contentDescription = "Fit Grid", tint = StudioColors.AccentCyan, modifier = Modifier.size(16.dp))
                             }
                             TextButton(
                                 onClick = onResetView,
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
-                                Text("Reset View", fontSize = 11.sp, color = StudioColors.TextMuted)
+                                Text("Reset", fontSize = 11.sp, color = StudioColors.TextMuted)
                             }
-                            TextButton(
-                                onClick = { onToggleInspection(false) },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text("Exit", fontSize = 11.sp, color = StudioColors.AccentCyan)
+                            if (pauseInspect.isInspectionEnabled) {
+                                TextButton(
+                                    onClick = { onToggleInspection(false) },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text("Exit", fontSize = 11.sp, color = StudioColors.AccentCyan)
+                                }
                             }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        PauseInspectState.AVAILABLE_REPETITIONS.forEach { count ->
-                            val selected = pauseInspect.repetitionCount == count
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectRepetition(count) },
-                                label = {
-                                    Text("${count}×$count", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = StudioColors.AccentAmber.copy(alpha = 0.22f),
-                                    selectedLabelColor = StudioColors.AccentAmber,
-                                    containerColor = StudioColors.SurfaceElevated,
-                                    labelColor = StudioColors.TextMuted
+                    AnimatedVisibility(visible = pauseInspect.isInspectionEnabled || pauseInspect.zoom < 0.99f) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PauseInspectState.AVAILABLE_REPETITIONS.forEach { count ->
+                                val selected = pauseInspect.repetitionCount == count
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectRepetition(count) },
+                                    label = {
+                                        Text("${count}×$count", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = StudioColors.AccentAmber.copy(alpha = 0.22f),
+                                        selectedLabelColor = StudioColors.AccentAmber,
+                                        containerColor = StudioColors.SurfaceElevated,
+                                        labelColor = StudioColors.TextMuted
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -522,7 +577,6 @@ fun SeamlessEnginePanel(
                         onReset = { onUpdateParams { it.copy(noiseScale = 4f) } }
                     )
 
-                    // Seam Blend Level (- / + buttons and selectable numeric dialog)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

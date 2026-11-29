@@ -1,6 +1,7 @@
 package com.seamlesstexture.studio.processing.core
 
 import com.seamlesstexture.studio.model.SeamlessParams
+import java.util.concurrent.CancellationException
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -69,7 +70,9 @@ object PeriodicDeformation {
         val h = source.height
         val out = IntArray(w * h)
         for (y in 0 until h) {
-            if (isCancelled?.invoke() == true) break
+            if (isCancelled?.invoke() == true) {
+                throw CancellationException("Periodic deformation cancelled")
+            }
             val v = (y + 0.5f) / h.toFloat()
             for (x in 0 until w) {
                 val u = (x + 0.5f) / w.toFloat()

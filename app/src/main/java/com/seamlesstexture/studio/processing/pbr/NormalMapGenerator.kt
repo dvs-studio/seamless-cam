@@ -35,6 +35,9 @@ object NormalMapGenerator {
         val strength = params.strength.coerceIn(0.05f, 10.0f)
         val flipY = (params.convention == NormalConvention.DIRECTX) xor params.invertGreen
         val ySign = if (flipY) -1.0f else 1.0f
+        val minDim = kotlin.math.min(w, h).toFloat().coerceAtLeast(1f)
+        val scaleX = w.toFloat() / minDim
+        val scaleY = h.toFloat() / minDim
 
         for (y in 0 until h) {
             val ym1 = PixelBuffer.wrapIndex(y - 1, h)
@@ -55,11 +58,11 @@ object NormalMapGenerator {
                 val dx: Float
                 val dy: Float
                 if (params.operator == NormalOperator.SCHARR) {
-                    dx = (3f * tr + 10f * mr + 3f * br - 3f * tl - 10f * ml - 3f * bl) / 16f
-                    dy = (3f * bl + 10f * bc + 3f * br - 3f * tl - 10f * tc - 3f * tr) / 16f
+                    dx = ((3f * tr + 10f * mr + 3f * br - 3f * tl - 10f * ml - 3f * bl) / 16f) * scaleX
+                    dy = ((3f * bl + 10f * bc + 3f * br - 3f * tl - 10f * tc - 3f * tr) / 16f) * scaleY
                 } else {
-                    dx = (tr + 2f * mr + br - tl - 2f * ml - bl) / 4f
-                    dy = (bl + 2f * bc + br - tl - 2f * tc - tr) / 4f
+                    dx = ((tr + 2f * mr + br - tl - 2f * ml - bl) / 4f) * scaleX
+                    dy = ((bl + 2f * bc + br - tl - 2f * tc - tr) / 4f) * scaleY
                 }
 
                 var nx = -dx * strength

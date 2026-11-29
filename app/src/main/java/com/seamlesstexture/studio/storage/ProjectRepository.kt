@@ -4,20 +4,113 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.seamlesstexture.studio.model.SavedProjectRecord
+import com.seamlesstexture.studio.model.WipManifest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+
+/**
+ * Pure-JVM atomic file writer and WIP manifest helper so interrupted writes never corrupt
+ * the previous valid source image or manifest.
+ */
+object AtomicFileStore {
+
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun writeBytesAtomic(targetFile: File, writeBlock: (FileOutputStream) -> Unit) {
+        val parent = targetFile.parentFile ?: throw IllegalArgumentException("Target file requires parent dir")
+        if (!parent.exists()) parent.mkdirs()
+        val tmp = File(parent, "${targetFile.name}.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                writeBlock(out)
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
+            if (targetFile.exists() && !targetFile.delete()) {
+                // Rename may replace directly on POSIX, try rename anyway
+            }
+            if (!tmp.renameTo(targetFile)) {
+                tmp.copyTo(targetFile, overwrite = true)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        }
+    }
+
+    fun writeTextAtomic(targetFile: File, text: String) {
+        writeBytesAtomic(targetFile) { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    fun saveWipManifest(wipDir: File, manifest: WipManifest) {
+        writeTextAtomic(File(wipDir, "wip_manifest.json"), json.encodeToString(manifest))
+    }
+
+    fun loadWipManifest(wipDir: File): WipManifest? {
+        val f = File(wipDir, "wip_manifest.json")
+        if (!f.exists()) return null
+        return runCatching { json.decodeFromString<WipManifest>(f.readText()) }.getOrNull()
+    }
+}
 
 class ProjectRepository(private val context: Context) {
 
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
+        encodeDefaults = true
     }
 
     private val projectsRoot: File
         get() = File(context.filesDir, "projects").apply { mkdirs() }
+
+    val wipDir: File
+        get() = File(context.filesDir, "active_wip").apply { mkdirs() }
+
+    fun saveWipOriginalStream(fileName: String, inputProvider: () -> InputStream?): File? {
+        val target = File(wipDir, fileName)
+        val stream = inputProvider() ?: return null
+        stream.use { input ->
+            AtomicFileStore.writeBytesAtomic(target) { out ->
+                input.copyTo(out)
+            }
+        }
+        return target
+    }
+
+    fun saveWipBitmapPng(fileName: String, bitmap: Bitmap): File {
+        val target = File(wipDir, fileName)
+        AtomicFileStore.writeBytesAtomic(target) { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        return target
+    }
+
+    fun saveWipManifest(manifest: WipManifest) {
+        AtomicFileStore.saveWipManifest(wipDir, manifest)
+    }
+
+    fun loadWipManifest(): WipManifest? = AtomicFileStore.loadWipManifest(wipDir)
+
+    fun loadWipFile(fileName: String): File? {
+        val f = File(wipDir, fileName)
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun clearWip() {
+        wipDir.deleteRecursively()
+        wipDir.mkdirs()
+    }
 
     fun listProjects(): List<SavedProjectRecord> {
         val dirs = projectsRoot.listFiles { f -> f.isDirectory } ?: return emptyList()
@@ -34,20 +127,27 @@ class ProjectRepository(private val context: Context) {
         thumbnailBitmap: Bitmap?
     ): SavedProjectRecord {
         val dir = File(projectsRoot, record.id).apply { mkdirs() }
-        File(dir, "project.json").writeText(json.encodeToString(record))
+        AtomicFileStore.writeTextAtomic(File(dir, "project.json"), json.encodeToString(record))
 
         if (sourceBitmap != null && !sourceBitmap.isRecycled) {
-            FileOutputStream(File(dir, "source.png")).use { out ->
+            AtomicFileStore.writeBytesAtomic(File(dir, "source.png")) { out ->
                 sourceBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
         }
         if (thumbnailBitmap != null && !thumbnailBitmap.isRecycled) {
-            val thumb = if (thumbnailBitmap.width > 256 || thumbnailBitmap.height > 256) {
-                Bitmap.createScaledBitmap(thumbnailBitmap, 256, 256, true)
+            val maxSide = 256
+            val scale = maxSide.toFloat() / maxOf(thumbnailBitmap.width, thumbnailBitmap.height).coerceAtLeast(1).toFloat()
+            val thumb = if (thumbnailBitmap.width > maxSide || thumbnailBitmap.height > maxSide) {
+                Bitmap.createScaledBitmap(
+                    thumbnailBitmap,
+                    (thumbnailBitmap.width * scale).toInt().coerceAtLeast(1),
+                    (thumbnailBitmap.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
             } else {
                 thumbnailBitmap
             }
-            FileOutputStream(File(dir, "thumb.png")).use { out ->
+            AtomicFileStore.writeBytesAtomic(File(dir, "thumb.png")) { out ->
                 thumb.compress(Bitmap.CompressFormat.PNG, 92, out)
             }
             if (thumb !== thumbnailBitmap) thumb.recycle()

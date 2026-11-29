@@ -12,6 +12,7 @@ import com.seamlesstexture.studio.model.CameraSettingsState
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.ExportConfig
 import com.seamlesstexture.studio.model.HeightParams
+import com.seamlesstexture.studio.model.ImportItemReport
 import com.seamlesstexture.studio.model.MetallicParams
 import com.seamlesstexture.studio.model.NormalParams
 import com.seamlesstexture.studio.model.PauseInspectState
@@ -22,24 +23,39 @@ import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.RoughnessParams
 import com.seamlesstexture.studio.model.SavedProjectRecord
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.WipManifest
+import com.seamlesstexture.studio.model.WipStage
 import com.seamlesstexture.studio.model.WorkspaceTab
 import com.seamlesstexture.studio.processing.android.BitmapBridge
+import com.seamlesstexture.studio.processing.android.ImageDecodeResult
 import com.seamlesstexture.studio.processing.core.CropEngine
 import com.seamlesstexture.studio.processing.core.PixelBuffer
+import com.seamlesstexture.studio.processing.core.RevisionGuard
 import com.seamlesstexture.studio.processing.core.SeamlessProcessor
 import com.seamlesstexture.studio.processing.pbr.GeneratedPbrSet
 import com.seamlesstexture.studio.processing.pbr.PbrPipeline
+import com.seamlesstexture.studio.processing.pbr.PbrPreTilingQa
+import com.seamlesstexture.studio.processing.pbr.PbrQaReport
 import com.seamlesstexture.studio.storage.ProjectRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 
 data class StudioUiState(
@@ -62,7 +78,11 @@ data class StudioUiState(
     val isEditingCrop: Boolean = false,
     val editCropSpec: CropSpec = CropSpec(),
     val editSourcePreviewBitmap: Bitmap? = null,
+    val editRawCroppedBitmap: Bitmap? = null,
+    val editProcessedPreviewBitmap: Bitmap? = null,
     val editSourceAspectRatio: Float = 1.0f,
+    val importBatchReports: List<ImportItemReport> = emptyList(),
+    val showImportBatchDialog: Boolean = false,
 
     // Common prepared texture & PBR studio state
     val currentProjectId: String = UUID.randomUUID().toString(),
@@ -74,6 +94,10 @@ data class StudioUiState(
     val activeSurfaceSubTab: PbrMapType = PbrMapType.ROUGHNESS,
     val active2dMapEditor: PbrMapType? = null,
     val mapThumbnails: Map<PbrMapType, Bitmap> = emptyMap(),
+    val qaReport: PbrQaReport? = null,
+    val qaAtlasBitmaps: Map<String, Bitmap> = emptyMap(),
+    val showPreTilingQaDialog: Boolean = false,
+    val wipStage: WipStage = WipStage.NONE,
 
     // Export & background feedback
     val showExportDialog: Boolean = false,
@@ -94,6 +118,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(StudioUiState())
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
+    private val guardLock = Any()
+    private var revisionGuard = RevisionGuard()
+    private val userActiveOrRestored = AtomicBoolean(false)
+
+    private var currentViewportAspect: Float = 1.0f
+    private var activeWipOriginalFileName: String = ""
+    private var activeOriginalFilename: String = "SurfaceMaterial"
+    private var activeDetectedFormat: String = "PNG"
+
     // High-resolution source buffers retained off Compose state to keep UI responsive
     private var captureFullResSource: PixelBuffer? = null
     private var pausedFullResFile: File? = null
@@ -103,16 +136,142 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var activeSeamlessPreviewBuffer: PixelBuffer? = null
     private var activePbrSet: GeneratedPbrSet? = null
 
+    private var importJob: Job? = null
     private var pbrRegenJob: Job? = null
     private var editPreviewJob: Job? = null
 
     init {
         refreshSavedProjects()
-        seedInitialProceduralTexture()
+        restoreWipOrSeedStarter()
+    }
+
+    private fun nextSourceRevLocked(): RevisionGuard = synchronized(guardLock) {
+        revisionGuard = revisionGuard.nextSource()
+        revisionGuard
+    }
+
+    private fun nextCropRevLocked(): RevisionGuard = synchronized(guardLock) {
+        revisionGuard = revisionGuard.nextCrop()
+        revisionGuard
+    }
+
+    private fun nextSeamlessRevLocked(): RevisionGuard = synchronized(guardLock) {
+        revisionGuard = revisionGuard.nextSeamless()
+        revisionGuard
+    }
+
+    private fun nextPbrRevLocked(): RevisionGuard = synchronized(guardLock) {
+        revisionGuard = revisionGuard.nextPbr()
+        revisionGuard
+    }
+
+    private fun currentGuardSnapshot(): RevisionGuard = synchronized(guardLock) { revisionGuard }
+
+    private fun restoreWipOrSeedStarter() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val manifest = repository.loadWipManifest()
+            if (manifest != null && manifest.stage != WipStage.NONE) {
+                val origFile = repository.loadWipFile(manifest.originalSourceFileName)
+                val decoded = origFile?.let { BitmapBridge.decodeFileWithExif(it, maxLongSide = 3072) }
+                if (decoded != null && !userActiveOrRestored.get()) {
+                    try {
+                        val rawBuf = BitmapBridge.fromBitmap(decoded).mirrored(manifest.mirrorX, manifest.mirrorY)
+                        val previewBmp = downscaleForPreview(decoded, 1200)
+                        if (userActiveOrRestored.get()) {
+                            if (previewBmp !== decoded) previewBmp.recycle()
+                            decoded.recycle()
+                            return@launch
+                        }
+                        if (previewBmp !== decoded) decoded.recycle()
+
+                        userActiveOrRestored.set(true)
+                        val restoredGuard = synchronized(guardLock) {
+                            revisionGuard = RevisionGuard(
+                                sourceRevision = manifest.sourceRevision.coerceAtLeast(1L),
+                                cropRevision = manifest.cropRevision.coerceAtLeast(1L),
+                                seamlessRevision = manifest.seamlessRevision.coerceAtLeast(1L),
+                                pbrRevision = manifest.pbrRevision.coerceAtLeast(1L)
+                            )
+                            revisionGuard
+                        }
+
+                        activeWipOriginalFileName = manifest.originalSourceFileName
+                        activeOriginalFilename = manifest.originalFilename
+                        activeDetectedFormat = manifest.detectedFormat
+                        editFullResSource = rawBuf
+                        activePbrSource = rawBuf
+
+                        val srcAspect = rawBuf.width.toFloat() / rawBuf.height.toFloat().coerceAtLeast(1f)
+                        val (prevW, prevH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 768)
+                        val rawCropped = CropEngine.applyCrop(rawBuf, manifest.cropSpec, prevW, prevH)
+                        val rawCroppedBmp = BitmapBridge.toBitmap(rawCropped)
+
+                        val canonicalWork = SeamlessProcessor.process(
+                            source = rawBuf,
+                            cropSpec = manifest.cropSpec,
+                            params = manifest.seamlessParams,
+                            targetWidth = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024).first,
+                            targetHeight = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024).second
+                        )
+                        activeSeamlessPreviewBuffer = canonicalWork
+                        val processedBmp = BitmapBridge.toBitmap(canonicalWork)
+
+                        val pbr = PbrPipeline.generateAll(canonicalWork, manifest.pbrSettings, manifest.seamlessParams.seed)
+                        activePbrSet = pbr
+                        val thumbs = buildBitmapMap(pbr)
+                        val qa = PbrPreTilingQa.evaluatePbrSet(restoredGuard.sourceRevision, canonicalWork, pbr)
+                        val atlases = buildQaAtlasMap(canonicalWork, pbr)
+
+                        val restoreTab = when (manifest.stage) {
+                            WipStage.IMPORTED, WipStage.CROPPING -> WorkspaceTab.EDIT
+                            else -> WorkspaceTab.PBR
+                        }
+
+                        withContext(Dispatchers.Main) {
+                            _uiState.update {
+                                it.copy(
+                                    activeTab = restoreTab,
+                                    currentProjectId = manifest.projectId,
+                                    materialTitle = manifest.materialTitle,
+                                    exportConfig = it.exportConfig.copy(materialName = manifest.materialTitle),
+                                    hasImportedSource = true,
+                                    isEditingCrop = manifest.stage == WipStage.CROPPING,
+                                    editCropSpec = manifest.cropSpec,
+                                    editSourcePreviewBitmap = previewBmp,
+                                    editRawCroppedBitmap = rawCroppedBmp,
+                                    editProcessedPreviewBitmap = processedBmp,
+                                    editSourceAspectRatio = srcAspect,
+                                    seamlessParams = manifest.seamlessParams,
+                                    pbrSettings = manifest.pbrSettings,
+                                    previewGeometry = manifest.previewGeometry,
+                                    pbrUvTiling = manifest.pbrUvTiling,
+                                    cameraSettings = it.cameraSettings.copy(mirrorX = manifest.mirrorX, mirrorY = manifest.mirrorY),
+                                    mapThumbnails = thumbs,
+                                    qaReport = qa,
+                                    qaAtlasBitmaps = atlases,
+                                    wipStage = manifest.stage,
+                                    pauseInspect = if (restoreTab == WorkspaceTab.EDIT) {
+                                        PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
+                                    } else {
+                                        it.pauseInspect
+                                    },
+                                    statusMessage = "Restored active WIP \"${manifest.materialTitle}\"."
+                                )
+                            }
+                        }
+                        return@launch
+                    } catch (_: Throwable) {
+                        // Fall through to clean procedural starter if WIP restore failed
+                    }
+                }
+            }
+            seedInitialProceduralTexture()
+        }
     }
 
     private fun seedInitialProceduralTexture() {
         viewModelScope.launch(Dispatchers.Default) {
+            if (userActiveOrRestored.get() || currentGuardSnapshot().sourceRevision > 0L) return@launch
             val size = 256
             val pixels = IntArray(size * size)
             for (y in 0 until size) {
@@ -124,14 +283,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     pixels[y * size + x] = PixelBuffer.argb(255, v, (v * 0.96f).toInt(), (v * 0.9f).toInt())
                 }
             }
+            if (userActiveOrRestored.get() || currentGuardSnapshot().sourceRevision > 0L) return@launch
             val starter = PixelBuffer(size, size, pixels)
-            activePbrSource = starter
-            activeSeamlessPreviewBuffer = starter
-            val pbr = PbrPipeline.generateAll(starter, _uiState.value.pbrSettings, _uiState.value.seamlessParams.seed)
-            activePbrSet = pbr
+            val settings = _uiState.value.pbrSettings
+            val seed = _uiState.value.seamlessParams.seed
+            val pbr = PbrPipeline.generateAll(starter, settings, seed)
+            val qa = PbrPreTilingQa.evaluatePbrSet(0L, starter, pbr)
+            val atlases = buildQaAtlasMap(starter, pbr)
             val thumbs = buildBitmapMap(pbr)
             withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(mapThumbnails = thumbs) }
+                // Never clobber an active imported/captured texture if user started while starter computed
+                if (userActiveOrRestored.get() || currentGuardSnapshot().sourceRevision > 0L) return@withContext
+                activePbrSource = starter
+                activeSeamlessPreviewBuffer = starter
+                activePbrSet = pbr
+                _uiState.update {
+                    it.copy(
+                        mapThumbnails = thumbs,
+                        qaReport = qa,
+                        qaAtlasBitmaps = atlases
+                    )
+                }
             }
         }
     }
@@ -140,6 +312,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(activeTab = tab) }
         if (tab == WorkspaceTab.PROJECTS) {
             refreshSavedProjects()
+        }
+    }
+
+    fun updateViewportAspect(aspect: Float) {
+        if (aspect.isFinite() && aspect > 0.1f) {
+            currentViewportAspect = aspect
         }
     }
 
@@ -175,7 +353,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val next = transform(state.seamlessParams).clamped()
             state.copy(seamlessParams = next)
         }
-        if (_uiState.value.activeTab == WorkspaceTab.EDIT && !_uiState.value.isEditingCrop) {
+        val st = _uiState.value
+        if (st.activeTab == WorkspaceTab.EDIT && !st.isEditingCrop && st.hasImportedSource) {
             refreshEditPreviewBuffer()
         }
     }
@@ -197,7 +376,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 beforeAfterSplit = 1.0f
             )
         }
-        if (_uiState.value.activeTab == WorkspaceTab.EDIT && !_uiState.value.isEditingCrop) {
+        val st = _uiState.value
+        if (st.activeTab == WorkspaceTab.EDIT && !st.isEditingCrop && st.hasImportedSource) {
             refreshEditPreviewBuffer()
         }
     }
@@ -207,6 +387,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // ---- Pause & Seamless Inspection State Machine ----
+
+    private fun currentTileAspect(state: StudioUiState): Float =
+        if (state.activeTab == WorkspaceTab.EDIT) {
+            state.editCropSpec.aspectRatio.aspectRatio
+        } else {
+            state.cameraSettings.aspectRatio.aspectRatio
+        }
 
     fun pauseCameraAndPreserveFrame(onNeedFullResSnapshot: ((File) -> Unit)? = null) {
         _uiState.update { state ->
@@ -235,12 +422,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setInspectionEnabled(enabled: Boolean) {
+    fun setInspectionEnabled(enabled: Boolean, viewportAspect: Float = currentViewportAspect) {
+        updateViewportAspect(viewportAspect)
         _uiState.update { state ->
+            val tileAspect = currentTileAspect(state)
             val next = if (enabled) {
-                state.pauseInspect.enableInspection()
+                state.pauseInspect.enableInspection(viewportAspect = viewportAspect, tileAspect = tileAspect)
             } else {
-                // Instant restoration of 3x3 layout while keeping frozen camera frame paused
                 state.pauseInspect.exitInspectionInstantRestore()
             }
             state.copy(pauseInspect = next)
@@ -251,7 +439,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { state ->
             state.copy(
                 pauseInspect = state.pauseInspect.copy(
-                    repetitionCount = count.coerceIn(3, 15),
+                    repetitionCount = count.coerceIn(3, 13),
                     isInspectionEnabled = true,
                     isCameraPaused = true
                 )
@@ -259,32 +447,54 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun adjustInspectionZoom(delta: Float) {
+    fun adjustInspectionZoom(delta: Float, viewportAspect: Float = currentViewportAspect) {
+        updateViewportAspect(viewportAspect)
         _uiState.update { state ->
-            val z = (state.pauseInspect.zoom + delta).coerceIn(0.18f, 4.0f)
-            val autoRep = when {
-                z <= 0.25f -> 11
-                z <= 0.35f -> 9
-                z <= 0.48f -> 7
-                z <= 0.70f -> 5
-                else -> state.pauseInspect.repetitionCount
-            }
-            state.copy(
-                pauseInspect = state.pauseInspect.copy(
-                    zoom = z,
-                    repetitionCount = maxOf(3, autoRep)
-                )
-            )
+            val tileAspect = currentTileAspect(state)
+            val cur = state.pauseInspect
+            val targetZoom = (cur.zoom + delta).coerceIn(0.18f, 4.0f)
+            val next = cur.applyZoomAndPan(
+                zoom = targetZoom,
+                panX = cur.panX,
+                panY = cur.panY,
+                viewportAspect = viewportAspect,
+                tileAspect = tileAspect,
+                minRepetitions = if (cur.isInspectionEnabled) 5 else 3
+            ).copy(isInspectionEnabled = cur.isInspectionEnabled || targetZoom < 0.99f)
+            state.copy(pauseInspect = next)
         }
     }
 
-    fun setInspectionZoomAndPan(zoom: Float, panX: Float, panY: Float) {
+    fun setInspectionZoomAndPan(
+        zoom: Float,
+        panX: Float,
+        panY: Float,
+        viewportAspect: Float = currentViewportAspect
+    ) {
+        updateViewportAspect(viewportAspect)
         _uiState.update { state ->
+            val tileAspect = currentTileAspect(state)
+            val cur = state.pauseInspect
+            val next = cur.applyZoomAndPan(
+                zoom = zoom,
+                panX = panX,
+                panY = panY,
+                viewportAspect = viewportAspect,
+                tileAspect = tileAspect,
+                minRepetitions = if (cur.isInspectionEnabled) 5 else 3
+            ).copy(isInspectionEnabled = cur.isInspectionEnabled || zoom < 0.99f)
+            state.copy(pauseInspect = next)
+        }
+    }
+
+    fun fitInspectionGrid(viewportAspect: Float = currentViewportAspect) {
+        updateViewportAspect(viewportAspect)
+        _uiState.update { state ->
+            val tileAspect = currentTileAspect(state)
             state.copy(
-                pauseInspect = state.pauseInspect.copy(
-                    zoom = zoom.coerceIn(0.18f, 4.0f),
-                    panX = panX.coerceIn(-2.5f, 2.5f),
-                    panY = panY.coerceIn(-2.5f, 2.5f)
+                pauseInspect = state.pauseInspect.fitGrid(
+                    viewportAspect = viewportAspect,
+                    tileAspect = tileAspect
                 )
             )
         }
@@ -294,10 +504,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { state ->
             state.copy(
                 pauseInspect = state.pauseInspect.copy(
-                    zoom = 0.65f,
+                    zoom = if (state.pauseInspect.isInspectionEnabled) 0.65f else 1.0f,
                     panX = 0f,
                     panY = 0f,
-                    repetitionCount = 5
+                    repetitionCount = if (state.pauseInspect.isInspectionEnabled) 5 else 3
                 )
             )
         }
@@ -327,7 +537,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             isBusy = false,
                             busyLabel = "",
                             busyProgress = 0f,
-                            statusMessage = "Capture paused for review. Inspect 3×3 or tap Proceed to PBR."
+                            statusMessage = "Capture paused for review. Zoom out/inspect 3×3 or tap Proceed to PBR."
                         )
                     }
                 }
@@ -367,9 +577,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Full-Resolution Capture Processing ----
 
     fun processFullResolutionCaptureFile(file: File) {
+        userActiveOrRestored.set(true)
+        editPreviewJob?.cancel()
+        pbrRegenJob?.cancel()
+        val rev = nextSourceRevLocked()
+
         viewModelScope.launch(Dispatchers.Default) {
             withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(isBusy = true, busyLabel = "Processing full-resolution capture…", busyProgress = 0.05f) }
+                _uiState.update {
+                    it.copy(
+                        isBusy = true,
+                        busyLabel = "Processing full-resolution capture…",
+                        busyProgress = 0.05f,
+                        wipStage = WipStage.IMPORTED
+                    )
+                }
             }
             try {
                 val bmp = BitmapBridge.decodeFileWithExif(file, maxLongSide = 4096)
@@ -377,12 +599,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val state = _uiState.value
                 val rawBuffer = BitmapBridge.fromBitmap(bmp)
                 bmp.recycle()
+
+                val origWipName = "wip_capture_${rev.sourceRevision}.jpg"
+                repository.saveWipOriginalStream(origWipName) { FileInputStream(file) }
+                activeWipOriginalFileName = origWipName
+                activeOriginalFilename = file.name
+                activeDetectedFormat = "JPEG"
+
                 val fullBuffer = rawBuffer.mirrored(
                     mirrorX = state.cameraSettings.mirrorX,
                     mirrorY = state.cameraSettings.mirrorY
                 )
                 captureFullResSource = fullBuffer
                 activePbrSource = fullBuffer
+                editFullResSource = fullBuffer
 
                 val cropSpec = CropSpec(aspectRatio = state.cameraSettings.aspectRatio)
                 val (workW, workH) = CropEngine.computeTargetDimensions(fullBuffer.width, fullBuffer.height, cropSpec, maxLongSide = 1024)
@@ -393,26 +623,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     params = state.seamlessParams,
                     targetWidth = workW,
                     targetHeight = workH,
-                    onProgress = { p ->
-                        _uiState.update { it.copy(busyProgress = p * 0.6f) }
-                    }
+                    onProgress = { p -> _uiState.update { it.copy(busyProgress = p * 0.55f) } },
+                    isCancelled = { !currentGuardSnapshot().matchesSource(rev.sourceRevision) }
                 )
                 activeSeamlessPreviewBuffer = processed
                 val pbr = PbrPipeline.generateAll(
                     seamlessBase = processed,
                     settings = state.pbrSettings,
                     seed = state.seamlessParams.seed,
-                    onProgress = { p ->
-                        _uiState.update { it.copy(busyProgress = 0.6f + p * 0.4f) }
-                    }
+                    onProgress = { p -> _uiState.update { it.copy(busyProgress = 0.55f + p * 0.35f) } }
                 )
                 activePbrSet = pbr
                 val thumbs = buildBitmapMap(pbr)
-                val newId = UUID.randomUUID().toString()
-                val title = "Capture_${java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date())}"
+                val qa = PbrPreTilingQa.evaluatePbrSet(rev.sourceRevision, processed, pbr)
+                val atlases = buildQaAtlasMap(processed, pbr)
+                val rawCroppedBmp = BitmapBridge.toBitmap(CropEngine.applyCrop(fullBuffer, cropSpec, workW, workH))
+                val processedBmp = BitmapBridge.toBitmap(processed)
 
+                val newId = UUID.randomUUID().toString()
+                val title = "Capture_${SimpleDateFormat("HHmmss", Locale.US).format(Date())}"
                 pendingCaptureFile = null
                 pausedFullResFile = null
+
+                if (!currentGuardSnapshot().matchesSource(rev.sourceRevision)) return@launch
+
+                persistWipCheckpoint(
+                    projectId = newId,
+                    rev = rev,
+                    stage = WipStage.PBR_READY,
+                    title = title,
+                    source = fullBuffer,
+                    cropSpec = cropSpec,
+                    state = state
+                )
+
                 withContext(Dispatchers.Main) {
                     _uiState.update {
                         it.copy(
@@ -420,7 +664,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             materialTitle = title,
                             exportConfig = it.exportConfig.copy(materialName = title),
                             editCropSpec = cropSpec,
+                            editRawCroppedBitmap = rawCroppedBmp,
+                            editProcessedPreviewBitmap = processedBmp,
+                            hasImportedSource = true,
+                            isEditingCrop = false,
                             mapThumbnails = thumbs,
+                            qaReport = qa,
+                            qaAtlasBitmaps = atlases,
+                            showPreTilingQaDialog = !qa.allPassed,
+                            wipStage = WipStage.PBR_READY,
                             activeTab = WorkspaceTab.PBR,
                             isAwaitingCaptureConfirmation = false,
                             pendingCapturePreviewBitmap = null,
@@ -428,11 +680,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             isBusy = false,
                             busyLabel = "",
                             busyProgress = 0f,
-                            statusMessage = "Material generated from ${fullBuffer.width}×${fullBuffer.height} capture."
+                            statusMessage = if (qa.allPassed) {
+                                "Material generated (${processed.width}×${processed.height}); 3×3 QA passed."
+                            } else {
+                                "Material generated; 3×3 QA flagged ${qa.failedItems.firstOrNull() ?: "seam warning"}."
+                            }
                         )
                     }
                 }
                 saveCurrentProjectInternal()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Throwable) {
                 withContext(Dispatchers.Main) {
                     _uiState.update {
@@ -456,61 +714,182 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ---- Edit Workspace: Import & Non-Destructive Cropping ----
+    // ---- Edit Workspace: Single & Multi-Import + Non-Destructive Cropping ----
 
     fun importPhotoFromUri(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(isBusy = true, busyLabel = "Importing photograph…", busyProgress = 0.1f) }
+        importMultiplePhotos(listOf(uri))
+    }
+
+    fun dismissImportBatchDialog() {
+        _uiState.update { it.copy(showImportBatchDialog = false) }
+    }
+
+    fun importMultiplePhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        userActiveOrRestored.set(true)
+        val boundedUris = uris.take(10)
+        importJob?.cancel()
+        editPreviewJob?.cancel()
+        pbrRegenJob?.cancel()
+
+        importJob = viewModelScope.launch(Dispatchers.IO) {
+            val reports = mutableListOf<ImportItemReport>()
+            val total = boundedUris.size
+            val app = getApplication<Application>()
+
+            var lastSuccessIndex = -1
+            for ((index, uri) in boundedUris.withIndex()) {
+                coroutineContext.ensureActive()
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = true,
+                            busyLabel = if (total == 1) "Importing photograph…" else "Importing ${index + 1} / $total…",
+                            busyProgress = (index + 0.25f) / total.toFloat()
+                        )
+                    }
+                }
+
+                BitmapBridge.tryTakePersistableReadPermission(app, uri)
+                when (val result = BitmapBridge.decodeUriDetailed(app, uri, maxLongSide = 3072)) {
+                    is ImageDecodeResult.Failure -> {
+                        reports += ImportItemReport(
+                            displayName = result.displayName,
+                            formatLabel = result.format.label,
+                            succeeded = false,
+                            message = result.message
+                        )
+                    }
+                    is ImageDecodeResult.Success -> {
+                        lastSuccessIndex = index
+                        val bmp = result.bitmap
+                        val rawBuffer = BitmapBridge.fromBitmap(bmp)
+                        val previewBmp = downscaleForPreview(bmp, 1200)
+                        if (previewBmp !== bmp) bmp.recycle()
+
+                        val cleanBaseName = result.displayName.substringBeforeLast('.').ifBlank { "ImportedTexture" }
+                        val isFinalCandidate = index == boundedUris.lastIndex
+
+                        if (!isFinalCandidate) {
+                            // Persist intermediate multi-select items cleanly as local Projects so none are dropped and RAM stays bounded
+                            val cropSpec = CropSpec(aspectRatio = _uiState.value.cameraSettings.aspectRatio)
+                            val savedBmp = BitmapBridge.toBitmap(rawBuffer)
+                            val rec = SavedProjectRecord(
+                                id = UUID.randomUUID().toString(),
+                                name = cleanBaseName,
+                                updatedAtEpochMs = System.currentTimeMillis(),
+                                sourceWidth = rawBuffer.width,
+                                sourceHeight = rawBuffer.height,
+                                cropSpec = cropSpec,
+                                seamlessParams = _uiState.value.seamlessParams,
+                                pbrSettings = _uiState.value.pbrSettings,
+                                previewGeometry = _uiState.value.previewGeometry
+                            )
+                            repository.saveProject(rec, savedBmp, previewBmp)
+                            savedBmp.recycle()
+                            previewBmp.recycle()
+                        } else {
+                            val rev = nextSourceRevLocked()
+                            val wipName = "wip_import_${rev.sourceRevision}.${result.format.extension}"
+                            val storedWipFile = repository.saveWipOriginalStream(wipName) {
+                                app.contentResolver.openInputStream(uri)
+                            } ?: run {
+                                val fallbackBmp = BitmapBridge.toBitmap(rawBuffer)
+                                val savedFallback = repository.saveWipBitmapPng("wip_import_${rev.sourceRevision}.png", fallbackBmp)
+                                fallbackBmp.recycle()
+                                savedFallback
+                            }
+
+                            activeWipOriginalFileName = storedWipFile.name
+                            activeOriginalFilename = result.displayName
+                            activeDetectedFormat = result.format.label
+                            editFullResSource = rawBuffer
+                            activePbrSource = rawBuffer
+
+                            val cropSpec = CropSpec(aspectRatio = _uiState.value.cameraSettings.aspectRatio)
+                            val projectId = UUID.randomUUID().toString()
+                            val aspect = rawBuffer.width.toFloat() / rawBuffer.height.toFloat().coerceAtLeast(1f)
+                            val st = _uiState.value
+                            persistWipCheckpoint(
+                                projectId = projectId,
+                                rev = rev,
+                                stage = WipStage.CROPPING,
+                                title = cleanBaseName,
+                                source = rawBuffer,
+                                cropSpec = cropSpec,
+                                state = st.copy(cameraSettings = st.cameraSettings.copy(mirrorX = false, mirrorY = false))
+                            )
+
+                            withContext(Dispatchers.Main) {
+                                _uiState.update { cur ->
+                                    cur.copy(
+                                        activeTab = WorkspaceTab.EDIT,
+                                        currentProjectId = projectId,
+                                        materialTitle = cleanBaseName,
+                                        exportConfig = cur.exportConfig.copy(materialName = cleanBaseName),
+                                        hasImportedSource = true,
+                                        isEditingCrop = true,
+                                        editCropSpec = cropSpec,
+                                        editSourcePreviewBitmap = previewBmp,
+                                        editRawCroppedBitmap = null,
+                                        editProcessedPreviewBitmap = null,
+                                        editSourceAspectRatio = aspect,
+                                        wipStage = WipStage.CROPPING,
+                                        pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
+                                    )
+                                }
+                            }
+                        }
+
+                        reports += ImportItemReport(
+                            displayName = result.displayName,
+                            formatLabel = result.format.label,
+                            succeeded = true,
+                            message = "${result.originalWidth}×${result.originalHeight}"
+                        )
+                    }
+                }
             }
-            try {
-                val bmp = BitmapBridge.decodeUriSafely(getApplication(), uri, maxLongSide = 3072)
-                    ?: throw IllegalStateException("Unsupported or unreadable image format.")
-                val rawBuffer = BitmapBridge.fromBitmap(bmp)
-                editFullResSource = rawBuffer
-                val previewBmp = if (bmp.width > 1200 || bmp.height > 1200) {
-                    val scale = 1200f / maxOf(bmp.width, bmp.height).toFloat()
-                    Bitmap.createScaledBitmap(
-                        bmp,
-                        (bmp.width * scale).toInt().coerceAtLeast(1),
-                        (bmp.height * scale).toInt().coerceAtLeast(1),
-                        true
-                    ).also { bmp.recycle() }
-                } else {
-                    bmp
+
+            // If multi-import succeeded earlier but last item failed, activate the last successful decoded item if needed?
+            // Already handled for last element or projects saved above; refresh saved projects if >1 imported.
+            if (total > 1) {
+                refreshSavedProjects()
+            }
+
+            withContext(Dispatchers.Main) {
+                val okCount = reports.count { it.succeeded }
+                val failMsg = reports.firstOrNull { !it.succeeded }?.message
+                val summary = when {
+                    total == 1 && okCount == 1 ->
+                        "Loaded ${reports.first().displayName} (${reports.first().formatLabel}, ${reports.first().message}). Adjust crop and confirm."
+                    total == 1 && okCount == 0 ->
+                        failMsg ?: "Could not import image."
+                    okCount > 0 ->
+                        "Imported $okCount of $total images.${if (okCount > 1) " Extra items saved to Projects." else ""}"
+                    else ->
+                        failMsg ?: "No selected images could be decoded."
                 }
-                val aspect = rawBuffer.width.toFloat() / rawBuffer.height.toFloat()
-                withContext(Dispatchers.Main) {
-                    _uiState.update {
-                        it.copy(
-                            activeTab = WorkspaceTab.EDIT,
-                            hasImportedSource = true,
-                            isEditingCrop = true,
-                            editCropSpec = CropSpec(aspectRatio = it.cameraSettings.aspectRatio),
-                            editSourcePreviewBitmap = previewBmp,
-                            editSourceAspectRatio = aspect,
-                            pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false),
-                            isBusy = false,
-                            busyLabel = "",
-                            statusMessage = "Loaded ${rawBuffer.width}×${rawBuffer.height} image. Adjust crop and confirm."
-                        )
-                    }
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        busyLabel = "",
+                        busyProgress = 0f,
+                        importBatchReports = reports,
+                        showImportBatchDialog = total > 1,
+                        statusMessage = summary
+                    )
                 }
-            } catch (e: Throwable) {
-                withContext(Dispatchers.Main) {
-                    _uiState.update {
-                        it.copy(
-                            isBusy = false,
-                            busyLabel = "",
-                            statusMessage = e.message ?: "Could not import image."
-                        )
-                    }
-                }
+            }
+            if (lastSuccessIndex >= 0 && reports.size > 1) {
+                // Ensure active project list reflects saved batch items
+                refreshSavedProjects()
             }
         }
     }
 
     fun updateEditCrop(transform: (CropSpec) -> CropSpec) {
+        nextCropRevLocked()
         _uiState.update { state ->
             val next = transform(state.editCropSpec).let {
                 it.copy(
@@ -524,10 +903,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun resetEditCrop() {
+        nextCropRevLocked()
         _uiState.update { it.copy(editCropSpec = CropSpec()) }
     }
 
     fun returnToOriginalCrop() {
+        nextCropRevLocked()
         _uiState.update { state ->
             val aspect = state.editSourceAspectRatio
             val closestRatio = AspectRatioOption.entries.minByOrNull {
@@ -538,9 +919,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun confirmEditCrop() {
+        nextCropRevLocked()
         _uiState.update {
             it.copy(
                 isEditingCrop = false,
+                wipStage = WipStage.SEAMLESS_PREPARED,
                 pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
             )
         }
@@ -548,9 +931,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun reopenEditCrop() {
+        editPreviewJob?.cancel()
         _uiState.update {
             it.copy(
                 isEditingCrop = true,
+                wipStage = WipStage.CROPPING,
                 pauseInspect = it.pauseInspect.exitInspectionInstantRestore()
             )
         }
@@ -559,65 +944,207 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private fun refreshEditPreviewBuffer() {
         val raw = editFullResSource ?: return
         editPreviewJob?.cancel()
+        val rev = nextSeamlessRevLocked()
+        val state = _uiState.value
+
         editPreviewJob = viewModelScope.launch(Dispatchers.Default) {
-            val state = _uiState.value
-            val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 768)
-            val cropped = CropEngine.applyCrop(raw, state.editCropSpec, w, h)
-            val bmp = BitmapBridge.toBitmap(cropped)
-            withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(editSourcePreviewBitmap = bmp) }
+            try {
+                val activeJob = coroutineContext.job
+                val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 768)
+                val rawCropped = CropEngine.applyCrop(raw, state.editCropSpec, w, h)
+                val processed = SeamlessProcessor.process(
+                    source = raw,
+                    cropSpec = state.editCropSpec,
+                    params = state.seamlessParams,
+                    targetWidth = w,
+                    targetHeight = h,
+                    isCancelled = {
+                        !activeJob.isActive ||
+                            !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)
+                    }
+                )
+                coroutineContext.ensureActive()
+                if (!currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)) return@launch
+
+                val rawBmp = BitmapBridge.toBitmap(rawCropped)
+                val processedBmp = BitmapBridge.toBitmap(processed)
+
+                persistWipCheckpoint(
+                    projectId = state.currentProjectId,
+                    rev = rev,
+                    stage = WipStage.SEAMLESS_PREPARED,
+                    title = state.materialTitle,
+                    source = raw,
+                    cropSpec = state.editCropSpec,
+                    state = state
+                )
+
+                withContext(Dispatchers.Main) {
+                    if (!currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)) {
+                        rawBmp.recycle()
+                        processedBmp.recycle()
+                        return@withContext
+                    }
+                    activeSeamlessPreviewBuffer = processed
+                    _uiState.update {
+                        it.copy(
+                            editRawCroppedBitmap = rawBmp,
+                            editProcessedPreviewBitmap = processedBmp,
+                            wipStage = WipStage.SEAMLESS_PREPARED
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Keep previous valid Edit preview on transient error
             }
         }
     }
 
     fun sendEditTextureToPbrStudio() {
         val raw = editFullResSource ?: return
+        userActiveOrRestored.set(true)
+        editPreviewJob?.cancel()
+        pbrRegenJob?.cancel()
+        val rev = nextSeamlessRevLocked()
+
         viewModelScope.launch(Dispatchers.Default) {
             withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(isBusy = true, busyLabel = "Generating PBR maps…", busyProgress = 0.1f) }
+                _uiState.update { it.copy(isBusy = true, busyLabel = "Running canonical seamless & 3×3 PBR QA…", busyProgress = 0.08f) }
             }
-            val state = _uiState.value
-            activePbrSource = raw
-            val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 1024)
-            val processed = SeamlessProcessor.process(
-                source = raw,
-                cropSpec = state.editCropSpec,
-                params = state.seamlessParams,
-                targetWidth = w,
-                targetHeight = h,
-                onProgress = { p -> _uiState.update { it.copy(busyProgress = p * 0.55f) } }
-            )
-            activeSeamlessPreviewBuffer = processed
-            val pbr = PbrPipeline.generateAll(
-                seamlessBase = processed,
-                settings = state.pbrSettings,
-                seed = state.seamlessParams.seed,
-                onProgress = { p -> _uiState.update { it.copy(busyProgress = 0.55f + p * 0.45f) } }
-            )
-            activePbrSet = pbr
-            val thumbs = buildBitmapMap(pbr)
-            val newId = UUID.randomUUID().toString()
-            val title = "Edited_${java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date())}"
+            try {
+                val state = _uiState.value
+                activePbrSource = raw
+                val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 1024)
+                val rawCropped = CropEngine.applyCrop(raw, state.editCropSpec, w, h)
+                val processed = SeamlessProcessor.process(
+                    source = raw,
+                    cropSpec = state.editCropSpec,
+                    params = state.seamlessParams,
+                    targetWidth = w,
+                    targetHeight = h,
+                    onProgress = { p -> _uiState.update { it.copy(busyProgress = p * 0.5f) } },
+                    isCancelled = { !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision) }
+                )
+                if (!currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)) return@launch
 
-            withContext(Dispatchers.Main) {
-                _uiState.update {
-                    it.copy(
-                        currentProjectId = newId,
-                        materialTitle = title,
-                        exportConfig = it.exportConfig.copy(materialName = title),
-                        mapThumbnails = thumbs,
-                        activeTab = WorkspaceTab.PBR,
-                        isBusy = false,
-                        busyLabel = "",
-                        busyProgress = 0f
-                    )
+                activeSeamlessPreviewBuffer = processed
+                val pbr = PbrPipeline.generateAll(
+                    seamlessBase = processed,
+                    settings = state.pbrSettings,
+                    seed = state.seamlessParams.seed,
+                    onProgress = { p -> _uiState.update { it.copy(busyProgress = 0.5f + p * 0.4f) } }
+                )
+                activePbrSet = pbr
+                val thumbs = buildBitmapMap(pbr)
+                val qa = PbrPreTilingQa.evaluatePbrSet(rev.sourceRevision, processed, pbr)
+                val atlases = buildQaAtlasMap(processed, pbr)
+                val rawBmp = BitmapBridge.toBitmap(rawCropped)
+                val processedBmp = BitmapBridge.toBitmap(processed)
+
+                val projectId = state.currentProjectId.ifBlank { UUID.randomUUID().toString() }
+                val title = if (state.materialTitle.isBlank() || state.materialTitle == "SurfaceMaterial") {
+                    "Edited_${SimpleDateFormat("HHmmss", Locale.US).format(Date())}"
+                } else {
+                    state.materialTitle
+                }
+
+                persistWipCheckpoint(
+                    projectId = projectId,
+                    rev = rev,
+                    stage = WipStage.PBR_READY,
+                    title = title,
+                    source = raw,
+                    cropSpec = state.editCropSpec,
+                    state = state
+                )
+
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            currentProjectId = projectId,
+                            materialTitle = title,
+                            exportConfig = it.exportConfig.copy(materialName = title),
+                            editRawCroppedBitmap = rawBmp,
+                            editProcessedPreviewBitmap = processedBmp,
+                            mapThumbnails = thumbs,
+                            qaReport = qa,
+                            qaAtlasBitmaps = atlases,
+                            showPreTilingQaDialog = !qa.allPassed,
+                            wipStage = WipStage.PBR_READY,
+                            activeTab = WorkspaceTab.PBR,
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = if (qa.allPassed) {
+                                "PBR ready (${processed.width}×${processed.height}); 3×3 wrap QA passed."
+                            } else {
+                                "3×3 QA flagged ${qa.failedItems.firstOrNull() ?: "edge mismatch"}; review or Regenerate."
+                            }
+                        )
+                    }
+                }
+                saveCurrentProjectInternal()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            busyLabel = "",
+                            statusMessage = e.message ?: "PBR generation failed."
+                        )
+                    }
                 }
             }
-            saveCurrentProjectInternal()
         }
     }
 
-    // ---- PBR Studio Interactions ----
+    // ---- PBR Studio & 3x3 Pre-Tile QA Interactions ----
+
+    fun togglePreTilingQaDialog(show: Boolean) {
+        _uiState.update { it.copy(showPreTilingQaDialog = show) }
+    }
+
+    fun regenerateAllPbrWithQa() {
+        val base = activeSeamlessPreviewBuffer ?: return
+        pbrRegenJob?.cancel()
+        val rev = nextPbrRevLocked()
+        pbrRegenJob = viewModelScope.launch(Dispatchers.Default) {
+            withContext(Dispatchers.Main) {
+                _uiState.update { it.copy(isBusy = true, busyLabel = "Regenerating PBR & 3×3 QA…", busyProgress = 0.25f) }
+            }
+            try {
+                val state = _uiState.value
+                val pbr = PbrPipeline.generateAll(base, state.pbrSettings, state.seamlessParams.seed)
+                if (!currentGuardSnapshot().matchesPbr(rev.sourceRevision, rev.pbrRevision)) return@launch
+                activePbrSet = pbr
+                val thumbs = buildBitmapMap(pbr)
+                val qa = PbrPreTilingQa.evaluatePbrSet(rev.sourceRevision, base, pbr)
+                val atlases = buildQaAtlasMap(base, pbr)
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            mapThumbnails = thumbs,
+                            qaReport = qa,
+                            qaAtlasBitmaps = atlases,
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(isBusy = false, busyLabel = "", statusMessage = e.message ?: "Regeneration failed.") }
+                }
+            }
+        }
+    }
 
     fun updateMaterialTitle(title: String) {
         _uiState.update {
@@ -722,22 +1249,45 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mapType: PbrMapType,
         transform: (PbrMaterialSettings) -> PbrMaterialSettings
     ) {
+        val rev = nextPbrRevLocked()
         _uiState.update { state ->
             state.copy(pbrSettings = transform(state.pbrSettings))
         }
         val base = activeSeamlessPreviewBuffer ?: return
         pbrRegenJob?.cancel()
         pbrRegenJob = viewModelScope.launch(Dispatchers.Default) {
-            val state = _uiState.value
-            val updatedMap = PbrPipeline.generateSingle(base, mapType, state.pbrSettings, state.seamlessParams.seed)
-            val currentSet = activePbrSet ?: PbrPipeline.generateAll(base, state.pbrSettings, state.seamlessParams.seed)
-            activePbrSet = currentSet.withUpdatedMap(mapType, updatedMap)
-            val updatedBmp = BitmapBridge.toBitmap(updatedMap)
-            withContext(Dispatchers.Main) {
-                _uiState.update { st ->
-                    val nextMap = st.mapThumbnails.toMutableMap().apply { put(mapType, updatedBmp) }
-                    st.copy(mapThumbnails = nextMap)
+            try {
+                val state = _uiState.value
+                val updatedMap = PbrPipeline.generateSingle(base, mapType, state.pbrSettings, state.seamlessParams.seed)
+                coroutineContext.ensureActive()
+                if (!currentGuardSnapshot().matchesPbr(rev.sourceRevision, rev.pbrRevision)) return@launch
+
+                val currentSet = (activePbrSet ?: PbrPipeline.generateAll(base, state.pbrSettings, state.seamlessParams.seed))
+                    .withUpdatedMap(mapType, updatedMap)
+                activePbrSet = currentSet
+                val updatedBmp = BitmapBridge.toBitmap(updatedMap)
+                val qa = PbrPreTilingQa.evaluatePbrSet(rev.sourceRevision, base, currentSet)
+                val updatedAtlas = BitmapBridge.toBitmap(PbrPreTilingQa.build3x3Atlas(updatedMap, maxLongSide = 384))
+
+                withContext(Dispatchers.Main) {
+                    if (!currentGuardSnapshot().matchesPbr(rev.sourceRevision, rev.pbrRevision)) {
+                        updatedBmp.recycle()
+                        updatedAtlas.recycle()
+                        return@withContext
+                    }
+                    _uiState.update { st ->
+                        val nextMap = st.mapThumbnails.toMutableMap().apply { put(mapType, updatedBmp) }
+                        val nextAtlases = st.qaAtlasBitmaps.toMutableMap().apply { put(mapType.title, updatedAtlas) }
+                        st.copy(
+                            mapThumbnails = nextMap,
+                            qaReport = qa,
+                            qaAtlasBitmaps = nextAtlases
+                        )
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
             }
         }
     }
@@ -859,7 +1409,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ---- Local Saved Projects ----
+    // ---- Local Saved Projects & Active WIP Persistence ----
 
     fun refreshSavedProjects() {
         viewModelScope.launch(Dispatchers.IO) {
@@ -876,8 +1426,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun saveCurrentProject() {
         viewModelScope.launch(Dispatchers.IO) {
             saveCurrentProjectInternal()
+            val rev = currentGuardSnapshot()
+            val st = _uiState.value
+            val src = activePbrSource
+            if (src != null) {
+                persistWipCheckpoint(
+                    projectId = st.currentProjectId,
+                    rev = rev,
+                    stage = WipStage.SAVED,
+                    title = st.materialTitle,
+                    source = src,
+                    cropSpec = st.editCropSpec,
+                    state = st
+                )
+            }
             withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(statusMessage = "Saved project \"${it.materialTitle}\" locally.") }
+                _uiState.update { it.copy(wipStage = WipStage.SAVED, statusMessage = "Saved project \"${it.materialTitle}\" locally.") }
             }
         }
     }
@@ -904,6 +1468,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openSavedProject(record: SavedProjectRecord) {
+        userActiveOrRestored.set(true)
+        editPreviewJob?.cancel()
+        pbrRegenJob?.cancel()
+        val rev = nextSourceRevLocked()
+
         viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
                 _uiState.update { it.copy(isBusy = true, busyLabel = "Loading ${record.name}…", busyProgress = 0.2f) }
@@ -917,16 +1486,46 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
             val buf = BitmapBridge.fromBitmap(bmp)
-            bmp.recycle()
+            val previewBmp = downscaleForPreview(bmp, 1200)
+            if (previewBmp !== bmp) bmp.recycle()
+
+            val wipName = "wip_project_${rev.sourceRevision}.png"
+            repository.saveWipOriginalStream(wipName) { FileInputStream(file) }
+            activeWipOriginalFileName = wipName
+            activeOriginalFilename = record.name
+            activeDetectedFormat = "PNG"
+
             activePbrSource = buf
             editFullResSource = buf
 
             val (w, h) = CropEngine.computeTargetDimensions(buf.width, buf.height, record.cropSpec, maxLongSide = 1024)
+            val rawCropped = CropEngine.applyCrop(buf, record.cropSpec, w, h)
             val processed = SeamlessProcessor.process(buf, record.cropSpec, record.seamlessParams, w, h)
             activeSeamlessPreviewBuffer = processed
             val pbr = PbrPipeline.generateAll(processed, record.pbrSettings, record.seamlessParams.seed)
             activePbrSet = pbr
             val thumbs = buildBitmapMap(pbr)
+            val qa = PbrPreTilingQa.evaluatePbrSet(rev.sourceRevision, processed, pbr)
+            val atlases = buildQaAtlasMap(processed, pbr)
+            val rawBmp = BitmapBridge.toBitmap(rawCropped)
+            val processedBmp = BitmapBridge.toBitmap(processed)
+            val srcAspect = buf.width.toFloat() / buf.height.toFloat().coerceAtLeast(1f)
+
+            val st = _uiState.value
+            persistWipCheckpoint(
+                projectId = record.id,
+                rev = rev,
+                stage = WipStage.PBR_READY,
+                title = record.name,
+                source = buf,
+                cropSpec = record.cropSpec,
+                state = st.copy(
+                    seamlessParams = record.seamlessParams,
+                    pbrSettings = record.pbrSettings,
+                    previewGeometry = record.previewGeometry,
+                    cameraSettings = st.cameraSettings.copy(mirrorX = false, mirrorY = false)
+                )
+            )
 
             withContext(Dispatchers.Main) {
                 _uiState.update {
@@ -934,11 +1533,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         currentProjectId = record.id,
                         materialTitle = record.name,
                         exportConfig = it.exportConfig.copy(materialName = record.name),
+                        hasImportedSource = true,
+                        isEditingCrop = false,
+                        editSourcePreviewBitmap = previewBmp,
+                        editRawCroppedBitmap = rawBmp,
+                        editProcessedPreviewBitmap = processedBmp,
+                        editSourceAspectRatio = srcAspect,
                         editCropSpec = record.cropSpec,
                         seamlessParams = record.seamlessParams,
                         pbrSettings = record.pbrSettings,
                         previewGeometry = record.previewGeometry,
                         mapThumbnails = thumbs,
+                        qaReport = qa,
+                        qaAtlasBitmaps = atlases,
+                        wipStage = WipStage.PBR_READY,
                         activeTab = WorkspaceTab.PBR,
                         isBusy = false,
                         busyLabel = "",
@@ -960,11 +1568,66 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    private fun persistWipCheckpoint(
+        projectId: String,
+        rev: RevisionGuard,
+        stage: WipStage,
+        title: String,
+        source: PixelBuffer,
+        cropSpec: CropSpec,
+        state: StudioUiState
+    ) {
+        if (activeWipOriginalFileName.isBlank()) return
+        val manifest = WipManifest(
+            projectId = projectId,
+            sourceRevision = rev.sourceRevision,
+            cropRevision = rev.cropRevision,
+            seamlessRevision = rev.seamlessRevision,
+            pbrRevision = rev.pbrRevision,
+            stage = stage,
+            materialTitle = title,
+            originalFilename = activeOriginalFilename,
+            detectedFormat = activeDetectedFormat,
+            originalSourceFileName = activeWipOriginalFileName,
+            sourceWidth = source.width,
+            sourceHeight = source.height,
+            cropSpec = cropSpec,
+            seamlessParams = state.seamlessParams,
+            pbrSettings = state.pbrSettings,
+            previewGeometry = state.previewGeometry,
+            pbrUvTiling = state.pbrUvTiling,
+            mirrorX = state.cameraSettings.mirrorX,
+            mirrorY = state.cameraSettings.mirrorY
+        )
+        runCatching { repository.saveWipManifest(manifest) }
+    }
+
+    private fun downscaleForPreview(bmp: Bitmap, maxSide: Int): Bitmap {
+        val longSide = maxOf(bmp.width, bmp.height)
+        if (longSide <= maxSide) return bmp
+        val scale = maxSide.toFloat() / longSide.toFloat()
+        return Bitmap.createScaledBitmap(
+            bmp,
+            (bmp.width * scale).toInt().coerceAtLeast(1),
+            (bmp.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
+    }
+
     private fun buildBitmapMap(set: GeneratedPbrSet): Map<PbrMapType, Bitmap> = mapOf(
         PbrMapType.ALBEDO to BitmapBridge.toBitmap(set.albedo),
         PbrMapType.NORMAL to BitmapBridge.toBitmap(set.normal),
         PbrMapType.DISPLACEMENT to BitmapBridge.toBitmap(set.displacement),
         PbrMapType.ROUGHNESS to BitmapBridge.toBitmap(set.roughness),
         PbrMapType.METALLIC to BitmapBridge.toBitmap(set.metallic)
+    )
+
+    private fun buildQaAtlasMap(canonicalBase: PixelBuffer, set: GeneratedPbrSet): Map<String, Bitmap> = linkedMapOf(
+        "Canonical Base" to BitmapBridge.toBitmap(PbrPreTilingQa.build3x3Atlas(canonicalBase, maxLongSide = 384)),
+        PbrMapType.ALBEDO.title to BitmapBridge.toBitmap(PbrPreTilingQa.build3x3Atlas(set.albedo, maxLongSide = 384)),
+        PbrMapType.NORMAL.title to BitmapBridge.toBitmap(PbrPreTilingQa.build3x3Atlas(set.normal, maxLongSide = 384)),
+        PbrMapType.DISPLACEMENT.title to BitmapBridge.toBitmap(PbrPreTilingQa.build3x3Atlas(set.displacement, maxLongSide = 384)),
+        PbrMapType.ROUGHNESS.title to BitmapBridge.toBitmap(PbrPreTilingQa.build3x3Atlas(set.roughness, maxLongSide = 384)),
+        PbrMapType.METALLIC.title to BitmapBridge.toBitmap(PbrPreTilingQa.build3x3Atlas(set.metallic, maxLongSide = 384))
     )
 }

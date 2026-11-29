@@ -98,14 +98,76 @@ data class PauseInspectState(
 ) {
     companion object {
         val AVAILABLE_REPETITIONS = listOf(3, 5, 7, 9, 11, 13)
+
+        fun computeRequiredRepetitionCount(
+            zoom: Float,
+            viewportAspect: Float = 1.0f,
+            tileAspect: Float = 1.0f
+        ): Int {
+            val safeZoom = zoom.coerceIn(0.15f, 4.0f)
+            val safeViewAspect = viewportAspect.coerceIn(0.3f, 3.5f)
+            val safeTileAspect = tileAspect.coerceIn(0.3f, 3.5f)
+            val baseFrac = 0.70f
+            val tileW: Float
+            val tileH: Float
+            if (safeViewAspect / safeTileAspect > 1.0f) {
+                tileH = baseFrac
+                tileW = baseFrac * (safeTileAspect / safeViewAspect)
+            } else {
+                tileW = baseFrac
+                tileH = baseFrac * (safeViewAspect / safeTileAspect)
+            }
+            val tilesAcrossX = 1.0f / (tileW * safeZoom).coerceAtLeast(0.02f)
+            val tilesAcrossY = 1.0f / (tileH * safeZoom).coerceAtLeast(0.02f)
+            val needed = kotlin.math.ceil(kotlin.math.max(tilesAcrossX, tilesAcrossY).toDouble()).toInt() + 1
+            val oddNeeded = if (needed % 2 == 0) needed + 1 else needed
+            return oddNeeded.coerceIn(3, 13)
+        }
     }
 
-    fun enableInspection(): PauseInspectState = copy(
-        isCameraPaused = true,
-        isInspectionEnabled = true,
-        repetitionCount = if (repetitionCount < 5) 5 else repetitionCount,
-        zoom = if (zoom >= 1.0f) 0.6f else zoom
-    )
+    fun applyZoomAndPan(
+        zoom: Float,
+        panX: Float,
+        panY: Float,
+        viewportAspect: Float = 1.0f,
+        tileAspect: Float = 1.0f,
+        minRepetitions: Int = 3
+    ): PauseInspectState {
+        val clampedZoom = zoom.coerceIn(0.18f, 4.0f)
+        val requiredRep = computeRequiredRepetitionCount(clampedZoom, viewportAspect, tileAspect)
+        val effectiveRep = maxOf(minRepetitions, requiredRep).coerceIn(3, 13)
+        val maxPan = ((effectiveRep - 1) * 0.5f).coerceAtLeast(0.75f)
+        return copy(
+            isCameraPaused = true,
+            zoom = clampedZoom,
+            panX = panX.coerceIn(-maxPan, maxPan),
+            panY = panY.coerceIn(-maxPan, maxPan),
+            repetitionCount = effectiveRep
+        )
+    }
+
+    fun fitGrid(viewportAspect: Float = 1.0f, tileAspect: Float = 1.0f): PauseInspectState {
+        return applyZoomAndPan(
+            zoom = 0.42f,
+            panX = 0.0f,
+            panY = 0.0f,
+            viewportAspect = viewportAspect,
+            tileAspect = tileAspect,
+            minRepetitions = 5
+        ).copy(isInspectionEnabled = true)
+    }
+
+    fun enableInspection(viewportAspect: Float = 1.0f, tileAspect: Float = 1.0f): PauseInspectState {
+        val nextZoom = if (zoom >= 1.0f) 0.58f else zoom
+        return applyZoomAndPan(
+            zoom = nextZoom,
+            panX = panX,
+            panY = panY,
+            viewportAspect = viewportAspect,
+            tileAspect = tileAspect,
+            minRepetitions = 5
+        ).copy(isCameraPaused = true, isInspectionEnabled = true)
+    }
 
     fun exitInspectionInstantRestore(): PauseInspectState = copy(
         isInspectionEnabled = false,
@@ -271,4 +333,47 @@ data class SavedProjectRecord(
     val seamlessParams: SeamlessParams,
     val pbrSettings: PbrMaterialSettings,
     val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE
+)
+
+@Serializable
+enum class WipStage {
+    NONE,
+    IMPORTED,
+    CROPPING,
+    SEAMLESS_PREPARED,
+    PBR_READY,
+    SAVED
+}
+
+@Serializable
+data class WipManifest(
+    val projectId: String,
+    val sourceRevision: Long,
+    val cropRevision: Long,
+    val seamlessRevision: Long,
+    val pbrRevision: Long,
+    val stage: WipStage,
+    val materialTitle: String,
+    val originalFilename: String,
+    val detectedFormat: String,
+    val originalSourceFileName: String,
+    val canonicalFileName: String? = null,
+    val sourceWidth: Int,
+    val sourceHeight: Int,
+    val cropSpec: CropSpec = CropSpec(),
+    val seamlessParams: SeamlessParams = SeamlessParams(),
+    val pbrSettings: PbrMaterialSettings = PbrMaterialSettings(),
+    val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE,
+    val pbrUvTiling: Float = 1.0f,
+    val mirrorX: Boolean = false,
+    val mirrorY: Boolean = false,
+    val isProcessingInProgress: Boolean = false,
+    val updatedAtEpochMs: Long = System.currentTimeMillis()
+)
+
+data class ImportItemReport(
+    val displayName: String,
+    val formatLabel: String,
+    val succeeded: Boolean,
+    val message: String
 )

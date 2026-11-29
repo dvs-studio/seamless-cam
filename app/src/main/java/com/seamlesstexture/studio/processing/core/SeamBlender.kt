@@ -1,6 +1,7 @@
 package com.seamlesstexture.studio.processing.core
 
 import com.seamlesstexture.studio.model.SeamlessParams
+import java.util.concurrent.CancellationException
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -165,7 +166,9 @@ object SeamBlender {
         // Blend low-frequency band across wider border for smooth tonal continuity
         applyToroidalCrossFade(lowR, lowG, lowB, w, h, bandFraction = bandFraction, strength = 1.0f, softness = softness)
 
-        if (isCancelled?.invoke() == true) return
+        if (isCancelled?.invoke() == true) {
+            throw CancellationException("Multiscale seam blend cancelled")
+        }
 
         // Blend high-frequency detail tightly right on the seam boundary so interior texture stays crisp
         val detailBand = if (bands >= 3) bandFraction * 0.35f else bandFraction * 0.25f
@@ -196,7 +199,9 @@ object SeamBlender {
         val bTmp = FloatArray(w * h)
 
         for (iter in 0 until iterations) {
-            if (isCancelled?.invoke() == true) return
+            if (isCancelled?.invoke() == true) {
+                throw CancellationException("Iterative seam relaxation cancelled")
+            }
             System.arraycopy(r, 0, rTmp, 0, r.size)
             System.arraycopy(g, 0, gTmp, 0, g.size)
             System.arraycopy(b, 0, bTmp, 0, b.size)

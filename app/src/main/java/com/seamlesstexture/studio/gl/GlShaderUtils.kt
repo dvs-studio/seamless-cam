@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
+import kotlin.math.min
 
 object GlShaderUtils {
 
@@ -63,6 +64,17 @@ object GlShaderUtils {
                 position(0)
             }
 
+    fun queryMaxTextureSize(): Int {
+        val maxTex = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxTex, 0)
+        return if (maxTex[0] > 0) maxTex[0] else 2048
+    }
+
+    fun supportsNpotRepeat(): Boolean {
+        val ext = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: return false
+        return ext.contains("GL_OES_texture_npot") || ext.contains("GL_ARB_texture_non_power_of_two")
+    }
+
     fun createTexture2D(): Int {
         val ids = IntArray(1)
         GLES20.glGenTextures(1, ids, 0)
@@ -74,21 +86,49 @@ object GlShaderUtils {
         return ids[0]
     }
 
-    fun uploadBitmapToTexture2D(textureId: Int, bitmap: Bitmap, powerOfTwoSize: Int = 512) {
-        val scaled = if (bitmap.width != powerOfTwoSize || bitmap.height != powerOfTwoSize) {
-            val buf = BitmapBridge.fromBitmap(bitmap).resizeBilinear(powerOfTwoSize, powerOfTwoSize)
-            BitmapBridge.toBitmap(buf)
+    fun uploadBitmapPreservingAspect(
+        textureId: Int,
+        bitmap: Bitmap,
+        maxTextureDim: Int = 512,
+        desiredGutterPx: Int = 4
+    ): GlTextureUploadSpec {
+        val hwMax = queryMaxTextureSize().coerceAtLeast(64)
+        val effectiveMax = min(maxTextureDim.coerceAtLeast(64), hwMax)
+        val npot = supportsNpotRepeat()
+        val spec = GlTextureLayout.computeUploadSpec(
+            sourceWidth = bitmap.width,
+            sourceHeight = bitmap.height,
+            maxTextureDim = effectiveMax,
+            npotRepeatSupported = npot,
+            desiredGutterPx = desiredGutterPx
+        )
+
+        val needsRepack = spec.gutterPx > 0 ||
+            bitmap.width != spec.textureWidth ||
+            bitmap.height != spec.textureHeight
+
+        val uploadBitmap = if (needsRepack) {
+            val srcBuf = BitmapBridge.fromBitmap(bitmap)
+            val packed = GlTextureLayout.packPeriodicGutterPot(srcBuf, spec)
+            BitmapBridge.toBitmap(packed)
         } else {
             bitmap
         }
+
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, scaled, 0)
-        if (scaled !== bitmap) {
-            scaled.recycle()
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, uploadBitmap, 0)
+
+        if (uploadBitmap !== bitmap) {
+            uploadBitmap.recycle()
         }
+        return spec
+    }
+
+    fun uploadBitmapToTexture2D(textureId: Int, bitmap: Bitmap, powerOfTwoSize: Int = 512) {
+        uploadBitmapPreservingAspect(textureId, bitmap, maxTextureDim = powerOfTwoSize)
     }
 }

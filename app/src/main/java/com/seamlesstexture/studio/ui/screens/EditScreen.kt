@@ -27,11 +27,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -39,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +61,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seamlesstexture.studio.gl.SeamlessPreviewRenderer
+import com.seamlesstexture.studio.model.ImportItemReport
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.processing.core.CropEngine
 import com.seamlesstexture.studio.ui.components.AspectRatioSelectorStrip
@@ -85,17 +92,31 @@ fun EditScreen(
         if (uri != null) viewModel.importPhotoFromUri(uri)
     }
 
-    val documentPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) viewModel.importPhotoFromUri(uri)
+    val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    ) { uris ->
+        if (uris.isNotEmpty()) viewModel.importMultiplePhotos(uris)
     }
 
-    fun launchImport() {
+    val multiDocumentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) viewModel.importMultiplePhotos(uris)
+    }
+
+    fun launchSingleImport() {
         if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
             photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else {
-            documentPickerLauncher.launch(arrayOf("image/*"))
+            multiDocumentPickerLauncher.launch(arrayOf("image/*"))
+        }
+    }
+
+    fun launchMultiImport() {
+        if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
+            multiPhotoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            multiDocumentPickerLauncher.launch(arrayOf("image/*"))
         }
     }
 
@@ -132,28 +153,37 @@ fun EditScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Select an existing photograph to crop non-destructively, inspect 3×3 or expanded repetitions, eliminate seams, and generate PBR maps.",
+                        text = "Supports JPEG, PNG, WebP, BMP, GIF (and HEIF on Android 9+ / AVIF on Android 12+). Crop non-destructively, inspect expanded tile grids, eliminate seams with canonical CPU processing, and generate PBR maps.",
                         color = StudioColors.TextMuted,
                         fontSize = 13.sp
                     )
                     Spacer(Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { launchImport() },
+                            onClick = { launchSingleImport() },
                             colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan)
                         ) {
                             Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Photo Picker", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Photo Picker", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
                         OutlinedButton(
-                            onClick = { documentPickerLauncher.launch(arrayOf("image/*")) },
-                            border = BorderStroke(1.dp, StudioColors.BorderSubtle)
+                            onClick = { launchMultiImport() },
+                            border = BorderStroke(1.dp, StudioColors.AccentCyan)
                         ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = StudioColors.TextPrimary, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Browse Files", color = StudioColors.TextPrimary)
+                            Icon(Icons.Default.Collections, contentDescription = null, tint = StudioColors.AccentCyan, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Multi-Select", color = StudioColors.AccentCyan, fontSize = 12.sp)
                         }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { multiDocumentPickerLauncher.launch(arrayOf("image/*")) },
+                        border = BorderStroke(1.dp, StudioColors.BorderSubtle)
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, tint = StudioColors.TextPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Browse Files (Storage / Drive / SD)", color = StudioColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
             }
@@ -163,7 +193,6 @@ fun EditScreen(
         val sourceBmp = state.editSourcePreviewBitmap
 
         if (state.isEditingCrop) {
-            // Dedicated Non-Destructive Crop Interface
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -193,6 +222,7 @@ fun EditScreen(
                 if (showTiledCropPreview) {
                     val cropPreviewCfg = SeamlessPreviewRenderer.RenderConfig(
                         useLiveCamera = false,
+                        bypassSeamless = false,
                         cropSpec = state.editCropSpec,
                         seamlessParams = state.seamlessParams,
                         pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false),
@@ -298,7 +328,7 @@ fun EditScreen(
                 }
             }
         } else {
-            // Post-Crop Shared Seamless Processing & Inspection Workspace
+            // Post-Crop Authoritative Canonical CPU Seamless Processing & Inspection Workspace
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -307,7 +337,7 @@ fun EditScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
                         onClick = { viewModel.reopenEditCrop() },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -315,25 +345,34 @@ fun EditScreen(
                         Text("Re-Crop", fontSize = 11.sp)
                     }
                     OutlinedButton(
-                        onClick = { launchImport() },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        onClick = { launchSingleImport() },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Replace", fontSize = 11.sp)
                     }
+                    OutlinedButton(
+                        onClick = { multiDocumentPickerLauncher.launch(arrayOf("image/*")) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Files", fontSize = 11.sp)
+                    }
                 }
 
                 Button(
                     onClick = { viewModel.sendEditTextureToPbrStudio() },
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp)
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("To PBR Studio", color = StudioColors.BgCharcoal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("To PBR", color = StudioColors.BgCharcoal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -342,8 +381,12 @@ fun EditScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
+                val canonicalReady = state.editProcessedPreviewBitmap != null
+                val stageBitmap = state.editProcessedPreviewBitmap ?: state.editRawCroppedBitmap ?: sourceBmp
+                val stageBeforeBitmap = state.editRawCroppedBitmap
                 val renderConfig = SeamlessPreviewRenderer.RenderConfig(
                     useLiveCamera = false,
+                    bypassSeamless = canonicalReady,
                     cropSpec = state.editCropSpec.copy(zoom = 1f, panX = 0f, panY = 0f),
                     seamlessParams = state.seamlessParams,
                     pauseInspect = state.pauseInspect,
@@ -357,15 +400,18 @@ fun EditScreen(
 
                 SeamlessStageView(
                     renderConfig = renderConfig,
-                    staticBitmap = sourceBmp,
+                    staticBitmap = stageBitmap,
+                    staticBeforeBitmap = stageBeforeBitmap,
                     touchToCaptureEnabled = false,
-                    onInspectionTransform = { zoomDelta, panDx, panDy ->
+                    onInspectionTransform = { zoomDelta, panDx, panDy, viewportAspect ->
                         viewModel.setInspectionZoomAndPan(
                             zoom = state.pauseInspect.zoom * zoomDelta,
                             panX = state.pauseInspect.panX + panDx,
-                            panY = state.pauseInspect.panY + panDy
+                            panY = state.pauseInspect.panY + panDy,
+                            viewportAspect = viewportAspect
                         )
                     },
+                    onViewportAspectChanged = { aspect -> viewModel.updateViewportAspect(aspect) },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -378,10 +424,10 @@ fun EditScreen(
                         .padding(8.dp)
                 ) {
                     Text(
-                        text = if (state.pauseInspect.isInspectionEnabled) {
-                            "INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
+                        text = if (state.pauseInspect.isInspectionEnabled || state.pauseInspect.zoom < 0.99f) {
+                            "CANONICAL INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
                         } else {
-                            "EDIT 3×3 • ${state.editCropSpec.aspectRatio.label}"
+                            "CANONICAL CPU 3×3 • ${state.editCropSpec.aspectRatio.label}"
                         },
                         color = if (state.pauseInspect.isInspectionEnabled) StudioColors.AccentAmber else StudioColors.AccentCyan,
                         fontSize = 11.sp,
@@ -393,16 +439,12 @@ fun EditScreen(
 
             InspectionControlsBar(
                 pauseInspect = state.pauseInspect,
-                onTogglePause = {
-                    if (state.pauseInspect.isCameraPaused) {
-                        viewModel.setInspectionEnabled(false)
-                    } else {
-                        viewModel.pauseCameraAndPreserveFrame()
-                    }
-                },
+                showPauseButton = false,
+                onTogglePause = { viewModel.setInspectionEnabled(false) },
                 onToggleInspection = { enabled -> viewModel.setInspectionEnabled(enabled) },
                 onSelectRepetition = { viewModel.setInspectionRepetitionCount(it) },
                 onZoomStep = { delta -> viewModel.adjustInspectionZoom(delta) },
+                onFitGrid = { viewModel.fitInspectionGrid() },
                 onResetView = { viewModel.resetInspectionView() },
                 onUseFrozenFrame = { viewModel.sendEditTextureToPbrStudio() },
                 useFrameLabel = "Create PBR"
@@ -432,6 +474,76 @@ fun EditScreen(
             }
         }
     }
+
+    if (state.showImportBatchDialog && state.importBatchReports.isNotEmpty()) {
+        ImportBatchReportDialog(
+            reports = state.importBatchReports,
+            onDismiss = { viewModel.dismissImportBatchDialog() }
+        )
+    }
+}
+
+@Composable
+private fun ImportBatchReportDialog(
+    reports: List<ImportItemReport>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.SurfaceGraphite,
+        title = { Text("Multi-Import Queue Report", color = StudioColors.TextPrimary) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                reports.forEach { item ->
+                    Surface(
+                        color = StudioColors.SurfaceElevated,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (item.succeeded) StudioColors.AccentCyan.copy(alpha = 0.5f) else StudioColors.DangerRed.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (item.succeeded) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = if (item.succeeded) StudioColors.AccentCyan else StudioColors.DangerRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${item.displayName} (${item.formatLabel})",
+                                    color = StudioColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.message,
+                                    color = if (item.succeeded) StudioColors.TextMuted else StudioColors.DangerRed,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("OK", color = StudioColors.AccentCyan)
+            }
+        }
+    )
 }
 
 @Composable
@@ -487,7 +599,6 @@ private fun CropOverlayStage(
             val cropW = rect.width * drawW
             val cropH = rect.height * drawH
 
-            // Dimmed outer crop regions
             drawRect(
                 color = StudioColors.BgCharcoal.copy(alpha = 0.65f),
                 topLeft = Offset(0f, 0f),
@@ -509,7 +620,6 @@ private fun CropOverlayStage(
                 size = Size(size.width - (cropLeft + cropW), cropH)
             )
 
-            // Active Crop Frame
             drawRect(
                 color = StudioColors.AccentCyan,
                 topLeft = Offset(cropLeft, cropTop),
