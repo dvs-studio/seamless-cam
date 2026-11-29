@@ -52,3 +52,16 @@ PBR map upgrades must be testable and retain the five-map contract:
 - Metallic: neutral default amount; optional user-controlled mask/heuristic, never silently classify metals by brightness alone.
 
 Use responsive measured layouts. The present four-corner breakpoint and fixed side widths can squeeze the 3D stage; mini previews use ContentScale.Crop and hide texture borders. Use Fit, responsive sizing and an expandable 2D inspector. Re-upload the last valid maps after GL context recreation.
+
+## 7. Required transformed-source handoff
+
+PBR generation must consume the confirmed, user-adjusted canonical source. Before handoff, Capture and Edit must both allow manual scale, arbitrary/quarter-turn rotation and X/Y repositioning. This applies equally to captured images and supported imported images.
+
+The PBR engine must never read a transient UI preview or an uncommitted transform. The handoff contract is:
+- immutable original + normalized orientation metadata;
+- confirmed transform specification and output/fill policy;
+- confirmed crop/aspect specification;
+- canonical CPU seamless output and matching source revision.
+
+All five generators must consume that same canonical single-tile buffer/revision. A transform or crop change invalidates the old maps and QA results. Preserve source dimensions/aspect and periodicity; do not stretch. The 3×3 atlas remains a QA/display derivative only. PBR controls must not mutate the original or transform state implicitly.
+
