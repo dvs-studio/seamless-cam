@@ -39,3 +39,15 @@ The next implementation task is documented in [RECOVERY_AND_REPAIR_PLAN.md](docs
 7. Add JVM regression coverage for map periodicity, edge gradients, 3×3 atlas, state/revision handling and layout math.
 
 Preserve minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and OpenGL ES 2.0. Keep existing Android workflow unchanged for these changes.
+
+## Added required Capture/Edit capability — manual image adjustment before PBR
+
+- [ ] Support manual scale, rotation (quarter-turn and arbitrary angle) and X/Y repositioning in Capture and Edit before PBR handoff.
+- [ ] Keep the app usable with supported imported images as well as camera captures; do not make transform controls camera-dependent.
+- [ ] Apply Capture adjustments to the full-resolution captured pixels, not only the live preview.
+- [ ] Use a shared non-destructive transform model/engine, explicit rotation bounds and fit/cover policy, immutable original source, WIP persistence and revision invalidation.
+- [ ] Ensure the confirmed transformed canonical CPU tile is the exact common source for all five PBR maps and 3D preview.
+- [ ] Add pure JVM transform tests plus physical-device checks for CameraX alignment, gestures and orientation.
+
+This is an addition to the active recovery task, not a replacement for the unresolved test22 PBR QA repair. See AGENTS.md and docs/RECOVERY_AND_REPAIR_PLAN.md for the implementation contract.
+
