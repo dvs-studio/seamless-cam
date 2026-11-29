@@ -91,3 +91,33 @@ Key issues requiring correction:
 - Add 3×3 pre-tile QA atlases for the canonical source and all five maps, but never feed the flattened atlas into the generators.
 
 This is a documentation handoff. No source fixes are claimed. Keep the previous Level 5 equality correction and all Android build constraints. See BUILD_DIAGNOSTICS.md for the historical run #12 baseline; it does not verify future changes.
+
+
+## Current audit update — 2026-11-29
+
+Latest baseline: `407ff7fd57799cca2d75f1a0461f8a38e1be7dd5` (commit: https://github.com/dvs-studio/seamless-cam/commit/407ff7fd57799cca2d75f1a0461f8a38e1be7dd5).
+
+The full failed-run history, exact causes, current PBR QA blocker, recommended diagnostics/fix strategy, and source-audited UI upgrade plan are now recorded in [AGENTS.md](AGENTS.md), under **2026-11-29 CI failure audit and current repair queue**. Read that section before any further changes.
+
+### Current CI truth
+
+- Runs #1–#8 repeated one compile error: Kotlin `Long` literal out of range in `TileableNoise.kt`; #9 passed after signed-bit-pattern correction.
+- Run #10 failed `test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity`; #11–#15 passed on their respective commits, with #12 being the historical 20-test/full-build green baseline.
+- Run #16 failed test-source compilation because `LANDSCAPE_4_3` did not exist.
+- Commit `407ff7f` adds the real `RATIO_4_3` enum value and updates the test reference.
+- Run #17 moved beyond the compile blocker but failed `test22_preTiling3x3QaAtlasAndGradientSeamDetection`: 26 tests completed, 1 failed, assertion at `SeamlessStudioTestSuite.kt:497`. The workflow uploaded a diagnostic artifact, but APK signing verification was skipped. The current branch is not green.
+
+### Immediate next action
+
+Diagnose test22 with per-map/per-axis metrics, inspect the failing generator, and correct the periodic algorithm or the QA gradient metric. Do not relax thresholds blindly. In particular, audit `PbrPreTilingQa.maxChannelDiffSigned`: it currently computes absolute channel differences, not signed directional derivatives. Add synthetic gradient tests before recalibrating any threshold.
+
+### UI upgrade recommendations
+
+The Compose UI has been source-audited. The highest-value changes are:
+1. A shared, consistent Capture/Edit inspection strip with zoom-out available immediately on pause, shared button/pinch coverage logic, and instant 3×3 restoration without camera auto-resume.
+2. A clearer Edit source/crop/canonical-result workflow with explicit processing status and CPU canonical preview authority.
+3. PBR responsive breakpoints based on actual usable width, collapsible map panels, full-tile Fit thumbnails, zoomable 2D previews, per-axis numeric QA feedback and revision-aware thumbnail states.
+4. Projects library search/sort, WIP resume/discard and delete confirmation/undo.
+5. Persistent, compact navigation and accessibility checks for phone portrait/landscape, tablet, foldable, split-screen and larger font settings.
+
+These are recommendations only; no UI source was changed in this audit. Keep implementation ordered behind the active test22 repair unless the user explicitly reprioritizes UI work.
