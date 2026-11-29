@@ -196,8 +196,10 @@ fun EditScreen(
                         cropSpec = state.editCropSpec,
                         seamlessParams = state.seamlessParams,
                         pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false),
-                        surroundingOpacity = 0.42f,
-                        showTileBoundaries = true,
+                        surroundingOpacity = state.cameraSettings.surroundingTileOpacity,
+                        showTileBoundaries = state.cameraSettings.showTileBoundaries,
+                        borderWidthPx = state.cameraSettings.borderWidthPx,
+                        borderOpacity = state.cameraSettings.borderOpacity,
                         beforeAfterSplit = 1.0f,
                         sourceAspectRatio = state.editSourceAspectRatio
                     )
@@ -347,6 +349,8 @@ fun EditScreen(
                     pauseInspect = state.pauseInspect,
                     surroundingOpacity = state.cameraSettings.surroundingTileOpacity,
                     showTileBoundaries = state.cameraSettings.showTileBoundaries,
+                    borderWidthPx = state.cameraSettings.borderWidthPx,
+                    borderOpacity = state.cameraSettings.borderOpacity,
                     beforeAfterSplit = state.beforeAfterSplit,
                     sourceAspectRatio = state.editCropSpec.aspectRatio.aspectRatio
                 )

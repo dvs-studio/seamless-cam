@@ -83,12 +83,14 @@ fun SeamlessStageView(
     touchToCaptureEnabled: Boolean,
     onSurfaceTextureReady: (SurfaceTexture) -> Unit = {},
     onTouchToCapture: () -> Unit = {},
+    onLiveCameraPinchZoom: (zoomFactor: Float) -> Unit = {},
     onInspectionTransform: (zoomDelta: Float, panDeltaX: Float, panDeltaY: Float) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val currentConfig by rememberUpdatedState(renderConfig)
     val currentTouchCapture by rememberUpdatedState(touchToCaptureEnabled)
     val currentOnCapture by rememberUpdatedState(onTouchToCapture)
+    val currentOnLiveZoom by rememberUpdatedState(onLiveCameraPinchZoom)
     val currentOnTransform by rememberUpdatedState(onInspectionTransform)
 
     val renderer = remember {
@@ -131,6 +133,8 @@ fun SeamlessStageView(
                                 pan.x / size.width.toFloat().coerceAtLeast(1f),
                                 -pan.y / size.height.toFloat().coerceAtLeast(1f)
                             )
+                        } else if (currentConfig.useLiveCamera && !currentConfig.pauseInspect.isCameraPaused && zoom != 1f) {
+                            currentOnLiveZoom(zoom)
                         }
                     }
                 }

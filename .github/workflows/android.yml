@@ -57,6 +57,27 @@ jobs:
           ./gradlew --version
           sdkmanager --list_installed
 
+      - name: Configure temporary CI test signing (when release secrets are absent)
+        run: |
+          if [ -z "${SIGNING_KEYSTORE_PATH:-}" ]; then
+            TEMP_KS="${RUNNER_TEMP}/temp-release-test.p12"
+            keytool -genkeypair \
+              -v \
+              -keystore "$TEMP_KS" \
+              -storetype PKCS12 \
+              -storepass "temp-test-pass" \
+              -keypass "temp-test-pass" \
+              -alias "temp-test-key" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 30 \
+              -dname "CN=SeamlessTextureStudio-TempTest, O=SeamlessTextureStudio, C=US"
+            echo "SIGNING_KEYSTORE_PATH=$TEMP_KS" >> "$GITHUB_ENV"
+            echo "SIGNING_KEYSTORE_PASSWORD=temp-test-pass" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=temp-test-key" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=temp-test-pass" >> "$GITHUB_ENV"
+          fi
+
       - name: Build and test application
         run: |
           ./gradlew --no-daemon clean \
@@ -65,6 +86,14 @@ jobs:
             assembleDebug \
             assembleRelease \
             bundleRelease
+
+      - name: Verify APK signing certificates
+        run: |
+          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            echo "Verifying signature for $apk"
+            "$APKSIGNER" verify --verbose "$apk"
+          done
 
       - name: Upload Android artifacts
         if: always()

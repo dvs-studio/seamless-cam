@@ -30,8 +30,12 @@ class SeamlessPreviewRenderer(
         val cropSpec: CropSpec = CropSpec(),
         val seamlessParams: SeamlessParams = SeamlessParams(),
         val pauseInspect: PauseInspectState = PauseInspectState(),
-        val surroundingOpacity: Float = 0.34f,
+        val surroundingOpacity: Float = 0.62f,
         val showTileBoundaries: Boolean = true,
+        val borderWidthPx: Float = 1.5f,
+        val borderOpacity: Float = 0.55f,
+        val mirrorX: Boolean = false,
+        val mirrorY: Boolean = false,
         val beforeAfterSplit: Float = 1.0f,
         val sourceAspectRatio: Float = 1.0f
     )
@@ -118,7 +122,7 @@ class SeamlessPreviewRenderer(
     override fun onDrawFrame(gl: GL10?) {
         val cfg = configRef.get()
 
-        // Upload pending static bitmap if provided (Edit mode or processed frame)
+        // Upload pending static bitmap if provided (Edit mode or frozen full-res capture)
         pendingStaticBitmap.getAndSet(null)?.let { bmp ->
             if (!bmp.isRecycled) {
                 GlShaderUtils.uploadBitmapToTexture2D(staticTexId, bmp, 1024)
@@ -141,12 +145,13 @@ class SeamlessPreviewRenderer(
         GLES20.glViewport(0, 0, viewportW, viewportH)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
-        val drawStatic = !cfg.useLiveCamera || (cfg.pauseInspect.isCameraPaused && hasFrozenFboFrame)
+        val usingFrozenFbo = cfg.useLiveCamera && cfg.pauseInspect.isCameraPaused && hasFrozenFboFrame
+        val drawStatic = !cfg.useLiveCamera || usingFrozenFbo
         val program = if (drawStatic) staticProgram else cameraProgram
         val texTarget = if (drawStatic) GLES20.GL_TEXTURE_2D else GLES11Ext.GL_TEXTURE_EXTERNAL_OES
         val texId = when {
             !cfg.useLiveCamera -> staticTexId
-            cfg.pauseInspect.isCameraPaused && hasFrozenFboFrame -> frozenFboTexId
+            usingFrozenFbo -> frozenFboTexId
             else -> cameraTexId
         }
 
@@ -164,6 +169,12 @@ class SeamlessPreviewRenderer(
         } else {
             GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, stMatrix, 0)
         }
+
+        // Bitmap uploaded via GLUtils.texImage2D has top row at t=0, whereas FBO & CameraX SurfaceTexture have bottom at t=0.
+        val flipStaticY = if (!cfg.useLiveCamera) 1.0f else 0.0f
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uFlipStaticY"), flipStaticY)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uMirrorX"), if (cfg.mirrorX) 1.0f else 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uMirrorY"), if (cfg.mirrorY) 1.0f else 0.0f)
 
         val viewAspect = viewportW.toFloat() / viewportH.toFloat()
         val tileAspect = cfg.cropSpec.aspectRatio.aspectRatio
@@ -185,14 +196,15 @@ class SeamlessPreviewRenderer(
         val repCount = if (cfg.pauseInspect.isInspectionEnabled) cfg.pauseInspect.repetitionCount.toFloat() else 3.0f
 
         // Compute normalized crop rect inside source texture
-        val srcAspect = if (drawStatic && cfg.useLiveCamera) tileAspect else cfg.sourceAspectRatio
-        val cropRect = computeCropRectArray(srcAspect, cfg.cropSpec)
+        val srcAspect = if (usingFrozenFbo) tileAspect else cfg.sourceAspectRatio
+        val cropRect = if (usingFrozenFbo) floatArrayOf(0f, 0f, 1f, 1f) else computeCropRectArray(srcAspect, cfg.cropSpec)
         GLES20.glUniform4f(
             GLES20.glGetUniformLocation(program, "uCropRect"),
             cropRect[0], cropRect[1], cropRect[2], cropRect[3]
         )
 
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uTileSize"), tileWidthNdc, tileHeightNdc)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uViewportSize"), viewportW.toFloat(), viewportH.toFloat())
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uZoom"), zoom)
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uPan"), panX, panY)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uRepCount"), repCount)
@@ -209,10 +221,13 @@ class SeamlessPreviewRenderer(
             cfg.surroundingOpacity
         }
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uOuterOpacity"), outerAlpha)
+        val effectiveBorderWidth = if (cfg.showTileBoundaries) cfg.borderWidthPx.coerceAtLeast(0f) else 0f
         GLES20.glUniform1f(
             GLES20.glGetUniformLocation(program, "uShowBorders"),
-            if (cfg.showTileBoundaries) 1.0f else 0.0f
+            if (effectiveBorderWidth > 0.05f) 1.0f else 0.0f
         )
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBorderWidthPx"), effectiveBorderWidth)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBorderOpacity"), cfg.borderOpacity.coerceIn(0f, 1f))
 
         val sp = cfg.seamlessParams.clamped()
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uCurlFreq"), sp.curlFrequency)
@@ -248,14 +263,20 @@ class SeamlessPreviewRenderer(
             GLES20.glGetUniformLocation(cameraProgram, "uCropRect"),
             cropRect[0], cropRect[1], cropRect[2], cropRect[3]
         )
-        // Render exact 1:1 raw cropped tile into FBO (no tiling/seam baked in so live seamless sliders work while paused!)
+        // Render exact 1:1 un-mirrored raw cropped tile into FBO so live seamless & mirror toggles keep working while paused
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uFlipStaticY"), 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uMirrorX"), 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uMirrorY"), 0.0f)
         GLES20.glUniform2f(GLES20.glGetUniformLocation(cameraProgram, "uTileSize"), 1.0f, 1.0f)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(cameraProgram, "uViewportSize"), 1024.0f, 1024.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uZoom"), 1.0f)
         GLES20.glUniform2f(GLES20.glGetUniformLocation(cameraProgram, "uPan"), 0.0f, 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uRepCount"), 1.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uIsInspection"), 1.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uOuterOpacity"), 1.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uShowBorders"), 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uBorderWidthPx"), 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uBorderOpacity"), 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uBypassSeamless"), 1.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uCompareSplit"), 1.0f)
 
@@ -347,6 +368,12 @@ class SeamlessPreviewRenderer(
             } else {
                 "uniform sampler2D uTexture;"
             }
+            val sampleExpression = if (isExternalCamera) {
+                // CameraX SurfaceTexture.getTransformMatrix already accounts for native Y orientation and sensor rotation
+                "vec4 transformed = uTexMatrix * vec4(srcUv.x, srcUv.y, 0.0, 1.0);"
+            } else {
+                "float texY = (uFlipStaticY > 0.5) ? (1.0 - srcUv.y) : srcUv.y;\nvec4 transformed = uTexMatrix * vec4(srcUv.x, texY, 0.0, 1.0);"
+            }
 
             return """
                 $header
@@ -359,14 +386,20 @@ class SeamlessPreviewRenderer(
                 varying vec2 vScreenUv;
                 $samplerDecl
                 uniform mat4 uTexMatrix;
+                uniform float uFlipStaticY;
+                uniform float uMirrorX;
+                uniform float uMirrorY;
                 uniform vec4 uCropRect;
                 uniform vec2 uTileSize;
+                uniform vec2 uViewportSize;
                 uniform float uZoom;
                 uniform vec2 uPan;
                 uniform float uRepCount;
                 uniform float uIsInspection;
                 uniform float uOuterOpacity;
                 uniform float uShowBorders;
+                uniform float uBorderWidthPx;
+                uniform float uBorderOpacity;
 
                 uniform float uCurlFreq;
                 uniform float uCurlAmp;
@@ -402,8 +435,10 @@ class SeamlessPreviewRenderer(
 
                 vec4 sampleCropped(vec2 tileUv) {
                     vec2 clampedUv = clamp(fract(tileUv), 0.001, 0.999);
+                    if (uMirrorX > 0.5) clampedUv.x = 1.0 - clampedUv.x;
+                    if (uMirrorY > 0.5) clampedUv.y = 1.0 - clampedUv.y;
                     vec2 srcUv = uCropRect.xy + clampedUv * uCropRect.zw;
-                    vec4 transformed = uTexMatrix * vec4(srcUv.x, 1.0 - srcUv.y, 0.0, 1.0);
+                    $sampleExpression
                     return texture2D(uTexture, transformed.xy);
                 }
 
@@ -434,11 +469,17 @@ class SeamlessPreviewRenderer(
                     float levelNorm = clamp(uBlendLevel / 5.0, 0.0, 1.0);
                     float bw = clamp(uBlendWidth * mix(0.45, 1.35, levelNorm), 0.02, 0.48);
 
-                    // Toroidal horizontal and vertical wrap cross-fading on GPU
+                    // Symmetric toroidal cross-fade converging to exact 0.5 midpoint at seams for Level 2+
+                    float strength = clamp(mix(0.45, 1.0, (uBlendLevel - 1.0) / 2.0), 0.45, 1.0);
+                    float edgeTarget = (strength >= 0.75) ? 0.5 : 0.5 * (strength / 0.75);
+                    float falloffExp = mix(2.2, 0.85, clamp(uBlendSoftness, 0.05, 1.0));
+
                     float distX = min(warped.x, 1.0 - warped.x);
                     float distY = min(warped.y, 1.0 - warped.y);
-                    float wx = smoothstep(bw, 0.0, distX) * mix(0.35, 0.5, levelNorm) * mix(0.6, 1.0, uBlendSoftness);
-                    float wy = smoothstep(bw, 0.0, distY) * mix(0.35, 0.5, levelNorm) * mix(0.6, 1.0, uBlendSoftness);
+                    float tx = smoothstep(bw, 0.0, distX);
+                    float ty = smoothstep(bw, 0.0, distY);
+                    float wx = pow(tx, falloffExp) * edgeTarget;
+                    float wy = pow(ty, falloffExp) * edgeTarget;
 
                     vec4 oppX = sampleCropped(vec2(1.0 - warped.x, warped.y));
                     vec4 blendedX = mix(baseCol, oppX, wx);
@@ -454,7 +495,7 @@ class SeamlessPreviewRenderer(
                             sampleCropped(warped + eps.yx) +
                             sampleCropped(warped - eps.yx)
                         ) * 0.25;
-                        float edgeMask = max(smoothstep(bw, 0.0, distX), smoothstep(bw, 0.0, distY));
+                        float edgeMask = max(tx, ty);
                         blendedXY = mix(blendedXY, avgNeighbor, edgeMask * (levelNorm - 0.4) * 0.35);
                     }
                     return blendedXY;
@@ -485,12 +526,15 @@ class SeamlessPreviewRenderer(
                     float tileAlpha = mix(uOuterOpacity, 1.0, isCenterTile);
                     vec3 finalRgb = mix(vec3(0.07, 0.08, 0.09), col.rgb, tileAlpha);
 
-                    if (uShowBorders > 0.5) {
-                        float edgeDist = min(min(localUv.x, 1.0 - localUv.x), min(localUv.y, 1.0 - localUv.y));
-                        float lineWidth = 0.008 / max(0.35, uZoom);
-                        if (edgeDist < lineWidth) {
-                            vec3 borderColor = (isCenterTile > 0.5) ? vec3(0.22, 0.74, 0.97) : vec3(0.22, 0.26, 0.31);
-                            finalRgb = mix(finalRgb, borderColor, (isCenterTile > 0.5) ? 0.75 : 0.45);
+                    if (uShowBorders > 0.5 && uBorderWidthPx > 0.05) {
+                        vec2 tileSizePx = uTileSize * uZoom * uViewportSize;
+                        vec2 distPx = min(localUv, 1.0 - localUv) * tileSizePx;
+                        float edgeDistPx = min(distPx.x, distPx.y);
+                        if (edgeDistPx < uBorderWidthPx) {
+                            float aa = 1.0 - smoothstep(max(0.0, uBorderWidthPx - 1.0), uBorderWidthPx, edgeDistPx);
+                            vec3 borderColor = (isCenterTile > 0.5) ? vec3(0.22, 0.74, 0.97) : vec3(0.38, 0.43, 0.50);
+                            float bAlpha = uBorderOpacity * aa * ((isCenterTile > 0.5) ? 1.0 : 0.75);
+                            finalRgb = mix(finalRgb, borderColor, clamp(bAlpha, 0.0, 1.0));
                         }
                     }
 

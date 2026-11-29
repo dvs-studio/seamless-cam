@@ -21,6 +21,8 @@ All five PBR maps are generated deterministically from the common cropped & seam
 ## 5. Metallic (`MetallicMapGenerator`)
 - Uses explicit user-controlled `threshold`, `maskStrength`, `contrast`, `variation`, and `metallicAmount` rather than assuming bright pixels are metallic.
 
-## 6. 3D Lighting Model (`PbrMaterialRenderer`)
+## 6. 3D Lighting Model & Interactive Viewer (`PbrMaterialRenderer`)
 - Single-pass OpenGL ES 2.0 Cook-Torrance GGX specular BRDF + Schlick Fresnel + metallic/dielectric energy conservation + 3-point studio directional lights + procedural dual-hemisphere studio IBL approximation + ACES-style filmic tone mapping.
-- All textures uploaded to GL are scaled to power-of-two (`512×512`) with `GL_LINEAR` filtering and `GL_REPEAT` wrapping for universal ES 2.0 compliance.
+- Horizon-attenuated 8-step Steep Parallax Occlusion Mapping (`ndotv` smoothstep scaling) prevents grazing/top-edge UV tearing on Cube, Sphere, and Plane geometries, with explicit `uUvTiling` (`1×`–`4×`) surface repetition control.
+- Unrestricted `360°` orthonormalized trackball matrix orbit (no polar angle clamp) and widened pinch-to-zoom range (`1.1f..12.0f`).
+- All textures uploaded to GL are scaled periodically via `BitmapBridge` bilinear filtering to power-of-two (`512×512`) with `GL_LINEAR` filtering and `GL_REPEAT` wrapping for universal ES 2.0 compliance.

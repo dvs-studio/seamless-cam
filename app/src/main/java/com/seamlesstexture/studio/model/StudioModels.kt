@@ -46,10 +46,16 @@ data class CameraSettingsState(
     val quality: CaptureQuality = CaptureQuality.HIGH_QUALITY,
     val aspectRatio: AspectRatioOption = AspectRatioOption.SQUARE_1_1,
     val flash: FlashPreference = FlashPreference.OFF,
-    val surroundingTileOpacity: Float = 0.34f,
-    val showTileBoundaries: Boolean = true,
+    val surroundingTileOpacity: Float = 0.62f,
+    val borderWidthPx: Float = 1.5f,
+    val borderOpacity: Float = 0.55f,
+    val mirrorX: Boolean = false,
+    val mirrorY: Boolean = false,
     val countdownSeconds: Int = 0
-)
+) {
+    val showTileBoundaries: Boolean
+        get() = borderWidthPx > 0.05f
+}
 
 @Serializable
 data class CropSpec(

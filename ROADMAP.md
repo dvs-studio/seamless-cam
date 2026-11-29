@@ -2,22 +2,21 @@
 
 ## Completed Core Capabilities
 
-- Native Kotlin + Jetpack Compose dark workstation UI with adaptive phone and tablet/foldable PBR layouts.
-- Live CameraX `Preview` + full-resolution `ImageCapture` feeding an OpenGL ES 2.0 `3 × 3` tiled preview with ~70% central tile emphasis.
-- Pause / Resume lifecycle-safe frame freezing (with FBO live snapshot + full-res capture preservation) and `3×3`–`13×13` inspection mode with instant `3×3` restoration.
-- Hybrid GPU/CPU seamless transformation engine: periodic curl, tileable FBM noise, deterministic seed locking, and Levels `0–5` multiscale + iterative seam blending.
+- Native Kotlin + Jetpack Compose dark workstation UI with top-bar Portrait/Landscape orientation toggle and adaptive phone/tablet PBR layouts.
+- Live CameraX `Preview` (with pinch-to-zoom, corrected Y orientation, X/Y mirror toggles) + full-resolution `ImageCapture` feeding an OpenGL ES 2.0 `3 × 3` tiled preview with configurable border width (`0 px`–`12 px`), border opacity, and surrounding tile brightness.
+- Two-step Capture confirmation (Shutter pauses/stages frozen shot for 3×3 or `N×N` inspection before Retake or Proceed to PBR) plus Pause/Resume lifecycle-safe frame freezing.
+- Hybrid GPU/CPU seamless transformation engine: periodic curl, tileable FBM noise, deterministic seed locking, and Levels `0–5` multiscale + iterative seam blending with exact midpoint edge convergence.
 - Non-destructive Photo Picker / SAF image import & crop stage.
-- Five PBR map generators (Albedo, Normal, Displacement, Roughness, Metallic), interactive GGX + Parallax 3D viewer, dedicated 2D map editors, local project persistence, individual map export, and full ZIP + `material-settings.json` export.
-- 15-test JVM QA suite is present in the repository.
+- Five PBR map generators (Albedo, Normal, Displacement, Roughness, Metallic), Lower-Bottom-Center Lightbox modal with embedded 2D preview and tap-outside dismissal while dynamically scaling the 3D stage, unrestricted `360°` trackball orbit, `1×`–`4×` surface tiling control, pinch-to-zoom-out, local project persistence, and full ZIP + `material-settings.json` export.
+- 19-test JVM QA suite (`SeamlessStudioTestSuite.kt`) and temporary/fallback release APK signing configuration for Android 14 installation.
 
 ## Outstanding Build Verification
 
-- **Android CI is currently blocked at Kotlin compilation.** The latest recorded run ([Android CI #1](https://github.com/dvs-studio/seamless-cam/actions/runs/46166248665)) reports `TileableNoise.kt:64:40 Value out of range`.
-- The x-coordinate hash multiplier in `TileableNoise.hash01()` is written as `0x9E3779B97F4A7C15L`, outside the signed `Long` range. Its equivalent signed bit-pattern literal is `-0x61C8864680B583EBL`, already used for the y-coordinate multiplier.
-- The documented `HASH_COORDINATE_MULTIPLIER` (`-7046029254386353131L`) correction has now been applied in `TileableNoise.kt`, and awaits execution of tests, lint, and all APK/AAB packaging tasks in the next CI run. The earlier failed run does not validate those downstream tasks.
+- **Android CI is pending verification.** The latest recorded run ([Android CI #1](https://github.com/dvs-studio/seamless-cam/actions/runs/46166248665)) failed at `:app:compileDebugKotlin` on `TileableNoise.kt:64:40 Value out of range`.
+- The `HASH_COORDINATE_MULTIPLIER` (`-7046029254386353131L`) fix in `TileableNoise.kt` as well as temporary Android 14 signing, Capture Options, two-step shutter review, PBR lightbox, and `360°` renderer updates have been applied in source and await execution of tests, lint, signature verification, and APK/AAB packaging tasks in the next GitHub Actions workflow run.
 - Do not describe the application as CI-green or release-build verified until the workflow passes and produces the expected artifacts.
 
-See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the proposed patch and exact verification sequence.
+See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact verification sequence.
 
 ## Known Limitations & Future Enhancements
 

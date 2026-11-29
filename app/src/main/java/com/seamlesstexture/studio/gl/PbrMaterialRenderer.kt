@@ -25,12 +25,30 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
 
     data class ViewerState(
         val geometry: PreviewGeometry = PreviewGeometry.SPHERE,
-        val yawDeg: Float = 28f,
-        val pitchDeg: Float = 18f,
-        val distance: Float = 3.1f,
+        val rotationMatrix: FloatArray = initialRotationMatrix(),
+        val distance: Float = 3.2f,
         val heightScale: Float = 0.04f,
         val uvTiling: Float = 1.0f
-    )
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is ViewerState) return false
+            return geometry == other.geometry &&
+                rotationMatrix.contentEquals(other.rotationMatrix) &&
+                distance == other.distance &&
+                heightScale == other.heightScale &&
+                uvTiling == other.uvTiling
+        }
+
+        override fun hashCode(): Int {
+            var result = geometry.hashCode()
+            result = 31 * result + rotationMatrix.contentHashCode()
+            result = 31 * result + distance.hashCode()
+            result = 31 * result + heightScale.hashCode()
+            result = 31 * result + uvTiling.hashCode()
+            return result
+        }
+    }
 
     private val viewerState = AtomicReference(ViewerState())
     private val pendingMaps = ConcurrentHashMap<PbrMapType, Bitmap>()
@@ -52,6 +70,38 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             val cur = viewerState.get()
             val next = transform(cur)
             if (viewerState.compareAndSet(cur, next)) break
+        }
+    }
+
+    fun rotateAndZoom(dxPx: Float, dyPx: Float, zoomFactor: Float) {
+        updateViewerState { cur ->
+            val yawDelta = dxPx * 0.35f
+            val pitchDelta = dyPx * 0.35f
+            val nextMat = if (yawDelta != 0f || pitchDelta != 0f) {
+                val delta = FloatArray(16)
+                Matrix.setIdentityM(delta, 0)
+                Matrix.rotateM(delta, 0, yawDelta, 0f, 1f, 0f)
+                Matrix.rotateM(delta, 0, pitchDelta, 1f, 0f, 0f)
+                val combined = FloatArray(16)
+                Matrix.multiplyMM(combined, 0, delta, 0, cur.rotationMatrix, 0)
+                orthonormalizeRotation(combined)
+                combined
+            } else {
+                cur.rotationMatrix
+            }
+            cur.copy(
+                rotationMatrix = nextMat,
+                distance = (cur.distance / zoomFactor.coerceIn(0.6f, 1.6f)).coerceIn(1.1f, 12.0f)
+            )
+        }
+    }
+
+    fun resetOrbit() {
+        updateViewerState { cur ->
+            cur.copy(
+                rotationMatrix = initialRotationMatrix(),
+                distance = 3.2f
+            )
         }
     }
 
@@ -107,15 +157,13 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         val state = viewerState.get()
         val mesh = meshBuffers[state.geometry] ?: return
 
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.rotateM(modelMatrix, 0, state.pitchDeg, 1f, 0f, 0f)
-        Matrix.rotateM(modelMatrix, 0, state.yawDeg, 0f, 1f, 0f)
+        System.arraycopy(state.rotationMatrix, 0, modelMatrix, 0, 16)
 
-        val eyeZ = state.distance.coerceIn(1.6f, 6.5f)
+        val eyeZ = state.distance.coerceIn(1.1f, 12.0f)
         Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, eyeZ, 0f, 0f, 0f, 0f, 1f, 0f)
 
         val aspect = viewportW.toFloat() / viewportH.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 42f, aspect, 0.1f, 30f)
+        Matrix.perspectiveM(projMatrix, 0, 42f, aspect, 0.1f, 40f)
 
         Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)
@@ -125,7 +173,7 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uMvp"), 1, false, mvpMatrix, 0)
         GLES20.glUniform3f(GLES20.glGetUniformLocation(program, "uCameraPos"), 0f, 0f, eyeZ)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHeightScale"), state.heightScale)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uUvTiling"), state.uvTiling)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uUvTiling"), state.uvTiling.coerceIn(1f, 6f))
 
         bindMapUnit(PbrMapType.ALBEDO, 0, "uAlbedoMap")
         bindMapUnit(PbrMapType.NORMAL, 1, "uNormalMap")
@@ -193,6 +241,37 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
     }
 
     companion object {
+        private fun initialRotationMatrix(): FloatArray {
+            val mat = FloatArray(16)
+            Matrix.setIdentityM(mat, 0)
+            Matrix.rotateM(mat, 0, 18f, 1f, 0f, 0f)
+            Matrix.rotateM(mat, 0, 28f, 0f, 1f, 0f)
+            return mat
+        }
+
+        private fun orthonormalizeRotation(m: FloatArray) {
+            // Column 0 (X) and Column 1 (Y) in column-major 4x4 matrix
+            val x0 = m[0]; val x1 = m[1]; val x2 = m[2]
+            val xLen = kotlin.math.sqrt(x0 * x0 + x1 * x1 + x2 * x2).coerceAtLeast(1e-5f)
+            val ux0 = x0 / xLen; val ux1 = x1 / xLen; val ux2 = x2 / xLen
+
+            val dotXY = ux0 * m[4] + ux1 * m[5] + ux2 * m[6]
+            val y0 = m[4] - dotXY * ux0
+            val y1 = m[5] - dotXY * ux1
+            val y2 = m[6] - dotXY * ux2
+            val yLen = kotlin.math.sqrt(y0 * y0 + y1 * y1 + y2 * y2).coerceAtLeast(1e-5f)
+            val uy0 = y0 / yLen; val uy1 = y1 / yLen; val uy2 = y2 / yLen
+
+            val uz0 = ux1 * uy2 - ux2 * uy1
+            val uz1 = ux2 * uy0 - ux0 * uy2
+            val uz2 = ux0 * uy1 - ux1 * uy0
+
+            m[0] = ux0; m[1] = ux1; m[2] = ux2; m[3] = 0f
+            m[4] = uy0; m[5] = uy1; m[6] = uy2; m[7] = 0f
+            m[8] = uz0; m[9] = uz1; m[10] = uz2; m[11] = 0f
+            m[12] = 0f; m[13] = 0f; m[14] = 0f; m[15] = 1f
+        }
+
         private const val VERTEX_SHADER = """
             uniform mat4 uModel;
             uniform mat4 uMvp;
@@ -245,26 +324,29 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             const float PI = 3.14159265;
 
             vec2 parallaxOcclusionMap(vec2 uv, vec3 viewDirTangent) {
-                if (uHeightScale <= 0.001) return uv;
+                if (uHeightScale <= 0.001) return fract(uv);
                 const float numLayers = 8.0;
                 float layerDepth = 1.0 / numLayers;
                 float currentLayerDepth = 0.0;
-                vec2 p = viewDirTangent.xy / max(0.25, viewDirTangent.z) * uHeightScale;
+                // Offset limiting keeps grazing top/horizon angles distortion-free while preserving depth relief
+                float ndotv = clamp(viewDirTangent.z, 0.0, 1.0);
+                float horizonAtten = smoothstep(0.05, 0.45, ndotv);
+                vec2 p = (viewDirTangent.xy / (ndotv + 0.55)) * uHeightScale * horizonAtten;
                 vec2 deltaUv = p / numLayers;
                 vec2 currentUv = uv;
-                float currentDepth = 1.0 - texture2D(uHeightMap, currentUv).r;
+                float currentDepth = 1.0 - texture2D(uHeightMap, fract(currentUv)).r;
 
                 for (int i = 0; i < 8; i++) {
                     if (currentLayerDepth >= currentDepth) break;
                     currentUv -= deltaUv;
-                    currentDepth = 1.0 - texture2D(uHeightMap, currentUv).r;
+                    currentDepth = 1.0 - texture2D(uHeightMap, fract(currentUv)).r;
                     currentLayerDepth += layerDepth;
                 }
                 vec2 prevUv = currentUv + deltaUv;
                 float afterDepth = currentDepth - currentLayerDepth;
-                float beforeDepth = (1.0 - texture2D(uHeightMap, prevUv).r) - currentLayerDepth + layerDepth;
+                float beforeDepth = (1.0 - texture2D(uHeightMap, fract(prevUv)).r) - currentLayerDepth + layerDepth;
                 float weight = clamp(afterDepth / max(0.0001, afterDepth - beforeDepth), 0.0, 1.0);
-                return mix(currentUv, prevUv, weight);
+                return fract(mix(currentUv, prevUv, weight));
             }
 
             float distributionGGX(vec3 N, vec3 H, float roughness) {
@@ -324,8 +406,7 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
                 vec3 V = normalize(uCameraPos - vWorldPos);
                 vec3 viewTangent = normalize(vec3(dot(V, T), dot(V, B), dot(V, Ng)));
 
-                vec2 uv = fract(vUv * uUvTiling);
-                uv = parallaxOcclusionMap(uv, viewTangent);
+                vec2 uv = parallaxOcclusionMap(vUv * uUvTiling, viewTangent);
 
                 vec3 albedoSrgb = texture2D(uAlbedoMap, uv).rgb;
                 vec3 albedo = pow(albedoSrgb, vec3(2.2));

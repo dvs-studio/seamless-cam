@@ -126,7 +126,7 @@ object PbrMeshBuilder {
 
                 verts[vPtr++] = px; verts[vPtr++] = py; verts[vPtr++] = pz
                 verts[vPtr++] = nx; verts[vPtr++] = ny; verts[vPtr++] = nz
-                verts[vPtr++] = u * 2.0f; verts[vPtr++] = v * 2.0f
+                verts[vPtr++] = u; verts[vPtr++] = v
                 verts[vPtr++] = tx; verts[vPtr++] = ty; verts[vPtr++] = tz
                 verts[vPtr++] = bx; verts[vPtr++] = by; verts[vPtr++] = bz
             }

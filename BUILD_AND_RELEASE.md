@@ -21,20 +21,19 @@ chmod +x ./gradlew
 ./gradlew --no-daemon assembleDebug assembleRelease bundleRelease
 ```
 
-## Optional Release Signing
+## Release Signing & Android 14 Installation
 
-Release artifacts build unsigned by default when signing credentials are not set. To sign release builds in CI or locally, export:
+Android 14 rejects completely unsigned APKs (`"the parser did not find any certificates in the apk"`). To ensure downloadable test APKs install cleanly while keeping production release keys outside the repository:
 
-- `SIGNING_KEYSTORE_PATH`
-- `SIGNING_KEYSTORE_PASSWORD`
-- `SIGNING_KEY_ALIAS`
-- `SIGNING_KEY_PASSWORD`
+1. **Production Release Signing (Optional CI Secrets / Env Vars)**: Export `SIGNING_KEYSTORE_PATH`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS`, and `SIGNING_KEY_PASSWORD` to sign `release` with your real distribution keystore.
+2. **Temporary Ephemeral CI Signing**: When those secrets are not configured in `.github/workflows/android.yml`, CI generates a temporary ephemeral PKCS12 test certificate in `$RUNNER_TEMP/temp-release-test.p12` using `keytool` and passes its path via the signing environment variables, then verifies signatures with `apksigner verify`.
+3. **Local Debug-Keystore Fallback**: In `app/build.gradle.kts`, if no signing env vars are present, `release` falls back to Android's standard `debug` signing config unless `-PRELEASE_UNSIGNED=true` is passed.
 
-Never commit `.jks` or `.keystore` files into the repository.
+**Important Upgrade Note**: Because temporary/debug certificates differ from a real production keystore, uninstall any test-signed build from the Android device before installing a build signed with your final Android Studio release keystore. Never commit `.jks`, `.keystore`, or `.p12` files into the repository.
 
 ## GitHub Actions CI
 
-`.github/workflows/android.yml` automatically requests `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease` on pushes/PRs to `main`/`master` and manual `workflow_dispatch`. The workflow uploads APKs, AAB, lint HTML, and test XML results as downloadable build artifacts when those files exist.
+`.github/workflows/android.yml` automatically requests `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease` on pushes/PRs to `main`/`master` and manual `workflow_dispatch`, verifies APK signatures with `apksigner verify`, and uploads APKs, AAB, lint HTML, and test XML results as downloadable build artifacts when those files exist.
 
 A requested Gradle task is not proof that it ran successfully. Gradle may stop at a failed prerequisite (for example, Kotlin compilation) before test, lint, or packaging tasks finish. Always inspect the task list and failure diagnostic in the job log before reporting the build as successful.
 

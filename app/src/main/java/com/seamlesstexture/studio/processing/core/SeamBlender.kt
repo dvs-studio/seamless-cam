@@ -107,13 +107,13 @@ object SeamBlender {
                 val distEdge = min(x, w - 1 - x)
                 if (distEdge < bandX) {
                     val t = 1.0f - (distEdge.toFloat() / bandX.toFloat())
-                    val shaped = cosineWeight(t, softness) * 0.5f * strength
+                    val edgeMix = if (distEdge == 0 && strength >= 0.75f) 0.5f else cosineWeight(t, softness) * 0.5f * strength
                     val oppX = PixelBuffer.wrapIndex(w - 1 - x, w)
                     val idx = rowOff + x
                     val oppIdx = rowOff + oppX
-                    r[idx] = lerp(rCopy[idx], rCopy[oppIdx], shaped)
-                    g[idx] = lerp(gCopy[idx], gCopy[oppIdx], shaped)
-                    b[idx] = lerp(bCopy[idx], bCopy[oppIdx], shaped)
+                    r[idx] = lerp(rCopy[idx], rCopy[oppIdx], edgeMix)
+                    g[idx] = lerp(gCopy[idx], gCopy[oppIdx], edgeMix)
+                    b[idx] = lerp(bCopy[idx], bCopy[oppIdx], edgeMix)
                 }
             }
         }
@@ -127,16 +127,16 @@ object SeamBlender {
             val distEdge = min(y, h - 1 - y)
             if (distEdge < bandY) {
                 val t = 1.0f - (distEdge.toFloat() / bandY.toFloat())
-                val shaped = cosineWeight(t, softness) * 0.5f * strength
+                val edgeMix = if (distEdge == 0 && strength >= 0.75f) 0.5f else cosineWeight(t, softness) * 0.5f * strength
                 val oppY = PixelBuffer.wrapIndex(h - 1 - y, h)
                 val rowOff = y * w
                 val oppOff = oppY * w
                 for (x in 0 until w) {
                     val idx = rowOff + x
                     val oppIdx = oppOff + x
-                    r[idx] = lerp(rVert[idx], rVert[oppIdx], shaped)
-                    g[idx] = lerp(gVert[idx], gVert[oppIdx], shaped)
-                    b[idx] = lerp(bVert[idx], bVert[oppIdx], shaped)
+                    r[idx] = lerp(rVert[idx], rVert[oppIdx], edgeMix)
+                    g[idx] = lerp(gVert[idx], gVert[oppIdx], edgeMix)
+                    b[idx] = lerp(bVert[idx], bVert[oppIdx], edgeMix)
                 }
             }
         }

@@ -3,6 +3,7 @@ package com.seamlesstexture.studio.gl
 import android.graphics.Bitmap
 import android.opengl.GLES20
 import android.opengl.GLUtils
+import com.seamlesstexture.studio.processing.android.BitmapBridge
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -75,7 +76,8 @@ object GlShaderUtils {
 
     fun uploadBitmapToTexture2D(textureId: Int, bitmap: Bitmap, powerOfTwoSize: Int = 512) {
         val scaled = if (bitmap.width != powerOfTwoSize || bitmap.height != powerOfTwoSize) {
-            Bitmap.createScaledBitmap(bitmap, powerOfTwoSize, powerOfTwoSize, true)
+            val buf = BitmapBridge.fromBitmap(bitmap).resizeBilinear(powerOfTwoSize, powerOfTwoSize)
+            BitmapBridge.toBitmap(buf)
         } else {
             bitmap
         }

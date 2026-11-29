@@ -25,6 +25,19 @@ class PixelBuffer(
 
     fun copy(): PixelBuffer = PixelBuffer(width, height, pixels.copyOf())
 
+    fun mirrored(mirrorX: Boolean, mirrorY: Boolean): PixelBuffer {
+        if (!mirrorX && !mirrorY) return copy()
+        val out = IntArray(width * height)
+        for (y in 0 until height) {
+            val srcY = if (mirrorY) height - 1 - y else y
+            for (x in 0 until width) {
+                val srcX = if (mirrorX) width - 1 - x else x
+                out[y * width + x] = pixels[srcY * width + srcX]
+            }
+        }
+        return PixelBuffer(width, height, out)
+    }
+
     fun getWrapped(x: Int, y: Int): Int {
         val wx = wrapIndex(x, width)
         val wy = wrapIndex(y, height)

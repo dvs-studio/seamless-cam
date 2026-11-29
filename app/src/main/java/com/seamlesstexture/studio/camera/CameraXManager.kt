@@ -108,6 +108,26 @@ class CameraXManager(private val context: Context) {
         imageCapture?.flashMode = mapFlashMode(flashPreference)
     }
 
+    fun getCurrentZoomRatio(): Float {
+        return camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1.0f
+    }
+
+    fun adjustZoomByFactor(zoomFactor: Float): Float {
+        val cam = camera ?: return 1.0f
+        val state = cam.cameraInfo.zoomState.value ?: return 1.0f
+        val targetRatio = (state.zoomRatio * zoomFactor).coerceIn(state.minZoomRatio, state.maxZoomRatio)
+        cam.cameraControl.setZoomRatio(targetRatio)
+        return targetRatio
+    }
+
+    fun setLinearZoom(linearZoom: Float) {
+        camera?.cameraControl?.setLinearZoom(linearZoom.coerceIn(0f, 1f))
+    }
+
+    fun resetZoom() {
+        camera?.cameraControl?.setLinearZoom(0f)
+    }
+
     fun captureFullResolution(
         outputFile: File,
         onSuccess: (File) -> Unit,

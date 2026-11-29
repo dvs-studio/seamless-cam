@@ -53,6 +53,9 @@ data class StudioUiState(
     val showBlendLevelDialog: Boolean = false,
     val countdownRemaining: Int = 0,
     val hasFlashUnit: Boolean = false,
+    val isAwaitingCaptureConfirmation: Boolean = false,
+    val pendingCapturePreviewBitmap: Bitmap? = null,
+    val pendingCaptureAspectRatio: Float = 1.0f,
 
     // Edit workspace state
     val hasImportedSource: Boolean = false,
@@ -65,8 +68,10 @@ data class StudioUiState(
     val currentProjectId: String = UUID.randomUUID().toString(),
     val materialTitle: String = "SurfaceMaterial",
     val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE,
+    val pbrUvTiling: Float = 1.0f,
     val pbrSettings: PbrMaterialSettings = PbrMaterialSettings(),
     val expandedAccordion: PbrAccordionSlot? = null,
+    val activeSurfaceSubTab: PbrMapType = PbrMapType.ROUGHNESS,
     val active2dMapEditor: PbrMapType? = null,
     val mapThumbnails: Map<PbrMapType, Bitmap> = emptyMap(),
 
@@ -92,6 +97,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // High-resolution source buffers retained off Compose state to keep UI responsive
     private var captureFullResSource: PixelBuffer? = null
     private var pausedFullResFile: File? = null
+    private var pendingCaptureFile: File? = null
     private var editFullResSource: PixelBuffer? = null
     private var activePbrSource: PixelBuffer? = null
     private var activeSeamlessPreviewBuffer: PixelBuffer? = null
@@ -301,6 +307,63 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(countdownRemaining = seconds) }
     }
 
+    fun stageCapturedFileForReview(file: File) {
+        viewModelScope.launch(Dispatchers.Default) {
+            withContext(Dispatchers.Main) {
+                _uiState.update { it.copy(isBusy = true, busyLabel = "Preparing capture preview…", busyProgress = 0.35f) }
+            }
+            try {
+                val previewBmp = BitmapBridge.decodeFileWithExif(file, maxLongSide = 1280)
+                    ?: throw IllegalStateException("Captured photo could not be decoded.")
+                pendingCaptureFile = file
+                val aspect = previewBmp.width.toFloat() / previewBmp.height.toFloat().coerceAtLeast(1f)
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isAwaitingCaptureConfirmation = true,
+                            pendingCapturePreviewBitmap = previewBmp,
+                            pendingCaptureAspectRatio = aspect,
+                            pauseInspect = it.pauseInspect.copy(isCameraPaused = true),
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = "Capture paused for review. Inspect 3×3 or tap Proceed to PBR."
+                        )
+                    }
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            busyLabel = "",
+                            statusMessage = e.message ?: "Could not stage captured photo."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun retakePendingCapture() {
+        pendingCaptureFile?.delete()
+        pendingCaptureFile = null
+        pausedFullResFile?.delete()
+        pausedFullResFile = null
+        _uiState.update {
+            it.copy(
+                isAwaitingCaptureConfirmation = false,
+                pendingCapturePreviewBitmap = null,
+                pauseInspect = it.pauseInspect.resumeLiveCamera()
+            )
+        }
+    }
+
+    fun confirmPendingCaptureToPbr() {
+        val file = pendingCaptureFile ?: pausedFullResFile ?: return
+        processFullResolutionCaptureFile(file)
+    }
+
     // ---- Full-Resolution Capture Processing ----
 
     fun processFullResolutionCaptureFile(file: File) {
@@ -311,12 +374,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val bmp = BitmapBridge.decodeFileWithExif(file, maxLongSide = 4096)
                     ?: throw IllegalStateException("Captured photo could not be decoded.")
-                val fullBuffer = BitmapBridge.fromBitmap(bmp)
+                val state = _uiState.value
+                val rawBuffer = BitmapBridge.fromBitmap(bmp)
                 bmp.recycle()
+                val fullBuffer = rawBuffer.mirrored(
+                    mirrorX = state.cameraSettings.mirrorX,
+                    mirrorY = state.cameraSettings.mirrorY
+                )
                 captureFullResSource = fullBuffer
                 activePbrSource = fullBuffer
 
-                val state = _uiState.value
                 val cropSpec = CropSpec(aspectRatio = state.cameraSettings.aspectRatio)
                 val (workW, workH) = CropEngine.computeTargetDimensions(fullBuffer.width, fullBuffer.height, cropSpec, maxLongSide = 1024)
 
@@ -344,6 +411,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val newId = UUID.randomUUID().toString()
                 val title = "Capture_${java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date())}"
 
+                pendingCaptureFile = null
+                pausedFullResFile = null
                 withContext(Dispatchers.Main) {
                     _uiState.update {
                         it.copy(
@@ -353,6 +422,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             editCropSpec = cropSpec,
                             mapThumbnails = thumbs,
                             activeTab = WorkspaceTab.PBR,
+                            isAwaitingCaptureConfirmation = false,
+                            pendingCapturePreviewBitmap = null,
                             pauseInspect = it.pauseInspect.resumeLiveCamera(),
                             isBusy = false,
                             busyLabel = "",
@@ -377,9 +448,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun usePausedFrameIfAvailable(onTriggerFallbackCapture: () -> Unit) {
-        val pausedFile = pausedFullResFile
-        if (pausedFile != null && pausedFile.exists() && pausedFile.length() > 0L) {
-            processFullResolutionCaptureFile(pausedFile)
+        val staged = pendingCaptureFile ?: pausedFullResFile
+        if (staged != null && staged.exists() && staged.length() > 0L) {
+            processFullResolutionCaptureFile(staged)
         } else {
             onTriggerFallbackCapture()
         }
@@ -561,23 +632,56 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(previewGeometry = geometry) }
     }
 
+    fun setPbrUvTiling(tiling: Float) {
+        _uiState.update { it.copy(pbrUvTiling = tiling.coerceIn(1f, 4f)) }
+    }
+
     fun toggleAccordion(slot: PbrAccordionSlot) {
         _uiState.update { state ->
-            state.copy(expandedAccordion = if (state.expandedAccordion == slot) null else slot)
+            state.copy(
+                expandedAccordion = if (state.expandedAccordion == slot) null else slot,
+                active2dMapEditor = null
+            )
+        }
+    }
+
+    fun openLightboxForMap(mapType: PbrMapType) {
+        val slot = when (mapType) {
+            PbrMapType.ALBEDO -> PbrAccordionSlot.TOP_LEFT_ALBEDO
+            PbrMapType.NORMAL -> PbrAccordionSlot.TOP_RIGHT_NORMAL
+            PbrMapType.DISPLACEMENT -> PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT
+            PbrMapType.ROUGHNESS, PbrMapType.METALLIC -> PbrAccordionSlot.BOTTOM_RIGHT_SURFACE
+        }
+        _uiState.update {
+            it.copy(
+                expandedAccordion = slot,
+                activeSurfaceSubTab = if (mapType == PbrMapType.ROUGHNESS || mapType == PbrMapType.METALLIC) mapType else it.activeSurfaceSubTab,
+                active2dMapEditor = null
+            )
+        }
+    }
+
+    fun selectSurfaceSubTab(mapType: PbrMapType) {
+        if (mapType == PbrMapType.ROUGHNESS || mapType == PbrMapType.METALLIC) {
+            _uiState.update { it.copy(activeSurfaceSubTab = mapType) }
+        }
+    }
+
+    fun closeLightbox() {
+        _uiState.update {
+            it.copy(
+                expandedAccordion = null,
+                active2dMapEditor = null
+            )
         }
     }
 
     fun open2dMapEditor(mapType: PbrMapType) {
-        _uiState.update { it.copy(active2dMapEditor = mapType) }
+        openLightboxForMap(mapType)
     }
 
     fun close2dMapEditor() {
-        _uiState.update {
-            it.copy(
-                active2dMapEditor = null,
-                expandedAccordion = null
-            )
-        }
+        closeLightbox()
     }
 
     fun updateAlbedoParams(transform: (AlbedoParams) -> AlbedoParams) {

@@ -44,6 +44,8 @@ android {
         }
     }
 
+    val forceUnsigned = project.findProperty("RELEASE_UNSIGNED")?.toString()?.toBoolean() == true
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -52,8 +54,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = when {
+                hasReleaseSigning -> signingConfigs.getByName("release")
+                !forceUnsigned -> signingConfigs.getByName("debug")
+                else -> null
             }
         }
         debug {

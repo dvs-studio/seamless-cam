@@ -25,13 +25,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -57,7 +59,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.seamlesstexture.studio.camera.CameraXManager
 import com.seamlesstexture.studio.gl.SeamlessPreviewRenderer
-import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.CaptureQuality
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.FlashPreference
@@ -72,6 +73,7 @@ import com.seamlesstexture.studio.viewmodel.StudioViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
 @Composable
 fun CaptureScreen(
@@ -91,6 +93,7 @@ fun CaptureScreen(
     }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var sourceAspectRatio by remember { mutableFloatStateOf(4f / 3f) }
+    var liveZoomRatio by remember { mutableFloatStateOf(1.0f) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -126,7 +129,7 @@ fun CaptureScreen(
         onDispose { cameraManager.release() }
     }
 
-    fun triggerFullResCapture() {
+    fun triggerFullResCaptureForReview() {
         scope.launch {
             val countdown = state.cameraSettings.countdownSeconds
             if (countdown > 0) {
@@ -139,7 +142,7 @@ fun CaptureScreen(
             val outFile = File(context.cacheDir, "capture_fullres_${System.currentTimeMillis()}.jpg")
             cameraManager.captureFullResolution(
                 outputFile = outFile,
-                onSuccess = { saved -> viewModel.processFullResolutionCaptureFile(saved) },
+                onSuccess = { saved -> viewModel.stageCapturedFileForReview(saved) },
                 onFailure = { err -> cameraError = err }
             )
         }
@@ -194,29 +197,37 @@ fun CaptureScreen(
             return
         }
 
-        // Live 3x3 / Inspection Tiled OpenGL ES 2.0 Preview Stage
+        // Live 3x3 / Staged Capture / Inspection Tiled OpenGL ES 2.0 Preview Stage
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
+            val showingStagedBitmap = state.isAwaitingCaptureConfirmation && state.pendingCapturePreviewBitmap != null
             val renderConfig = SeamlessPreviewRenderer.RenderConfig(
-                useLiveCamera = true,
+                useLiveCamera = !showingStagedBitmap,
                 cropSpec = CropSpec(aspectRatio = state.cameraSettings.aspectRatio),
                 seamlessParams = state.seamlessParams,
                 pauseInspect = state.pauseInspect,
                 surroundingOpacity = state.cameraSettings.surroundingTileOpacity,
                 showTileBoundaries = state.cameraSettings.showTileBoundaries,
+                borderWidthPx = state.cameraSettings.borderWidthPx,
+                borderOpacity = state.cameraSettings.borderOpacity,
+                mirrorX = state.cameraSettings.mirrorX,
+                mirrorY = state.cameraSettings.mirrorY,
                 beforeAfterSplit = state.beforeAfterSplit,
-                sourceAspectRatio = sourceAspectRatio
+                sourceAspectRatio = if (showingStagedBitmap) state.pendingCaptureAspectRatio else sourceAspectRatio
             )
 
             SeamlessStageView(
                 renderConfig = renderConfig,
-                staticBitmap = null,
-                touchToCaptureEnabled = state.cameraSettings.touchToCapture,
+                staticBitmap = if (showingStagedBitmap) state.pendingCapturePreviewBitmap else null,
+                touchToCaptureEnabled = state.cameraSettings.touchToCapture && !state.isAwaitingCaptureConfirmation,
                 onSurfaceTextureReady = { st -> pendingSurfaceTexture = st },
-                onTouchToCapture = { triggerFullResCapture() },
+                onTouchToCapture = { triggerFullResCaptureForReview() },
+                onLiveCameraPinchZoom = { zoomFactor ->
+                    liveZoomRatio = cameraManager.adjustZoomByFactor(zoomFactor)
+                },
                 onInspectionTransform = { zoomDelta, panDx, panDy ->
                     viewModel.setInspectionZoomAndPan(
                         zoom = state.pauseInspect.zoom * zoomDelta,
@@ -227,7 +238,7 @@ fun CaptureScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Top stage overlay badges + Camera Settings button
+            // Top stage overlay badges + Capture Options button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -236,19 +247,26 @@ fun CaptureScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    color = StudioColors.BgCharcoal.copy(alpha = 0.8f),
+                    color = StudioColors.BgCharcoal.copy(alpha = 0.82f),
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, StudioColors.BorderSubtle)
                 ) {
+                    val zoomLabel = if (!showingStagedBitmap && liveZoomRatio > 1.04f) {
+                        " • ${String.format(Locale.US, "%.1fx", liveZoomRatio)}"
+                    } else {
+                        ""
+                    }
                     val badgeText = when {
                         state.pauseInspect.isInspectionEnabled ->
                             "INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
+                        state.isAwaitingCaptureConfirmation ->
+                            "CAPTURED • REVIEW 3×3"
                         state.pauseInspect.isCameraPaused -> "PAUSED 3×3"
-                        else -> "LIVE 3×3 • ${state.cameraSettings.aspectRatio.label}"
+                        else -> "LIVE 3×3 • ${state.cameraSettings.aspectRatio.label}$zoomLabel"
                     }
                     Text(
                         text = badgeText,
-                        color = if (state.pauseInspect.isInspectionEnabled || state.pauseInspect.isCameraPaused) {
+                        color = if (state.pauseInspect.isInspectionEnabled || state.pauseInspect.isCameraPaused || state.isAwaitingCaptureConfirmation) {
                             StudioColors.AccentAmber
                         } else {
                             StudioColors.AccentCyan
@@ -259,19 +277,32 @@ fun CaptureScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = { viewModel.toggleCameraSettingsDialog(true) },
+                Surface(
+                    color = StudioColors.BgCharcoal.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, StudioColors.BorderSubtle),
                     modifier = Modifier
-                        .size(34.dp)
-                        .background(StudioColors.BgCharcoal.copy(alpha = 0.8f), CircleShape)
-                        .border(1.dp, StudioColors.BorderSubtle, CircleShape)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { viewModel.toggleCameraSettingsDialog(true) }
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Camera Settings",
-                        tint = StudioColors.TextPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Capture Options",
+                            tint = StudioColors.AccentCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Options",
+                            color = StudioColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 
@@ -314,7 +345,9 @@ fun CaptureScreen(
         InspectionControlsBar(
             pauseInspect = state.pauseInspect,
             onTogglePause = {
-                if (state.pauseInspect.isCameraPaused) {
+                if (state.isAwaitingCaptureConfirmation) {
+                    viewModel.retakePendingCapture()
+                } else if (state.pauseInspect.isCameraPaused) {
                     viewModel.resumeLiveCamera()
                 } else {
                     viewModel.pauseCameraAndPreserveFrame { tempFile ->
@@ -342,11 +375,15 @@ fun CaptureScreen(
             onZoomStep = { delta -> viewModel.adjustInspectionZoom(delta) },
             onResetView = { viewModel.resetInspectionView() },
             onUseFrozenFrame = {
-                viewModel.usePausedFrameIfAvailable {
-                    triggerFullResCapture()
+                if (state.isAwaitingCaptureConfirmation) {
+                    viewModel.confirmPendingCaptureToPbr()
+                } else {
+                    viewModel.usePausedFrameIfAvailable {
+                        triggerFullResCaptureForReview()
+                    }
                 }
             },
-            useFrameLabel = "Use Frame"
+            useFrameLabel = if (state.isAwaitingCaptureConfirmation) "Proceed to PBR" else "Use Frame"
         )
 
         // Aspect Ratio Strip (hidden in expanded inspection so inspection controls stay clean)
@@ -381,36 +418,67 @@ fun CaptureScreen(
             )
         }
 
-        // Dedicated Bottom-Centre Shutter Button (always accessible)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        // Dedicated Bottom Action: Shutter Button OR Two-Step Capture Confirmation (Retake / Proceed to PBR)
+        if (state.isAwaitingCaptureConfirmation) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.retakePendingCapture() },
+                    enabled = !state.isBusy,
+                    border = BorderStroke(1.dp, StudioColors.AccentAmber),
+                    modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = StudioColors.AccentAmber, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Retake", color = StudioColors.AccentAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = { viewModel.confirmPendingCaptureToPbr() },
+                    enabled = !state.isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
+                    modifier = Modifier.weight(1.4f).height(46.dp)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Proceed to PBR", color = StudioColors.BgCharcoal, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else {
             Box(
                 modifier = Modifier
-                    .size(62.dp)
-                    .clip(CircleShape)
-                    .border(3.dp, StudioColors.AccentCyan, CircleShape)
-                    .padding(5.dp)
-                    .clip(CircleShape)
-                    .background(StudioColors.TextPrimary)
-                    .clickable(enabled = !state.isBusy) {
-                        if (state.pauseInspect.isCameraPaused) {
-                            viewModel.usePausedFrameIfAvailable { triggerFullResCapture() }
-                        } else {
-                            triggerFullResCapture()
-                        }
-                    },
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.CameraAlt,
-                    contentDescription = "Capture Full-Resolution Texture",
-                    tint = StudioColors.BgCharcoal,
-                    modifier = Modifier.size(24.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .border(3.dp, StudioColors.AccentCyan, CircleShape)
+                        .padding(5.dp)
+                        .clip(CircleShape)
+                        .background(StudioColors.TextPrimary)
+                        .clickable(enabled = !state.isBusy) {
+                            if (state.pauseInspect.isCameraPaused) {
+                                viewModel.usePausedFrameIfAvailable { triggerFullResCaptureForReview() }
+                            } else {
+                                triggerFullResCaptureForReview()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = "Capture Texture for Review",
+                        tint = StudioColors.BgCharcoal,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
     }
@@ -419,6 +487,10 @@ fun CaptureScreen(
         CameraSettingsDialog(
             state = state,
             onDismiss = { viewModel.toggleCameraSettingsDialog(false) },
+            onResetZoom = {
+                cameraManager.resetZoom()
+                liveZoomRatio = 1.0f
+            },
             viewModel = viewModel
         )
     }
@@ -428,26 +500,84 @@ fun CaptureScreen(
 private fun CameraSettingsDialog(
     state: StudioUiState,
     onDismiss: () -> Unit,
+    onResetZoom: () -> Unit,
     viewModel: StudioViewModel
 ) {
     val cfg = state.cameraSettings
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StudioColors.SurfaceGraphite,
-        title = { Text("Camera Settings", color = StudioColors.TextPrimary) },
+        title = { Text("Capture Options", color = StudioColors.TextPrimary) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("3×3 Grid & Orientation", color = StudioColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
+                PrecisionSliderRow(
+                    label = "3×3 Border Width",
+                    value = cfg.borderWidthPx,
+                    valueRange = 0f..12f,
+                    valueFormatter = { v ->
+                        if (v <= 0.05f) "Off (0 px)" else "${String.format(Locale.US, "%.1f", v)} px"
+                    },
+                    onValueChange = { w ->
+                        viewModel.updateCameraSettings { it.copy(borderWidthPx = if (w < 0.25f) 0f else w) }
+                    },
+                    onReset = { viewModel.updateCameraSettings { it.copy(borderWidthPx = 1.5f) } }
+                )
+
+                if (cfg.showTileBoundaries) {
+                    PrecisionSliderRow(
+                        label = "Border Opacity",
+                        value = cfg.borderOpacity,
+                        valueRange = 0.1f..1.0f,
+                        onValueChange = { a -> viewModel.updateCameraSettings { it.copy(borderOpacity = a) } },
+                        onReset = { viewModel.updateCameraSettings { it.copy(borderOpacity = 0.55f) } }
+                    )
+                }
+
+                PrecisionSliderRow(
+                    label = "Surrounding Grid Brightness",
+                    value = cfg.surroundingTileOpacity,
+                    valueRange = 0.15f..1.0f,
+                    onValueChange = { v -> viewModel.updateCameraSettings { it.copy(surroundingTileOpacity = v) } },
+                    onReset = { viewModel.updateCameraSettings { it.copy(surroundingTileOpacity = 0.62f) } }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Mirror X (Flip Horizontal)", color = StudioColors.TextPrimary, fontSize = 12.sp)
+                    Switch(
+                        checked = cfg.mirrorX,
+                        onCheckedChange = { mx -> viewModel.updateCameraSettings { it.copy(mirrorX = mx) } }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Mirror Y (Flip Vertical)", color = StudioColors.TextPrimary, fontSize = 12.sp)
+                    Switch(
+                        checked = cfg.mirrorY,
+                        onCheckedChange = { my -> viewModel.updateCameraSettings { it.copy(mirrorY = my) } }
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Touch-to-Capture", color = StudioColors.TextPrimary, fontSize = 13.sp)
-                        Text("Tap central tile to shoot (Off by default)", color = StudioColors.TextMuted, fontSize = 11.sp)
+                        Text("Touch-to-Capture", color = StudioColors.TextPrimary, fontSize = 12.sp)
+                        Text("Tap central tile to capture for review", color = StudioColors.TextMuted, fontSize = 11.sp)
                     }
                     Switch(
                         checked = cfg.touchToCapture,
@@ -456,27 +586,6 @@ private fun CameraSettingsDialog(
                         }
                     )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Tile Boundaries", color = StudioColors.TextPrimary, fontSize = 13.sp)
-                    Switch(
-                        checked = cfg.showTileBoundaries,
-                        onCheckedChange = { show ->
-                            viewModel.updateCameraSettings { it.copy(showTileBoundaries = show) }
-                        }
-                    )
-                }
-
-                PrecisionSliderRow(
-                    label = "Surrounding Tile Visibility",
-                    value = cfg.surroundingTileOpacity,
-                    valueRange = 0.15f..0.85f,
-                    onValueChange = { v -> viewModel.updateCameraSettings { it.copy(surroundingTileOpacity = v) } }
-                )
 
                 Text("Capture Quality", color = StudioColors.TextPrimary, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -518,6 +627,13 @@ private fun CameraSettingsDialog(
                     selected = cfg.aspectRatio,
                     onSelect = { ratio -> viewModel.setCaptureAspectRatio(ratio) }
                 )
+
+                OutlinedButton(
+                    onClick = onResetZoom,
+                    modifier = Modifier.fillMaxWidth().height(34.dp)
+                ) {
+                    Text("Reset Camera Pinch Zoom (1.0×)", fontSize = 11.sp, color = StudioColors.TextPrimary)
+                }
             }
         },
         confirmButton = {

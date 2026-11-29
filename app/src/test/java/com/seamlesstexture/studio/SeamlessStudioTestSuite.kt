@@ -1,8 +1,10 @@
 package com.seamlesstexture.studio
 
 import com.seamlesstexture.studio.export.ZipExportWriter
+import com.seamlesstexture.studio.gl.PbrMeshBuilder
 import com.seamlesstexture.studio.model.AlbedoParams
 import com.seamlesstexture.studio.model.AspectRatioOption
+import com.seamlesstexture.studio.model.CameraSettingsState
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.HeightParams
 import com.seamlesstexture.studio.model.MaterialSettingsPackage
@@ -12,6 +14,7 @@ import com.seamlesstexture.studio.model.NormalOperator
 import com.seamlesstexture.studio.model.NormalParams
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.PbrMaterialSettings
+import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.RoughnessParams
 import com.seamlesstexture.studio.model.SeamlessParams
 import com.seamlesstexture.studio.processing.core.CropEngine
@@ -323,5 +326,68 @@ class SeamlessStudioTestSuite {
             assertEquals(64, buf.width)
             assertEquals(48, buf.height)
         }
+    }
+
+    @Test
+    fun test16_level2ExactSeamBoundaryConvergence() {
+        val src = createSyntheticSplitPattern(64, 64)
+        val level2 = SeamBlender.blendSeams(
+            src,
+            SeamlessParams(seamBlendLevel = 2, blendWidth = 0.2f, blendSoftness = 0.65f)
+        )
+        var maxEdgeDelta = 0
+        for (y in 0 until level2.height) {
+            val left = PixelBuffer.red(level2.getWrapped(0, y))
+            val right = PixelBuffer.red(level2.getWrapped(level2.width - 1, y))
+            val delta = abs(left - right)
+            if (delta > maxEdgeDelta) maxEdgeDelta = delta
+        }
+        assertTrue("Level 2 boundary columns should converge tightly (maxEdgeDelta=$maxEdgeDelta)", maxEdgeDelta <= 10)
+    }
+
+    @Test
+    fun test17_cameraSettingsBorderWidthAndMirrorDefaults() {
+        val defaults = CameraSettingsState()
+        assertTrue("Default surroundingTileOpacity should be brightened (>= 0.6f)", defaults.surroundingTileOpacity >= 0.6f)
+        assertTrue("Default borderWidthPx > 0 shows tile boundaries", defaults.showTileBoundaries)
+        assertFalse(defaults.mirrorX)
+        assertFalse(defaults.mirrorY)
+
+        val borderOff = defaults.copy(borderWidthPx = 0f)
+        assertFalse("0 px border width must disable tile boundaries", borderOff.showTileBoundaries)
+    }
+
+    @Test
+    fun test18_pixelBufferMirroredHelper() {
+        val pixels = intArrayOf(
+            PixelBuffer.argb(255, 10, 0, 0), PixelBuffer.argb(255, 20, 0, 0),
+            PixelBuffer.argb(255, 30, 0, 0), PixelBuffer.argb(255, 40, 0, 0)
+        )
+        val buf = PixelBuffer(2, 2, pixels)
+        val mx = buf.mirrored(mirrorX = true, mirrorY = false)
+        assertEquals(20, PixelBuffer.red(mx.getWrapped(0, 0)))
+        assertEquals(10, PixelBuffer.red(mx.getWrapped(1, 0)))
+
+        val mxy = buf.mirrored(mirrorX = true, mirrorY = true)
+        assertEquals(40, PixelBuffer.red(mxy.getWrapped(0, 0)))
+        assertEquals(10, PixelBuffer.red(mxy.getWrapped(1, 1)))
+    }
+
+    @Test
+    fun test19_pbrMeshBuilderNormalizedUvs() {
+        val sphere = PbrMeshBuilder.build(PreviewGeometry.SPHERE)
+        // Stride = 14 floats; UV is at offsets +6 and +7. Verify max UV stays <= 1.0f so uUvTiling controls tiling.
+        var maxU = 0f
+        var maxV = 0f
+        var i = 0
+        while (i < sphere.vertices.size) {
+            val u = sphere.vertices[i + 6]
+            val v = sphere.vertices[i + 7]
+            if (u > maxU) maxU = u
+            if (v > maxV) maxV = v
+            i += PbrMeshBuilder.STRIDE_FLOATS
+        }
+        assertEquals(1.0f, maxU, 1e-4f)
+        assertEquals(1.0f, maxV, 1e-4f)
     }
 }

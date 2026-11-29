@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,9 +35,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
@@ -114,11 +116,12 @@ fun PbrScreen(
 
     val pbrRenderer = remember { PbrMaterialRenderer() }
 
-    LaunchedEffect(state.previewGeometry, state.pbrSettings.height.heightScale) {
+    LaunchedEffect(state.previewGeometry, state.pbrSettings.height.heightScale, state.pbrUvTiling) {
         pbrRenderer.updateViewerState { cur ->
             cur.copy(
                 geometry = state.previewGeometry,
-                heightScale = state.pbrSettings.height.heightScale * 0.08f
+                heightScale = state.pbrSettings.height.heightScale * 0.08f,
+                uvTiling = state.pbrUvTiling
             )
         }
     }
@@ -134,217 +137,223 @@ fun PbrScreen(
             .fillMaxSize()
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        // Dynamically select mobile portrait vs spacious workstation layout based on window size
         val isLargeWorkstation = maxWidth >= 720.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
+        val activeLightboxSlot = state.expandedAccordion
 
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // PBR Workstation Header Bar
             PbrHeaderBar(
                 materialTitle = state.materialTitle,
                 previewGeometry = state.previewGeometry,
+                uvTiling = state.pbrUvTiling,
                 onSelectGeometry = { viewModel.setPreviewGeometry(it) },
+                onSelectTiling = { viewModel.setPbrUvTiling(it) },
+                onResetOrbit = { pbrRenderer.resetOrbit() },
                 onSaveProject = { viewModel.saveCurrentProject() },
                 onOpenExport = { viewModel.toggleExportDialog(true) }
             )
 
-            if (state.active2dMapEditor != null) {
-                // Dedicated 2D Individual Map Editor replacing central 3D viewer
-                val editingType = state.active2dMapEditor
-                Dedicated2dMapEditor(
-                    mapType = editingType,
-                    bitmap = state.mapThumbnails[editingType],
-                    state = state,
-                    viewModel = viewModel,
-                    onExportMap = { viewModel.exportIndividualMap(editingType, null) },
-                    onClose = { viewModel.close2dMapEditor() },
-                    modifier = Modifier.weight(1f)
-                )
-            } else if (isLargeWorkstation) {
-                // Tablet / Foldable / Landscape 4-Corner Workstation Layout
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    Interactive3dStage(
-                        renderer = pbrRenderer,
-                        geometry = state.previewGeometry,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 210.dp, vertical = 4.dp)
-                    )
-
-                    // Top-Left: Albedo
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .width(204.dp)
-                            .heightIn(max = 260.dp)
-                    ) {
-                        PbrAccordionCard(
-                            slot = PbrAccordionSlot.TOP_LEFT_ALBEDO,
-                            state = state,
-                            viewModel = viewModel,
-                            onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                            onSaveAsSingle = { type ->
-                                pendingSingleMapExport = type
-                                createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                            }
-                        )
-                    }
-
-                    // Top-Right: Normal
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .width(204.dp)
-                            .heightIn(max = 260.dp)
-                    ) {
-                        PbrAccordionCard(
-                            slot = PbrAccordionSlot.TOP_RIGHT_NORMAL,
-                            state = state,
-                            viewModel = viewModel,
-                            onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                            onSaveAsSingle = { type ->
-                                pendingSingleMapExport = type
-                                createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                            }
-                        )
-                    }
-
-                    // Bottom-Left: Displacement
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .width(204.dp)
-                            .heightIn(max = 260.dp)
-                    ) {
-                        PbrAccordionCard(
-                            slot = PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT,
-                            state = state,
-                            viewModel = viewModel,
-                            onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                            onSaveAsSingle = { type ->
-                                pendingSingleMapExport = type
-                                createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                            }
-                        )
-                    }
-
-                    // Bottom-Right: Roughness & Metallic
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .width(204.dp)
-                            .heightIn(max = 280.dp)
-                    ) {
-                        PbrAccordionCard(
-                            slot = PbrAccordionSlot.BOTTOM_RIGHT_SURFACE,
-                            state = state,
-                            viewModel = viewModel,
-                            onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                            onSaveAsSingle = { type ->
-                                pendingSingleMapExport = type
-                                createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                            }
-                        )
-                    }
-                }
-            } else {
-                // Mobile Portrait Layout: Central 3D Viewer + Compact 4-Panel 2x2 Accordion Grid
-                Interactive3dStage(
-                    renderer = pbrRenderer,
-                    geometry = state.previewGeometry,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(if (state.expandedAccordion != null) 0.44f else 0.56f)
-                )
-
-                val expandedSlot = state.expandedAccordion
-                if (expandedSlot != null) {
-                    // Dedicated expanded editing state on mobile without squeezing 4 open panels
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.56f)
-                    ) {
-                        PbrAccordionCard(
-                            slot = expandedSlot,
-                            state = state,
-                            viewModel = viewModel,
-                            onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                            onSaveAsSingle = { type ->
-                                pendingSingleMapExport = type
-                                createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                            }
-                        )
-                    }
-                } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                if (activeLightboxSlot != null) {
+                    // Scaled upper 3D preview + Lower-Bottom-Center Lightbox with tap-outside dismissal
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.44f),
+                        modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(if (isLargeWorkstation) 0.44f else 0.40f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { viewModel.closeLightbox() },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                PbrAccordionCard(
-                                    slot = PbrAccordionSlot.TOP_LEFT_ALBEDO,
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                                    onSaveAsSingle = { type ->
-                                        pendingSingleMapExport = type
-                                        createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                                    }
-                                )
-                            }
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                PbrAccordionCard(
-                                    slot = PbrAccordionSlot.TOP_RIGHT_NORMAL,
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                                    onSaveAsSingle = { type ->
-                                        pendingSingleMapExport = type
-                                        createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                                    }
-                                )
-                            }
+                            Interactive3dStage(
+                                renderer = pbrRenderer,
+                                geometry = state.previewGeometry,
+                                uvTiling = state.pbrUvTiling,
+                                onResetOrbit = { pbrRenderer.resetOrbit() },
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .then(
+                                        if (isLargeWorkstation) Modifier.widthIn(max = 680.dp).fillMaxWidth(0.75f)
+                                        else Modifier.fillMaxWidth()
+                                    )
+                            )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+                        // Lower scrim box: tapping anywhere outside the centered lightbox returns it to accordion controls
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(if (isLargeWorkstation) 0.56f else 0.60f)
+                                .background(StudioColors.BgCharcoal.copy(alpha = 0.52f), RoundedCornerShape(10.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { viewModel.closeLightbox() }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.BottomCenter
                         ) {
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                PbrAccordionCard(
-                                    slot = PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT,
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                                    onSaveAsSingle = { type ->
-                                        pendingSingleMapExport = type
-                                        createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                                    }
-                                )
+                            PbrBottomCenterLightbox(
+                                slot = activeLightboxSlot,
+                                state = state,
+                                viewModel = viewModel,
+                                onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
+                                onSaveAsSingle = { type ->
+                                    pendingSingleMapExport = type
+                                    createSinglePngLauncher.launch(
+                                        "${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png"
+                                    )
+                                },
+                                onClose = { viewModel.closeLightbox() },
+                                modifier = Modifier
+                                    .widthIn(max = 620.dp)
+                                    .fillMaxWidth(if (isLargeWorkstation) 0.88f else 1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                    }
+                } else if (isLargeWorkstation) {
+                    // Tablet / Foldable / Landscape 4-Corner Workstation Layout
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Interactive3dStage(
+                            renderer = pbrRenderer,
+                            geometry = state.previewGeometry,
+                            uvTiling = state.pbrUvTiling,
+                            onResetOrbit = { pbrRenderer.resetOrbit() },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 210.dp, vertical = 4.dp)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .width(204.dp)
+                                .heightIn(max = 175.dp)
+                        ) {
+                            PbrAccordionCard(
+                                slot = PbrAccordionSlot.TOP_LEFT_ALBEDO,
+                                state = state,
+                                viewModel = viewModel,
+                                onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .width(204.dp)
+                                .heightIn(max = 175.dp)
+                        ) {
+                            PbrAccordionCard(
+                                slot = PbrAccordionSlot.TOP_RIGHT_NORMAL,
+                                state = state,
+                                viewModel = viewModel,
+                                onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .width(204.dp)
+                                .heightIn(max = 175.dp)
+                        ) {
+                            PbrAccordionCard(
+                                slot = PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT,
+                                state = state,
+                                viewModel = viewModel,
+                                onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .width(204.dp)
+                                .heightIn(max = 185.dp)
+                        ) {
+                            PbrAccordionCard(
+                                slot = PbrAccordionSlot.BOTTOM_RIGHT_SURFACE,
+                                state = state,
+                                viewModel = viewModel,
+                                onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                            )
+                        }
+                    }
+                } else {
+                    // Mobile Portrait Layout: Central 3D Viewer + Compact 4-Panel 2x2 Accordion Grid
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Interactive3dStage(
+                            renderer = pbrRenderer,
+                            geometry = state.previewGeometry,
+                            uvTiling = state.pbrUvTiling,
+                            onResetOrbit = { pbrRenderer.resetOrbit() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.56f)
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.44f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.TOP_LEFT_ALBEDO,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.TOP_RIGHT_NORMAL,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
                             }
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                PbrAccordionCard(
-                                    slot = PbrAccordionSlot.BOTTOM_RIGHT_SURFACE,
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportSingle = { type -> viewModel.exportIndividualMap(type, null) },
-                                    onSaveAsSingle = { type ->
-                                        pendingSingleMapExport = type
-                                        createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                                    }
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    PbrAccordionCard(
+                                        slot = PbrAccordionSlot.BOTTOM_RIGHT_SURFACE,
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportSingle = { type -> viewModel.exportIndividualMap(type, null) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -371,69 +380,113 @@ fun PbrScreen(
 private fun PbrHeaderBar(
     materialTitle: String,
     previewGeometry: PreviewGeometry,
+    uvTiling: Float,
     onSelectGeometry: (PreviewGeometry) -> Unit,
+    onSelectTiling: (Float) -> Unit,
+    onResetOrbit: () -> Unit,
     onSaveProject: () -> Unit,
     onOpenExport: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
                 text = materialTitle,
                 color = StudioColors.TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PreviewGeometry.entries.forEach { geo ->
-                    val selected = geo == previewGeometry
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectGeometry(geo) },
-                        label = { Text(geo.label, fontSize = 10.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudioColors.AccentCyan.copy(alpha = 0.2f),
-                            selectedLabelColor = StudioColors.AccentCyan,
-                            containerColor = StudioColors.SurfaceElevated,
-                            labelColor = StudioColors.TextMuted
-                        ),
-                        modifier = Modifier.height(26.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(
+                    onClick = onResetOrbit,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(StudioColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.RestartAlt,
+                        contentDescription = "Reset 3D Orbit & Zoom",
+                        tint = StudioColors.TextPrimary,
+                        modifier = Modifier.size(17.dp)
                     )
+                }
+                IconButton(
+                    onClick = onSaveProject,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(StudioColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BookmarkAdd,
+                        contentDescription = "Save Project Locally",
+                        tint = StudioColors.AccentCyan,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Button(
+                    onClick = onOpenExport,
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Export", color = StudioColors.BgCharcoal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            IconButton(
-                onClick = onSaveProject,
-                modifier = Modifier
-                    .size(34.dp)
-                    .background(StudioColors.SurfaceElevated, RoundedCornerShape(6.dp))
-            ) {
-                Icon(
-                    imageVector = Icons.Default.BookmarkAdd,
-                    contentDescription = "Save Project Locally",
-                    tint = StudioColors.AccentCyan,
-                    modifier = Modifier.size(18.dp)
+            PreviewGeometry.entries.forEach { geo ->
+                val selected = geo == previewGeometry
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectGeometry(geo) },
+                    label = { Text(geo.label, fontSize = 10.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioColors.AccentCyan.copy(alpha = 0.2f),
+                        selectedLabelColor = StudioColors.AccentCyan,
+                        containerColor = StudioColors.SurfaceElevated,
+                        labelColor = StudioColors.TextMuted
+                    ),
+                    modifier = Modifier.height(26.dp)
                 )
             }
-            Button(
-                onClick = onOpenExport,
-                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.height(34.dp)
-            ) {
-                Icon(Icons.Default.Download, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Export", color = StudioColors.BgCharcoal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
+            Spacer(Modifier.width(4.dp))
+            Text("Tile:", color = StudioColors.TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            listOf(1f, 2f, 3f, 4f).forEach { repeatCount ->
+                val selected = kotlin.math.abs(uvTiling - repeatCount) < 0.1f
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectTiling(repeatCount) },
+                    label = { Text("${repeatCount.toInt()}×", fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioColors.AccentAmber.copy(alpha = 0.22f),
+                        selectedLabelColor = StudioColors.AccentAmber,
+                        containerColor = StudioColors.SurfaceElevated,
+                        labelColor = StudioColors.TextMuted
+                    ),
+                    modifier = Modifier.height(26.dp)
+                )
             }
         }
     }
@@ -443,6 +496,8 @@ private fun PbrHeaderBar(
 private fun Interactive3dStage(
     renderer: PbrMaterialRenderer,
     geometry: PreviewGeometry,
+    uvTiling: Float,
+    onResetOrbit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -463,13 +518,11 @@ private fun Interactive3dStage(
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        renderer.updateViewerState { cur ->
-                            cur.copy(
-                                yawDeg = cur.yawDeg + pan.x * 0.35f,
-                                pitchDeg = (cur.pitchDeg + pan.y * 0.35f).coerceIn(-85f, 85f),
-                                distance = (cur.distance / zoom).coerceIn(1.6f, 6.2f)
-                            )
-                        }
+                        renderer.rotateAndZoom(
+                            dxPx = pan.x,
+                            dyPx = pan.y,
+                            zoomFactor = zoom
+                        )
                     }
                 }
         )
@@ -483,11 +536,29 @@ private fun Interactive3dStage(
                 .padding(8.dp)
         ) {
             Text(
-                text = "${geometry.label.uppercase()} • ES 2.0 GGX + Parallax",
+                text = "${geometry.label.uppercase()} • ${uvTiling.toInt()}× TILE • 360°",
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            )
+        }
+
+        Surface(
+            color = StudioColors.BgCharcoal.copy(alpha = 0.78f),
+            shape = RoundedCornerShape(5.dp),
+            border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+                .clickable { onResetOrbit() }
+        ) {
+            Text(
+                text = "Pinch zoom • Drag 360°",
+                color = StudioColors.TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
     }
@@ -498,10 +569,8 @@ private fun PbrAccordionCard(
     slot: PbrAccordionSlot,
     state: StudioUiState,
     viewModel: StudioViewModel,
-    onExportSingle: (PbrMapType) -> Unit,
-    onSaveAsSingle: (PbrMapType) -> Unit
+    onExportSingle: (PbrMapType) -> Unit
 ) {
-    val isExpanded = state.expandedAccordion == slot
     val primaryMap = when (slot) {
         PbrAccordionSlot.TOP_LEFT_ALBEDO -> PbrMapType.ALBEDO
         PbrAccordionSlot.TOP_RIGHT_NORMAL -> PbrMapType.NORMAL
@@ -518,8 +587,10 @@ private fun PbrAccordionCard(
     Surface(
         color = StudioColors.SurfaceGraphite,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (isExpanded) StudioColors.AccentCyan else StudioColors.BorderSubtle),
-        modifier = Modifier.fillMaxSize()
+        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable { viewModel.toggleAccordion(slot) }
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             Row(
@@ -545,20 +616,19 @@ private fun PbrAccordionCard(
 
                 IconButton(
                     onClick = { viewModel.toggleAccordion(slot) },
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
-                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = "Expand ${slot.title}",
-                        tint = StudioColors.TextMuted,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.OpenInFull,
+                        contentDescription = "Open ${slot.title} Lightbox",
+                        tint = StudioColors.AccentCyan,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // Preview Thumbnails + Individual Export Buttons
             if (slot == PbrAccordionSlot.BOTTOM_RIGHT_SURFACE) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -568,14 +638,14 @@ private fun PbrAccordionCard(
                     MapThumbnailTile(
                         label = "Rough",
                         bitmap = state.mapThumbnails[PbrMapType.ROUGHNESS],
-                        onTapPreview = { viewModel.open2dMapEditor(PbrMapType.ROUGHNESS) },
+                        onTapPreview = { viewModel.openLightboxForMap(PbrMapType.ROUGHNESS) },
                         onExport = { onExportSingle(PbrMapType.ROUGHNESS) },
                         modifier = Modifier.weight(1f)
                     )
                     MapThumbnailTile(
                         label = "Metal",
                         bitmap = state.mapThumbnails[PbrMapType.METALLIC],
-                        onTapPreview = { viewModel.open2dMapEditor(PbrMapType.METALLIC) },
+                        onTapPreview = { viewModel.openLightboxForMap(PbrMapType.METALLIC) },
                         onExport = { onExportSingle(PbrMapType.METALLIC) },
                         modifier = Modifier.weight(1f)
                     )
@@ -588,48 +658,204 @@ private fun PbrAccordionCard(
                 ) {
                     MapThumbnailBox(
                         bitmap = state.mapThumbnails[primaryMap],
-                        contentDescription = "Edit ${primaryMap.title} 2D",
-                        onClick = { viewModel.open2dMapEditor(primaryMap) },
-                        modifier = Modifier.size(48.dp)
+                        contentDescription = "Open ${primaryMap.title} Lightbox",
+                        onClick = { viewModel.openLightboxForMap(primaryMap) },
+                        modifier = Modifier.size(50.dp)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(
+                        onClick = { onExportSingle(primaryMap) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("PNG", fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PbrBottomCenterLightbox(
+    slot: PbrAccordionSlot,
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+    onExportSingle: (PbrMapType) -> Unit,
+    onSaveAsSingle: (PbrMapType) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeMap = when (slot) {
+        PbrAccordionSlot.TOP_LEFT_ALBEDO -> PbrMapType.ALBEDO
+        PbrAccordionSlot.TOP_RIGHT_NORMAL -> PbrMapType.NORMAL
+        PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT -> PbrMapType.DISPLACEMENT
+        PbrAccordionSlot.BOTTOM_RIGHT_SURFACE -> state.activeSurfaceSubTab
+    }
+    val icon: ImageVector = when (slot) {
+        PbrAccordionSlot.TOP_LEFT_ALBEDO -> Icons.Default.Palette
+        PbrAccordionSlot.TOP_RIGHT_NORMAL -> Icons.Default.Gradient
+        PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT -> Icons.Default.Terrain
+        PbrAccordionSlot.BOTTOM_RIGHT_SURFACE -> Icons.Default.AutoAwesome
+    }
+
+    Surface(
+        color = StudioColors.SurfaceGraphite,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.5.dp, StudioColors.AccentCyan),
+        tonalElevation = 8.dp,
+        modifier = modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null
+        ) {}
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Lightbox Header Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(icon, contentDescription = null, tint = StudioColors.AccentCyan, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = activeMap.title,
+                        color = StudioColors.AccentCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onExportSingle(activeMap) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("PNG", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onSaveAsSingle(activeMap) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text("Save As", fontSize = 11.sp)
+                    }
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .background(StudioColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Close Lightbox", tint = StudioColors.TextPrimary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            if (slot == PbrAccordionSlot.BOTTOM_RIGHT_SURFACE) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(PbrMapType.ROUGHNESS, PbrMapType.METALLIC).forEach { subTab ->
+                        val selected = state.activeSurfaceSubTab == subTab
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.selectSurfaceSubTab(subTab) },
+                            label = { Text(subTab.title, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudioColors.AccentCyan.copy(alpha = 0.22f),
+                                selectedLabelColor = StudioColors.AccentCyan,
+                                containerColor = StudioColors.SurfaceElevated,
+                                labelColor = StudioColors.TextMuted
+                            ),
+                            modifier = Modifier.height(28.dp)
+                        )
+                    }
+                }
+            }
+
+            // Embedded 2D Map Preview inside Lightbox alongside quick map summary + live sliders below
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MapThumbnailBox(
+                    bitmap = state.mapThumbnails[activeMap],
+                    contentDescription = "${activeMap.title} 2D Map Preview",
+                    onClick = {},
+                    modifier = Modifier.size(96.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "${activeMap.title} 2D Map Preview",
+                        color = StudioColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Adjust parameters below while inspecting live 3D PBR reflections above. Tap outside to close.",
+                        color = StudioColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
-                            onClick = { onExportSingle(primaryMap) },
+                            onClick = { viewModel.resetMapParams(activeMap) },
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.height(28.dp)
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(3.dp))
-                            Text("PNG", fontSize = 10.sp)
+                            Text("Reset", fontSize = 10.sp)
                         }
-                        if (isExpanded) {
-                            OutlinedButton(
-                                onClick = { onSaveAsSingle(primaryMap) },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text("Save As", fontSize = 10.sp)
-                            }
+                        OutlinedButton(
+                            onClick = { viewModel.regenerateMap(activeMap) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Refresh", fontSize = 10.sp)
                         }
                     }
                 }
             }
 
-            if (isExpanded) {
-                Spacer(Modifier.height(6.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    when (slot) {
-                        PbrAccordionSlot.TOP_LEFT_ALBEDO -> AlbedoControls(state, viewModel)
-                        PbrAccordionSlot.TOP_RIGHT_NORMAL -> NormalControls(state, viewModel)
-                        PbrAccordionSlot.BOTTOM_LEFT_DISPLACEMENT -> HeightControls(state, viewModel)
-                        PbrAccordionSlot.BOTTOM_RIGHT_SURFACE -> RoughnessMetallicControls(state, viewModel)
-                    }
+            // Full Precision Sliders inside Lightbox
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                when (activeMap) {
+                    PbrMapType.ALBEDO -> AlbedoControls(state, viewModel)
+                    PbrMapType.NORMAL -> NormalControls(state, viewModel)
+                    PbrMapType.DISPLACEMENT -> HeightControls(state, viewModel)
+                    PbrMapType.ROUGHNESS -> RoughnessOnlyControls(state, viewModel)
+                    PbrMapType.METALLIC -> MetallicOnlyControls(state, viewModel)
                 }
             }
         }
@@ -651,9 +877,9 @@ private fun MapThumbnailTile(
     ) {
         MapThumbnailBox(
             bitmap = bitmap,
-            contentDescription = "Edit $label 2D",
+            contentDescription = "Open $label Lightbox",
             onClick = onTapPreview,
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(40.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(label, color = StudioColors.TextMuted, fontSize = 10.sp, maxLines = 1)
@@ -690,101 +916,6 @@ private fun MapThumbnailBox(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-        }
-    }
-}
-
-@Composable
-private fun Dedicated2dMapEditor(
-    mapType: PbrMapType,
-    bitmap: Bitmap?,
-    state: StudioUiState,
-    viewModel: StudioViewModel,
-    onExportMap: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = StudioColors.SurfaceGraphite,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, StudioColors.AccentCyan),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "2D Map Editor • ${mapType.title}",
-                    color = StudioColors.AccentCyan,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = onExportMap,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Export", fontSize = 11.sp)
-                    }
-                    Button(
-                        onClick = onClose,
-                        colors = ButtonDefaults.buttonColors(containerColor = StudioColors.SurfaceElevated),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = StudioColors.TextPrimary, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Close", color = StudioColors.TextPrimary, fontSize = 11.sp)
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.48f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(StudioColors.BgCharcoal)
-                    .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (bitmap != null && !bitmap.isRecycled) {
-                    val img = remember(bitmap) { bitmap.asImageBitmap() }
-                    Image(
-                        bitmap = img,
-                        contentDescription = "${mapType.title} 2D preview",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.52f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                when (mapType) {
-                    PbrMapType.ALBEDO -> AlbedoControls(state, viewModel)
-                    PbrMapType.NORMAL -> NormalControls(state, viewModel)
-                    PbrMapType.DISPLACEMENT -> HeightControls(state, viewModel)
-                    PbrMapType.ROUGHNESS -> RoughnessOnlyControls(state, viewModel)
-                    PbrMapType.METALLIC -> MetallicOnlyControls(state, viewModel)
-                }
-            }
         }
     }
 }
@@ -871,15 +1002,6 @@ private fun HeightControls(state: StudioUiState, viewModel: StudioViewModel) {
             Text("Regenerate", fontSize = 11.sp)
         }
     }
-}
-
-@Composable
-private fun RoughnessMetallicControls(state: StudioUiState, viewModel: StudioViewModel) {
-    Text("Roughness", color = StudioColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    RoughnessOnlyControls(state, viewModel)
-    Spacer(Modifier.height(8.dp))
-    Text("Metallic", color = StudioColors.AccentAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    MetallicOnlyControls(state, viewModel)
 }
 
 @Composable
