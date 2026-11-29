@@ -190,3 +190,50 @@ These recommendations are based on the current Compose source in `CaptureScreen.
 ### Current status rule
 
 Until a fresh run passes `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, `bundleRelease`, APK signing verification and artifact checks for the exact current commit, report the repository as **not CI-green**. Do not promote the historical run #12 result as the current status.
+
+## New required feature — non-destructive image transform in Capture and Edit
+
+This requirement is part of the current Capture/Edit-to-PBR task. Do not treat it as an optional future idea or implement it only in one workspace.
+
+**Product requirement:** Seamless Texture Studio must work with user images, not only images produced by its camera. Any image successfully decoded through the app's supported import path must be eligible for the same preparation workflow. Before the image is committed to the PBR engine, the user must be able to manually scale, rotate and reposition/adjust it in **both Capture and Edit**.
+
+### Behaviour and workflow contract
+- Capture mode: expose transform controls for the live framing/preview and the frozen full-resolution capture review. The chosen transform must be applied to the actual captured pixels at full resolution, not merely to the CameraX preview overlay. Preserve the camera's existing optical zoom and mirror controls as separate controls; do not confuse lens zoom with post-capture image scaling.
+- Edit mode: expose the same transform capability for imported gallery/document images, independently of camera availability. Keep the original imported file/pixels immutable.
+- Provide direct, understandable controls for scale, rotation and position (pan/offset), plus reset/fit. Include touch gestures where practical, but gestures must update the same transform state as sliders/buttons. Show the current scale/angle or otherwise make the applied transform inspectable.
+- The user can adjust, preview, reset and confirm the transform before proceeding. Do not automatically send an unreviewed or partially updated transform to PBR.
+- Persist transform parameters in the active WIP/project and restore them after tab changes or process recreation.
+- Use one shared transform model/engine and consistent control semantics across Capture and Edit. UI may differ to fit each workspace, but behaviour and output must match.
+
+### Processing and data integrity
+- Add a non-destructive transform specification (for example, scale, rotation in degrees, normalized X/Y offset, and a defined pivot/fit policy) to the immutable source/crop workflow. Do not repeatedly resample the original as the user drags controls; preview from the original and render once from the committed parameter set.
+- Apply EXIF orientation exactly once before user transforms. Keep camera sensor/display orientation handling separate and verify the full-resolution capture has the same visual orientation as its preview.
+- Define canvas bounds and fill behaviour for rotation/scale so no accidental transparent/black wedges, stretched pixels, or blank preview regions are introduced. Prefer explicit fit/cover and edge handling with a visible preview; never silently distort aspect ratio. Preserve the original source and make the chosen crop/fill consequence reversible.
+- Transform ordering must be explicit and consistent: immutable source → orientation normalization → user transform → crop/aspect framing → canonical CPU seamless processing → periodic QA → five PBR maps. If source inspection shows a different order is required, document it and keep Capture/Edit/PBR byte-for-byte consistent for the same committed settings.
+- Transforming a source must invalidate downstream crop/canonical/map/QA results by revision. Stale workers must not publish maps for an earlier transform.
+- The committed, transformed canonical single tile is the only source for all five PBR generators. The 3×3 QA atlas remains display/QA-only.
+- Preserve source dimensions/aspect where possible; any output-resolution decision must be explicit, deterministic and tested. Do not add cumulative resize blur.
+
+### Required implementation sequence
+1. Inspect CaptureScreen, EditScreen, StudioViewModel, StudioModels, CropEngine/processing core, BitmapBridge, WIP manifest/repository, preview renderer and current tests. Trace the exact image bytes/state passed into sendEditTextureToPbrStudio().
+2. Introduce a pure JVM-testable transform model/engine and tests before wiring UI. Keep Android dependencies outside processing/core.
+3. Wire shared transform state and actions into both Capture and Edit. Ensure capture preview, frozen capture and imported image all use the same transform semantics.
+4. Add transform persistence and revision invalidation; ensure cancel/reset returns to the prior committed state.
+5. Wire the committed transform into canonical CPU processing and PBR generation; verify the same source revision reaches every map and the renderer.
+6. Run the focused transform tests, existing test22 PBR QA investigation/regression, full JVM suite, lint and full Android build/release contract. Perform physical-device checks for CameraX preview/capture alignment, gestures, rotation and low-memory behaviour.
+
+### Regression and acceptance tests
+- [ ] Scale, rotation, pan/offset and reset are deterministic; identity transform returns equivalent source pixels.
+- [ ] Rotation at 0°, 90°, 180°, 270° and arbitrary angles has defined bounds/fill behaviour and no unexpected blank wedges.
+- [ ] Portrait/landscape and non-square images preserve intended aspect and do not stretch.
+- [ ] EXIF-rotated gallery images are normalized once, not double-rotated.
+- [ ] Capture preview and full-resolution captured output align for the same transform; camera optical zoom remains independent.
+- [ ] Imported images in Edit support the same controls without a camera session.
+- [ ] Slider/button/gesture inputs share one transform state and reset consistently.
+- [ ] Transform settings survive WIP save/reload; cancelled changes do not replace the prior committed transform.
+- [ ] Changing transform revision invalidates stale crop, seamless output, maps and QA; stale jobs cannot overwrite current output.
+- [ ] All five maps derive from the same transformed canonical source revision and preserve the existing five-map export contract.
+- [ ] Add tests for low-resolution previews versus full-resolution final rendering and verify no cumulative resampling.
+
+Do not claim this feature is implemented until both workspaces, persisted state, PBR handoff and regression tests are complete. Keep the active test22 PBR QA failure as an existing blocker; this new feature does not justify weakening QA thresholds or bypassing the current repair queue.
+
