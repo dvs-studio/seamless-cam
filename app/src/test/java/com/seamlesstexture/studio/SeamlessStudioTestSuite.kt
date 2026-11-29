@@ -390,4 +390,29 @@ class SeamlessStudioTestSuite {
         assertEquals(1.0f, maxU, 1e-4f)
         assertEquals(1.0f, maxV, 1e-4f)
     }
+    @Test
+    fun test20_level5MaintainsPeriodicBoundaryEqualityAfterRelaxation() {
+        val source = createSyntheticSplitPattern(64, 64)
+        val output = SeamBlender.blendSeams(
+            source,
+            SeamlessParams(seamBlendLevel = 5, blendWidth = 0.25f)
+        )
+
+        for (y in 0 until output.height) {
+            assertEquals(
+                "Level 5 must preserve left/right periodic equality at row $y",
+                PixelBuffer.red(output.getWrapped(0, y)),
+                PixelBuffer.red(output.getWrapped(output.width - 1, y))
+            )
+        }
+
+        for (x in 0 until output.width) {
+            assertEquals(
+                "Level 5 must preserve top/bottom periodic equality at column $x",
+                PixelBuffer.red(output.getWrapped(x, 0)),
+                PixelBuffer.red(output.getWrapped(x, output.height - 1))
+            )
+        }
+    }
+
 }

@@ -15,6 +15,13 @@
    - API 24–28: Supports both Storage Access Framework (`CreateDocument`) and legacy public `Pictures`/`Downloads` output with `maxSdkVersion="28"` manifest declaration.
 4. **4K Export Memory Protection**: `BitmapBridge.supports4096Export(context)` inspects `ActivityManager.isLowRamDevice` and `memoryClass`, automatically capping 4096 × 4096 requests to 2048 × 2048 on constrained devices to avoid `OutOfMemoryError`.
 5. **Adaptive Window Layout**: `PbrScreen` uses `BoxWithConstraints` window dimensions (`maxWidth >= 720.dp` or landscape `maxWidth >= 600.dp`) rather than hardcoded device model lists, supporting phones, tablets, and foldables smoothly without losing editor state.
-6. **Android 14+ Release APK Signing Fallback**: `app/build.gradle.kts` signs `release` APKs with explicit release keystore properties when provided, or falls back to the debug/CI-provisioned keystore (unless `-PRELEASE_UNSIGNED=true`) so Android 14+ package installers always receive a valid APK signature (`v2`/`v3`) during pre-release testing.
-7. **Runtime Orientation Toggle Under `configChanges`**: `MainActivity` toggles `SCREEN_ORIENTATION_PORTRAIT` and `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` via the top-bar icon; `AndroidManifest.xml` handles `orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden` so OpenGL surfaces, CameraX bindings, and staged capture buffers survive rotation cleanly.
+6. **Android 14+ Release APK Signing Fallback**: Release APKs use explicit release keystore properties when supplied; otherwise the local Gradle build uses the standard debug signing config unless `-PRELEASE_UNSIGNED=true`. CI creates a temporary PKCS12 test certificate when production signing secrets are absent and verifies APK certificates with `apksigner` after successful packaging. This is test signing, not a production identity.
+7. **Runtime Orientation Toggle Under `configChanges`**: `MainActivity` toggles `SCREEN_ORIENTATION_PORTRAIT` and `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`; the manifest handles `orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden` so OpenGL surfaces, CameraX bindings, and staged capture buffers can survive rotation.
 
+## Upgrade and signing identity
+
+Android package upgrades require the installed package and incoming package to be signed with the same signing identity. CI's ephemeral test certificate changes between runs, so a CI test APK is not guaranteed to install over a prior CI build. For a clean test installation, uninstall the previous test-signed app first. For an actual user upgrade, use the same persistent production keystore that signed the installed app. Never commit keystores or passwords.
+
+## CI verification note — 2026-11-29
+
+The latest failed upgrade run successfully generated the temporary test keystore and completed Gradle's debug/release signing validation tasks, but it stopped at a JVM unit-test failure before APK packaging and the `apksigner verify` step. Signing configuration is therefore configured, but the latest run does not prove that an APK was produced or certificate verification passed. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).

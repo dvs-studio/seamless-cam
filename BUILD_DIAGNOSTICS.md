@@ -1,126 +1,108 @@
-# Build Diagnostics and Known CI Blocker
+# Android Build Diagnostics — Seamless Texture Studio
 
-**Status:** Source fix applied locally — awaiting GitHub Actions CI verification  
-**Last inspected:** 2026-11-28  
-**Branch:** `main`
+**Last inspected:** 2026-11-29  
+**Branch:** `main`  
+**Current state:** Level 5 seam correction and regression test committed; CI verification pending.
 
-## Latest GitHub Actions failure
+## Latest failed run: feature-upgrade test regression
 
-- **Workflow:** Android CI
-- **Run:** [Run #1](https://github.com/dvs-studio/seamless-cam/actions/runs/46166248665)
-- **Run ID:** `46166248665`
-- **Commit:** `1e1e9111a03eaf3b8ad6ab55a69c00943d62183b` (`feat: initialize Seamless Texture Studio project`)
+- **Workflow:** Android CI, run #10
+- **Run ID:** `46262043201`
+- **Run URL:** https://github.com/dvs-studio/seamless-cam/actions/runs/46262043201
+- **Commit under test:** `1a9716223cb04641feb31dfff0404c1fc107dbdc`
 - **Job:** Build and Test Android App
-- **Job ID:** `141044312700`
-- **Failed Gradle task:** `:app:compileDebugKotlin`
-- **Source diagnostic:** `app/src/main/java/com/seamlesstexture/studio/processing/core/TileableNoise.kt:64:40`
+- **Job ID:** `141343691946`
+- **Failed task:** `:app:testDebugUnitTest`
+- **Failing test:** `SeamlessStudioTestSuite > test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity`
+- **Failure location:** `app/src/test/java/com/seamlesstexture/studio/SeamlessStudioTestSuite.kt:147`
+- **Test result:** 19 tests completed, 1 failed.
 
-The compiler emitted:
+The relevant log excerpt:
 
 ```text
-e: .../TileableNoise.kt:64:40 Value out of range.
-> Task :app:compileDebugKotlin FAILED
-Execution failed for task ':app:compileDebugKotlin'.
-Compilation error. See log for more details
+> Task :app:compileDebugKotlin
+> Task :app:compileReleaseKotlin
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:testDebugUnitTest FAILED
+19 tests completed, 1 failed
+SeamlessStudioTestSuite > test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity FAILED
+    java.lang.AssertionError at SeamlessStudioTestSuite.kt:147
+Execution failed for task ':app:testDebugUnitTest'.
+> There were failing tests.
 ```
 
-The runner successfully checked out the repository, installed/configured Java 17 and the Android SDK, installed the requested SDK packages, configured Gradle 8.13, and ran the environment verification step. The failure is therefore a Kotlin source compilation error, not evidence of a missing SDK package, broken Gradle wrapper, or Java setup problem.
+## What succeeded in run #10
 
-## Root cause
+- Checkout, JDK 17 setup, Android SDK setup, Build Tools 36.0.0 installation, Gradle 8.13 setup, and environment verification succeeded.
+- Temporary PKCS12 CI test-signing keystore generation succeeded.
+- Debug and release Kotlin compilation succeeded.
+- Gradle reached `validateSigningDebug` and `validateSigningRelease`.
+- Lint analysis tasks `lintAnalyzeDebugAndroidTest`, `lintAnalyzeDebugUnitTest`, and `lintAnalyzeDebug` executed.
+- The always-run artifact upload completed successfully: artifact ID `15310771915`, name `seamless-texture-studio-android-10`, 4 files, 3,980 bytes.
 
-In `TileableNoise.hash01()`, the x-coordinate hash multiplier is written as:
+These successes do **not** mean the full build passed.
 
-```kotlin
-0x9E3779B97F4A7C15L
-```
+## What did not complete in run #10
 
-That hexadecimal value is `11400714819323198485`, which is greater than the maximum signed Kotlin `Long` value (`9223372036854775807`). The Kotlin compiler correctly rejects the literal with `Value out of range`.
-
-The intended 64-bit bit pattern is representable as a signed `Long` using its two's-complement value:
-
-- Hexadecimal signed form: `-0x61C8864680B583EBL`
-- Decimal signed form: `-7046029254386353131L`
-
-The y-coordinate multiplier already uses `-0x61C8864680B583EBL`. That is the same 64-bit bit pattern as the intended x multiplier. The minimal correction is therefore to express the x multiplier using the same valid signed literal. Do not change the hash algorithm or use a different multiplier.
-
-## Proposed source correction
-
-In `TileableNoise.kt`, replace the current `var h` expression:
-
-```kotlin
-var h = seed xor (x.toLong() * 0x9E3779B97F4A7C15L) xor (y.toLong() * -0x61C8864680B583EBL)
-```
-
-with this compile-safe equivalent:
-
-```kotlin
-var h = seed xor
-    (x.toLong() * -0x61C8864680B583EBL) xor
-    (y.toLong() * -0x61C8864680B583EBL)
-```
-
-Alternatively, make the constant explicit and named so that future edits cannot accidentally reintroduce an out-of-range literal:
-
-```kotlin
-private const val HASH_COORDINATE_MULTIPLIER = -7046029254386353131L
-
-private fun hash01(x: Int, y: Int, seed: Long): Float {
-    var h = seed xor
-        (x.toLong() * HASH_COORDINATE_MULTIPLIER) xor
-        (y.toLong() * HASH_COORDINATE_MULTIPLIER)
-    // Keep the remaining mixing and normalization operations unchanged.
-    h = (h xor (h ushr 30)) * -0x40A7B892E31B1A47L
-    h = (h xor (h ushr 27)) * -0x6B2FB644ECACE571L
-    h = h xor (h ushr 31)
-    val positive = (h ushr 40) and 0xFFFFFFL
-    return positive.toFloat() / 16777215.0f
-}
-```
-
-Use one of these equivalent corrections, not both. The named-constant variant is easier to audit; if used, declare the constant inside `TileableNoise` and retain the existing mixing steps exactly.
-
-## What the failed run did and did not verify
-
-The workflow completed checkout, Java/SDK setup, Gradle setup, and environment verification. Gradle then reached `:app:compileDebugKotlin` and stopped on the literal above.
-
-The log does **not** show successful completion of:
-
-- `testDebugUnitTest`
-- `lintDebug`
+The unit-test task failed, so the workflow command stopped before successful completion of:
+- `lintDebug` as a complete Gradle task/report result
 - `assembleDebug`
 - `assembleRelease`
 - `bundleRelease`
+- `Verify APK signing certificates` / `apksigner verify`
 
-Those tasks must not be reported as passing. They were requested by the workflow command but the compilation failure prevented the relevant downstream work from completing.
+The artifact upload step succeeded because it uses `if: always()`. The 3,980-byte artifact does not establish that APK/AAB binaries were generated; the assemble tasks were not reached. Do not describe the upload as a successful application build.
 
-The final artifact-upload step ran because it is configured with `if: always()`. It warned that no files matched the APK, AAB, lint-report, or test-result paths. This is a downstream consequence of the build stopping before outputs were produced, not the root cause of the failed run.
+## Root cause: Level 5 relaxation undid periodic edge equality
 
-## Verification procedure after applying the source fix
+The failing assertion at line 147 is:
 
-Run from the repository root with JDK 17 and the Android SDK packages documented in [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md):
-
-```bash
-./gradlew --no-daemon clean testDebugUnitTest
-./gradlew --no-daemon lintDebug
-./gradlew --no-daemon assembleDebug assembleRelease bundleRelease
+```kotlin
+assertTrue("Level 5 ($jump5) should minimize seam jump ($jump3)", jump5 <= jump3)
 ```
 
-Then run the complete command used by CI:
+Level 3 performs multiscale seam blending. The newer cross-fade implementation explicitly averages opposite edge samples at the seam boundary. Level 5 then performs 14 iterations of local boundary relaxation.
 
-```bash
-./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
-```
+The relaxation pass snapshots the image, then updates each edge pixel from its four neighbours. The left and right boundary pixels are updated independently and see different inward neighbours; the same applies to top and bottom. Consequently, the relaxation step can make previously matching opposite-edge pixels different again. This is a real processing invariant violation, not a test-environment or signing issue.
 
-Confirm all of the following before marking this issue resolved:
+The earlier CI run #9 on commit `7b64f391c3315a6a96888b91af78dd66cebea5f9` passed the then-current 15-test suite. That run predates the later feature upgrade and the new 19-test suite. It does not invalidate the newer failure.
 
-1. Kotlin compilation completes without an out-of-range literal diagnostic.
-2. All 15 existing JVM QA tests complete successfully, including periodic noise and deterministic seed tests.
-3. Android lint completes successfully.
-4. Debug APK, release APK, and release AAB are generated.
-5. The next GitHub Actions run passes and the artifact-upload step contains actual build files.
+## Implemented source correction
 
-If a later compile/test/lint/package error appears after this correction, record it as a separate diagnostic. Do not assume this is the only possible issue in a newly initialized project.
+Commit [`ca9d1a1`](https://github.com/dvs-studio/seamless-cam/commit/ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2) updates `app/src/main/java/com/seamlesstexture/studio/processing/core/SeamBlender.kt`.
 
-## Scope of this report
+After every relaxation iteration, the code now:
+1. Averages each left/right boundary pixel pair and writes that average to both sides.
+2. Averages each top/bottom boundary pixel pair and writes that average to both sides.
+3. Preserves the pair's average colour instead of copying one side over the other.
+4. Keeps the four corners consistent by applying both pairwise passes.
 
-This audit changes documentation only. It does not modify `TileableNoise.kt`, the Gradle files, or the workflow. The proposed correction must be applied to source and verified by a subsequent build before the CI status can be called fixed.
+This preserves the periodic boundary equality established by cross-fading without changing the multiscale blur, relaxation weights, iteration count, or the interior image-processing design.
+
+## Added regression coverage
+
+The existing `test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity` continues to assert that Level 5 does not worsen the seam jump compared with Level 3.
+
+A new `test20_level5MaintainsPeriodicBoundaryEqualityAfterRelaxation` checks exact left/right and top/bottom boundary equality for Level 5. The suite now contains 20 tests.
+
+## Earlier compile failure — corrected
+
+The first CI failure was run #1: https://github.com/dvs-studio/seamless-cam/actions/runs/46166248665. It failed at `:app:compileDebugKotlin`, `TileableNoise.kt:64:40 Value out of range`, because `0x9E3779B97F4A7C15L` exceeds signed Kotlin `Long`. It was corrected to the exact same 64-bit pattern using `HASH_COORDINATE_MULTIPLIER = -7046029254386353131L`.
+
+The subsequent run #9 passed the 15 tests then present. Run #10 proves the corrected Kotlin source compiles in both debug and release variants; it exposed a separate Level 5 processing regression.
+
+## Android 14 signing / upgrade note
+
+The ephemeral CI signing setup itself completed and Gradle's debug/release signing validation tasks ran in run #10. The failure occurred in unit tests before APK packaging, so the later `apksigner verify` step was skipped. Temporary signing keys change between runs and cannot guarantee in-place upgrade compatibility. Use a stable production keystore for real upgrades; uninstall a test app first when switching signing identities.
+
+## Verification required
+
+The source correction and regression test are committed. A new Android CI run must verify:
+1. Debug and release Kotlin compilation.
+2. All 20 JVM unit tests pass, including tests 05, 16, and 20.
+3. `lintDebug` completes and produces its report.
+4. Debug APK, release APK, and release AAB are built.
+5. `apksigner verify --verbose` succeeds for both APKs.
+6. The artifact contains the expected APKs, AAB, lint report, and test XML.
+
+Do not mark the issue resolved until the new run confirms every applicable check. The Gradle 8.13 out-of-date/deprecation notice is informational and is not the cause of this unit-test failure. Do not upgrade the toolchain as a substitute for fixing the failed image-processing invariant.

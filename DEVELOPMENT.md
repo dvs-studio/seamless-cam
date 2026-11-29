@@ -1,41 +1,41 @@
 # Development Handover Guide
 
-## Architecture Summary
+## Architecture summary
 
-Seamless Texture Studio follows a clean unidirectional state flow (`StudioViewModel` -> `StateFlow<StudioUiState>` -> Jetpack Compose screens) backed by decoupled pure-Kotlin processing engines and OpenGL ES 2.0 renderers:
+Seamless Texture Studio follows unidirectional state flow (`StudioViewModel` -> `StateFlow<StudioUiState>` -> Jetpack Compose screens) backed by decoupled pure-Kotlin processing engines and OpenGL ES 2.0 renderers:
 
-- `model/StudioModels.kt`: Immutable serializable states (`CropSpec`, `SeamlessParams`, `PauseInspectState`, `PbrMaterialSettings`, `ExportConfig`, `SavedProjectRecord`).
-- `processing/core/`: Pure JVM-testable pixel pipeline (`PixelBuffer`, `CropEngine`, `TileableNoise`, `PeriodicDeformation`, `SeamBlender`, `SeamlessProcessor`). Zero `android.graphics.Bitmap` dependency inside `core/` so all mathematical & image tests execute on JVM.
-- `processing/pbr/`: Pure JVM-testable PBR map generators (`AlbedoProcessor`, `NormalMapGenerator`, `HeightMapGenerator`, `RoughnessMapGenerator`, `MetallicMapGenerator`, `PbrPipeline`).
-- `processing/android/BitmapBridge.kt`: EXIF-aware bitmap decoding (`inSampleSize` memory protection) and `PixelBuffer` marshaling.
-- `camera/CameraXManager.kt`: CameraX `Preview` (bound to GL `SurfaceTexture`) + `ImageCapture` (`HIGHEST_AVAILABLE_STRATEGY`).
-- `gl/SeamlessPreviewRenderer.kt`: OpenGL ES 2.0 renderer handling both live `GL_TEXTURE_EXTERNAL_OES` camera streams and static/frozen `GL_TEXTURE_2D` snapshots, including FBO frame freezing on Pause and single-texture `N × N` repetition inspection.
-- `gl/PbrMaterialRenderer.kt` & `gl/PbrMeshBuilder.kt`: OpenGL ES 2.0 3D viewer (`Cube`, `Sphere`, `Plane` with tangent/bitangent attributes) running GGX PBR + Parallax Occlusion Mapping.
-- `storage/ProjectRepository.kt`: App-private project manifests (`project.json`) + `source.png` + `thumb.png`.
-- `export/MaterialExporter.kt`: Individual map PNG/JPEG export and full ZIP packaging via `MediaStore` (API 29+), legacy public directories (API 24–28), and Storage Access Framework.
+- `model/StudioModels.kt`: immutable serializable states and settings.
+- `processing/core/`: pure JVM-testable pixel pipeline (`PixelBuffer`, `CropEngine`, `TileableNoise`, `PeriodicDeformation`, `SeamBlender`, `SeamlessProcessor`). No Android Bitmap dependency in this package.
+- `processing/pbr/`: pure JVM-testable PBR map generators.
+- `processing/android/BitmapBridge.kt`: EXIF-aware bitmap decoding and PixelBuffer conversion.
+- `camera/CameraXManager.kt`: CameraX Preview + ImageCapture.
+- `gl/SeamlessPreviewRenderer.kt`: OpenGL ES 2.0 live camera and frozen-frame tiled preview.
+- `gl/PbrMaterialRenderer.kt` and `gl/PbrMeshBuilder.kt`: interactive GGX/POM viewer.
+- `storage/ProjectRepository.kt`: app-private project manifests, source images, and thumbnails.
+- `export/MaterialExporter.kt`: map and ZIP export through MediaStore, legacy public directories, and SAF.
 
-## Pause vs. Inspection State Machine
+## Pause and inspection state machine
 
-`PauseInspectState` keeps `isCameraPaused` and `isInspectionEnabled` strictly separated:
+- Enabling Inspection pauses the camera and freezes the live OES frame; full-resolution capture is retained for the eventual processing step.
+- Exiting Inspection immediately restores 3×3, zoom 1.0, and zero pan while preserving the paused camera state.
+- Resume is explicit; leaving Inspection must not silently restart the camera.
 
-- Enabling Inspection automatically sets `isCameraPaused = true`, snapshots the live OES frame into an offscreen FBO texture, and triggers a background full-resolution `ImageCapture` into `pausedFullResFile` so `Use Frame` always processes full sensor resolution.
-- Unchecking Inspection calls `exitInspectionInstantRestore()`, immediately resetting `repetitionCount = 3`, `zoom = 1.0f`, `pan = 0`, and `isInspectionEnabled = false` while preserving `isCameraPaused = true` and the frozen texture.
-- Selecting `Resume` explicitly clears `isCameraPaused` and resumes `SurfaceTexture.updateTexImage()` without rebinding CameraX.
+## Android CI handover — 2026-11-29
 
-## Current Build Handover — 2026-11-28
+Run #9 ([successful run](https://github.com/dvs-studio/seamless-cam/actions/runs/46203615884)) passed the previous 15-test state after the Kotlin hash literal correction.
 
-The latest checked-in source revision has not yet passed CI. The recorded failure is a Kotlin compiler rejection in `processing/core/TileableNoise.kt`, not a Gradle/Android SDK setup problem.
+The subsequent feature-upgrade run #10 ([failed run](https://github.com/dvs-studio/seamless-cam/actions/runs/46262043201)) compiled debug and release Kotlin successfully but failed one of 19 JVM tests: `test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity`, line 147. The new Level 5 relaxation pass was independently modifying opposite edges after cross-fading, so it could undo periodic equality.
 
-In `hash01()`, the x-coordinate multiplier `0x9E3779B97F4A7C15L` is larger than the signed `Long` range. The intended 64-bit pattern is representable by the signed literal `-0x61C8864680B583EBL` (decimal `-7046029254386353131L`), which is already used for the y-coordinate multiplier. Proposed replacement:
+Implemented in commit [`ca9d1a1`](https://github.com/dvs-studio/seamless-cam/commit/ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2): `SeamBlender` now re-averages left/right and top/bottom boundary pairs after every relaxation iteration, preserving the average colour and exact periodic match. Added test 20 to assert both axes remain equal at Level 5. The suite now has 20 tests.
 
-```kotlin
-var h = seed xor
-    (x.toLong() * -0x61C8864680B583EBL) xor
-    (y.toLong() * -0x61C8864680B583EBL)
+**Status:** correction committed; Android CI verification is pending. Run the full command:
+
+```bash
+./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
 ```
 
-This correction (`private const val HASH_COORDINATE_MULTIPLIER = -7046029254386353131L`) has now been applied to `TileableNoise.kt`, but has not yet been validated by a successful Android CI run because JDK/Android SDK are not installed in the authoring container. Do not mark tests or release artifacts as verified until the next GitHub Actions workflow run completes and passes.
+Do not report the app as release-ready until all tests, lint, both APK builds, AAB packaging, signature verification, and artifact contents have been checked. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
 
-After the correction, run `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`. Confirm the 15 JVM tests, lint, debug/release APKs, and release AAB. The failed run stopped at main Kotlin compilation, so it did not demonstrate whether those later checks pass.
+## Signing and upgrade identity
 
-See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the run/job IDs, exact log message, complete diagnosis, and follow-up verification checklist. AI agents must also follow [AGENTS.md](AGENTS.md).
+Ephemeral CI certificates are temporary test identities. Android in-place upgrades require the same signing key as the installed app. Use a persistent production keystore for real distribution upgrades; uninstall a prior test build when installing a package signed by a different test/debug key. Never store keystores in Git.

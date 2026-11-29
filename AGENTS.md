@@ -1,43 +1,65 @@
-# Agent Instructions
+# Agent Instructions — Seamless Texture Studio
 
-These instructions apply to AI coding agents and automated contributors working in this repository.
+These rules apply to AI coding agents and automated contributors working in this repository.
 
-## Start with the repository, not assumptions
+## Required repository inspection
 
-1. Read `README.md`, `ROADMAP.md`, `DEVELOPMENT.md`, `BUILD_AND_RELEASE.md`, `ANDROID_COMPATIBILITY.md`, `IMAGE_PROCESSING.md`, and `PBR_SYSTEM.md` before making architectural changes.
-2. Inspect the actual source and build configuration related to the task. Documentation describes intent; source and test results establish current behavior.
-3. Before diagnosing a build failure, inspect the current `.github/workflows/android.yml`, the latest workflow run, the failed job steps, and the complete relevant compiler excerpt. Do not rely only on the red/green status badge.
-4. Keep the distinction clear between environment/setup failures, dependency-resolution failures, source compilation failures, test failures, lint failures, and packaging failures.
+Before substantial work, read:
+- `README.md`
+- `ROADMAP.md`
+- `DEVELOPMENT.md`
+- `BUILD_AND_RELEASE.md`
+- `ANDROID_COMPATIBILITY.md`
+- `IMAGE_PROCESSING.md`
+- `PBR_SYSTEM.md`
+- `BUILD_DIAGNOSTICS.md`
+- `CHANGELOG.md`
+
+Then inspect the actual source, tests, Gradle configuration, version catalog, and Android workflow affected by the task. Documentation describes intent; source and completed test results establish actual behaviour.
+
+## Architecture and project boundaries
+
+- Native Android app: Kotlin, Jetpack Compose, CameraX, OpenGL ES 2.0.
+- Minimum SDK API 24; compile/target SDK 36.
+- Preserve the separation between Compose UI/state, pure JVM-testable processing core, Android bitmap bridge, CameraX integration, OpenGL renderers, project storage, and export.
+- Keep the core pixel-processing package free of Android framework dependencies so it remains testable on the JVM.
+- Preserve seamless periodicity, deterministic seed behaviour, image dimensions, PBR map semantics, capture/pause/inspection state transitions, project persistence, and export compatibility.
+- Do not replace or redesign an existing algorithm just to make a test pass. Find the failing invariant and make the smallest correct source change.
 
 ## Android build contract
 
-- Use the Gradle wrapper committed in this repository; do not substitute a locally installed Gradle version.
-- Current documented toolchain: JDK 17, Android compile/target SDK 36, Android Build Tools 36.0.0, Gradle wrapper 8.13, Android Gradle Plugin 8.10.1, and Kotlin 2.2.10.
-- The canonical CI command is the command in `.github/workflows/android.yml`:
-  
+- Use the committed Gradle wrapper, not a locally installed Gradle.
+- Current toolchain: JDK 17, Gradle wrapper 8.13, AGP 8.10.1, Kotlin 2.2.10, Android SDK 36, Build Tools 36.0.0.
+- Canonical CI command:
   ```bash
   ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
   ```
+- Do not upgrade SDK, Gradle, AGP, Kotlin, or dependencies merely because Gradle prints a non-fatal deprecation/out-of-date notice. Require a concrete compatibility diagnostic before changing toolchain versions.
+- Keep production signing credentials out of the repository. Temporary CI signing is for test distribution only and is not a production release identity.
+- Treat debug-signed or ephemeral-signed release APKs as test builds. A package signed with a different key cannot be installed as an in-place upgrade over an app signed by another key; uninstall the old test app or use the original signing identity.
 
-- Do not claim that tests, lint, APK/AAB packaging, or artifact generation succeeded unless the corresponding task completed successfully in the logs.
-- A failed prerequisite task can prevent dependent tasks from running. Read the task execution list, not just the final Gradle summary.
-- After a source fix, run the relevant focused tests and then the full CI command. Verify the new GitHub Actions run, including produced artifact names and files.
+## Kotlin numeric-literal rule
 
-## Kotlin numeric-literal safety
+Kotlin `Long` is signed 64-bit. The hash bit pattern `0x9E3779B97F4A7C15` must be represented as `-7046029254386353131L` (or `-0x61C8864680B583EBL`). Preserve that exact bit pattern in `TileableNoise.HASH_COORDINATE_MULTIPLIER`.
 
-Kotlin `Long` literals are signed 64-bit values. A hexadecimal literal with an `L` suffix must fit the signed `Long` range unless the code deliberately uses a supported unsigned type. A bit pattern written as an unsigned-looking hexadecimal number may exceed `Long.MAX_VALUE` even when the intended operation is ordinary 64-bit hash arithmetic.
+## CI failure investigation requirements
 
-For the current `TileableNoise.kt` CI blocker, the bit pattern `0x9E3779B97F4A7C15` has the signed `Long` representation `-0x61C8864680B583EBL` (decimal `-7046029254386353131L`). Preserve that exact 64-bit pattern when correcting the x-coordinate multiplier. Do not switch the algorithm to a different multiplier merely to silence the compiler.
+For each unsuccessful Android run:
+1. Inspect the newest workflow run, exact commit SHA, job, all step conclusions, and complete job log.
+2. Identify the first failing Gradle task and exact diagnostic. Do not confuse a source compilation error with a unit-test, lint, signing, packaging, or environment failure.
+3. For unit-test failures, record the test class/method, source line, assertion, test count, and any useful XML/report details.
+4. Read the failing implementation and the test's expected invariant. Reproduce the behaviour independently where useful, but clearly label any local simulation that is not an Android/Gradle test.
+5. Implement the smallest correct source fix and add/extend a regression test for the invariant.
+6. Update `BUILD_DIAGNOSTICS.md`, `BUILD_AND_RELEASE.md`, `DEVELOPMENT.md`, `ROADMAP.md`, `README.md`, and `CHANGELOG.md` as appropriate. Keep historical incidents rather than silently replacing them.
+7. State which downstream tasks ran, were skipped, or were only partially analysed. Artifact upload success does not mean APK/AAB generation succeeded.
+8. Verify a fresh GitHub Actions run through unit tests, lint, debug/release APK, release AAB, signing verification, and artifact upload before calling the issue resolved.
 
-## Required handling of a build failure
+## Seam blending invariant
 
-- Record the workflow URL/run ID, commit SHA, failed job, failed Gradle task, source file/line, and exact compiler diagnostic in `BUILD_DIAGNOSTICS.md`.
-- Explain the root cause and give a minimal, copyable code correction.
-- State which later checks did not execute and whether artifact upload found any files.
-- Update the relevant handover/build/roadmap documents so that they do not continue presenting a blocked build as verified.
-- Keep the documentation honest: a proposed fix is not a verified fix. Mark the issue resolved only after a source change is built and the CI workflow passes.
-- Do not change SDK, Gradle, Kotlin, or dependency versions in response to a source-level compiler diagnostic unless separate log evidence points to a toolchain incompatibility.
+Every seam-blend level that claims periodic output must maintain matching opposite boundary samples after all post-processing. Iterative relaxation must not independently move the left/right or top/bottom edge pairs apart. Preserve the average colour when enforcing pair equality; do not simply overwrite one edge with the other.
 
-## Current build status
+The 2026-11-29 Level 5 regression and correction are documented in [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
 
-The latest inspected run is recorded in [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). It reported a Kotlin out-of-range hexadecimal `Long` literal in `TileableNoise.hash01()`. The named-constant correction (`HASH_COORDINATE_MULTIPLIER = -7046029254386353131L`) has now been applied in `TileableNoise.kt`, and remains pending verification by the next Android CI run.
+## Current verification status
+
+The previous 15-test CI run passed on 2026-11-28, before the later feature upgrade. The 19-test upgrade run on 2026-11-29 compiled debug and release Kotlin but failed one seam-blending unit test. The boundary-relaxation correction and a Level 5 two-axis regression test are now committed; the new Android CI run must pass before the project can be marked green. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).

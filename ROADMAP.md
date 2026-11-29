@@ -1,25 +1,26 @@
 # Roadmap & Known Limitations
 
-## Completed Core Capabilities
+## Completed core capabilities
 
-- Native Kotlin + Jetpack Compose dark workstation UI with top-bar Portrait/Landscape orientation toggle and adaptive phone/tablet PBR layouts.
-- Live CameraX `Preview` (with pinch-to-zoom, corrected Y orientation, X/Y mirror toggles) + full-resolution `ImageCapture` feeding an OpenGL ES 2.0 `3 × 3` tiled preview with configurable border width (`0 px`–`12 px`), border opacity, and surrounding tile brightness.
-- Two-step Capture confirmation (Shutter pauses/stages frozen shot for 3×3 or `N×N` inspection before Retake or Proceed to PBR) plus Pause/Resume lifecycle-safe frame freezing.
-- Hybrid GPU/CPU seamless transformation engine: periodic curl, tileable FBM noise, deterministic seed locking, and Levels `0–5` multiscale + iterative seam blending with exact midpoint edge convergence.
-- Non-destructive Photo Picker / SAF image import & crop stage.
-- Five PBR map generators (Albedo, Normal, Displacement, Roughness, Metallic), Lower-Bottom-Center Lightbox modal with embedded 2D preview and tap-outside dismissal while dynamically scaling the 3D stage, unrestricted `360°` trackball orbit, `1×`–`4×` surface tiling control, pinch-to-zoom-out, local project persistence, and full ZIP + `material-settings.json` export.
-- 19-test JVM QA suite (`SeamlessStudioTestSuite.kt`) and temporary/fallback release APK signing configuration for Android 14 installation.
+- Native Kotlin + Jetpack Compose dark workstation UI with portrait/landscape orientation toggle and adaptive phone/tablet PBR layouts.
+- Live CameraX preview with pinch-to-zoom, orientation correction, X/Y mirror toggles, 3×3 tiled preview, configurable border width/opacity, and surrounding tile brightness.
+- Two-step Capture confirmation with frozen-frame inspection, Retake, and Proceed to PBR.
+- Hybrid GPU/CPU seamless transformation engine: periodic curl, tileable FBM noise, deterministic seed locking, and Levels 0–5 multiscale/iterative seam blending.
+- Non-destructive Photo Picker / SAF image import and crop.
+- Five PBR map generators, lower-bottom-center Lightbox editor, 360° trackball orbit, 1×–4× surface tiling, local project persistence, and ZIP + material-settings export.
+- 19-test JVM QA suite plus Android 14 test-signing support; a Level 5 two-axis regression test has now been added, bringing the suite to 20.
 
-## Outstanding Build Verification
+## Outstanding build verification
 
-- **Android CI is pending verification.** The latest recorded run ([Android CI #1](https://github.com/dvs-studio/seamless-cam/actions/runs/46166248665)) failed at `:app:compileDebugKotlin` on `TileableNoise.kt:64:40 Value out of range`.
-- The `HASH_COORDINATE_MULTIPLIER` (`-7046029254386353131L`) fix in `TileableNoise.kt` as well as temporary Android 14 signing, Capture Options, two-step shutter review, PBR lightbox, and `360°` renderer updates have been applied in source and await execution of tests, lint, signature verification, and APK/AAB packaging tasks in the next GitHub Actions workflow run.
-- Do not describe the application as CI-green or release-build verified until the workflow passes and produces the expected artifacts.
+- The Kotlin hash literal compile blocker was fixed; Android CI run #9 passed the previous 15-test suite.
+- Android CI run #10 compiled debug and release Kotlin but failed one test: Level 5 seam blending did not preserve the edge continuity established by Level 3 because iterative relaxation independently changed opposite boundary pixels.
+- The correction in commit [`ca9d1a1`](https://github.com/dvs-studio/seamless-cam/commit/ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2) restores pairwise edge equality after each relaxation pass and adds a Level 5 test for both axes.
+- **Status: awaiting a fresh successful CI run.** Do not call the app release-build verified until all 20 tests, lint, APK/AAB packaging, signature verification, and artifact checks pass.
 
-See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact verification sequence.
+See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact run IDs and verification checklist.
 
-## Known Limitations & Future Enhancements
+## Known limitations and future enhancements
 
-- **Displacement Geometry**: Under the OpenGL ES 2.0 baseline, geometric vertex tessellation is unavailable; surface depth is rendered via 8-step Steep Parallax Occlusion Mapping (POM), while full-resolution grayscale Displacement maps are exported losslessly for desktop DCC/game engines.
-- **Verification Environment**: The project source and tests require a successful Android CI build before release readiness is confirmed. Physical device CameraX/GLES behavior must also be checked on representative API 24/34+ hardware.
-- **Future Work**: On-device instrumented Espresso/CameraX benchmark tests, optional GLES 3.0 hardware tessellation path, and custom HDRI environment presets.
+- **Displacement geometry:** Under the OpenGL ES 2.0 baseline, geometric vertex tessellation is unavailable; surface depth is rendered via 8-step Steep Parallax Occlusion Mapping, while full-resolution grayscale Displacement maps are exported for desktop DCC/game engines.
+- **Device verification:** Physical CameraX/GLES behaviour still requires testing on representative API 24 and API 34+ hardware.
+- **Future work:** Instrumented Espresso/CameraX benchmark tests, optional GLES 3.0 hardware path, and custom HDRI environment presets.
