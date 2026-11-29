@@ -32,3 +32,14 @@ Before PBR map editing, create a separate 3×3 atlas for the canonical single ti
 Preserve the Level 5 pairwise edge averaging in SeamBlender. Do not weaken the left/right and top/bottom equality enforcement.
 
 Cancellation must never return a partial image as a valid result. The existing optional cancellation path can return an intermediate crop or partially populated deformation. Propagate coroutine cancellation/exception and discard partial buffers; stale request revisions must not be published.
+
+## 5. Manual image transform (Capture and Edit)
+
+Capture and Edit must both support non-destructive manual image scaling, rotation and position adjustment before the image is committed to PBR. This applies to camera captures and to any imported image accepted by the supported decoder matrix.
+
+Use one shared transform specification and pure JVM processing implementation. Store scale, rotation angle, normalized X/Y offset, pivot and explicit output-bounds/fill policy. Keep the immutable original untouched; preview changes must be derived from the original plus current parameters, not by repeatedly resampling a prior preview. Render the confirmed transform once at final resolution.
+
+Normalize imported EXIF orientation exactly once. Keep CameraX optical zoom, sensor orientation and mirror controls separate from the post-capture transform. The full-resolution captured image must receive the same transform as the Capture preview/review. Edit must expose equivalent controls for imported gallery/SAF images.
+
+Required order: original decode → orientation normalization → confirmed user transform → crop/aspect framing → canonical CPU seamless processing → periodic QA → all five PBR maps. If code evidence requires another order, document it and keep Capture/Edit identical. Define rotation bounds and fit/cover/fill behaviour explicitly; preserve aspect, never stretch, and show any crop/fill consequence before confirmation. Persist the transform with WIP and invalidate all downstream artifacts when it changes. See AGENTS.md and docs/RECOVERY_AND_REPAIR_PLAN.md for implementation and regression requirements.
+
