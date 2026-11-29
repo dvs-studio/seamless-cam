@@ -121,3 +121,22 @@ The Compose UI has been source-audited. The highest-value changes are:
 5. Persistent, compact navigation and accessibility checks for phone portrait/landscape, tablet, foldable, split-screen and larger font settings.
 
 These are recommendations only; no UI source was changed in this audit. Keep implementation ordered behind the active test22 repair unless the user explicitly reprioritizes UI work.
+
+## Added requirement — manual image transform before PBR (Capture + Edit)
+
+This is an addition to the active task, not a replacement for the existing test22/PBR QA repair. Implement the feature in the same repository and current workflow.
+
+The app must be image-agnostic within its explicitly supported decoder formats: a valid imported image must be usable in Edit just as a captured photo is usable in Capture. Before the PBR engine receives a committed source, the user must have manual **scale, rotation and position/pan** controls in both workspaces.
+
+Implementation contract:
+1. Capture: provide adjustments while framing and during frozen capture review. Persist the selected transform and apply it to the actual full-resolution ImageCapture result; a transform drawn only over the CameraX preview is insufficient. Keep camera optical zoom and mirror toggles separate.
+2. Edit: provide the same adjustment model for gallery/SAF imports without requiring a camera session.
+3. Shared controls: scale slider/value, rotation slider/value (including useful 90° steps and arbitrary rotation), pan/position adjustment, Fit/Center and Reset. Gestures are welcome but must write to the same state. Provide a clear preview and explicit confirm/cancel.
+4. Data model: immutable original source plus a serializable transform spec (scale, angle, normalized offset and documented pivot/bounds policy). Preview updates must not repeatedly resample the original. Render once from the confirmed transform.
+5. Processing order: normalize EXIF/sensor orientation once, apply the confirmed transform, apply crop/aspect framing, run canonical CPU seamless processing, run periodic QA, then generate all five PBR maps. Keep this order shared between Capture and Edit.
+6. Edge handling: rotation/scale must not silently stretch the image or create unreviewed black/transparent corners. Define fit/cover and fill policy, show the effect in preview, and preserve reversibility through the original source and transform parameters.
+7. Persistence/revisions: save transform in WIP; restore it after app recreation. A transform change invalidates crop, canonical output, QA and all maps. Reject stale worker results.
+8. PBR: send only the confirmed transformed canonical single-tile buffer/revision. Never feed the 3×3 QA atlas into map generation.
+
+Before editing, inspect the actual source and current WIP/pipeline implementation. Add a pure JVM transform engine and tests first, then wire Capture/Edit and PBR. Test identity, scaling, arbitrary/quarter-turn rotation, non-square and EXIF images, preview/full-resolution alignment, reset/cancel, persistence, stale-result rejection and all-five-map source revision. Update AGENTS.md, IMAGE_PROCESSING.md, DEVELOPMENT.md, PBR_SYSTEM.md, ROADMAP.md and CHANGELOG.md with the implemented status only after verification. Preserve API 24, Kotlin/JVM core separation, GLES2 and the existing build contract. The active test22 failure remains unresolved until a focused diagnostic and passing regression run prove otherwise.
+
