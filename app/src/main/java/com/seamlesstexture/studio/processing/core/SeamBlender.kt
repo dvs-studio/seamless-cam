@@ -230,6 +230,50 @@ object SeamBlender {
                     b[idx] = lerp(bTmp[idx], avgB, alpha)
                 }
             }
+
+            // Relaxation reads the inward neighbours independently on each side of the wrap.
+            // Without this constraint, smoothing can undo the exact edge match established by
+            // the multiscale cross-fade. Re-average opposite boundary pairs after every pass.
+            enforcePeriodicBoundaryEquality(r, g, b, w, h)
+        }
+    }
+
+
+    private fun enforcePeriodicBoundaryEquality(
+        r: FloatArray,
+        g: FloatArray,
+        b: FloatArray,
+        w: Int,
+        h: Int
+    ) {
+        // Match left/right edge pixels while preserving their average colour.
+        for (y in 0 until h) {
+            val left = y * w
+            val right = left + w - 1
+            val avgR = (r[left] + r[right]) * 0.5f
+            val avgG = (g[left] + g[right]) * 0.5f
+            val avgB = (b[left] + b[right]) * 0.5f
+            r[left] = avgR
+            r[right] = avgR
+            g[left] = avgG
+            g[right] = avgG
+            b[left] = avgB
+            b[right] = avgB
+        }
+
+        // Match top/bottom edge pixels. This pass also keeps the four corners consistent.
+        for (x in 0 until w) {
+            val top = x
+            val bottom = (h - 1) * w + x
+            val avgR = (r[top] + r[bottom]) * 0.5f
+            val avgG = (g[top] + g[bottom]) * 0.5f
+            val avgB = (b[top] + b[bottom]) * 0.5f
+            r[top] = avgR
+            r[bottom] = avgR
+            g[top] = avgG
+            g[bottom] = avgG
+            b[top] = avgB
+            b[bottom] = avgB
         }
     }
 
