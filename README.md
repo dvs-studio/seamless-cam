@@ -18,7 +18,7 @@
 
 ## Current CI status — 2026-11-29
 
-<badge>CI passed</badge>
+**CI status: PASSED**
 
 Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. The 20-test JVM suite, lint, debug/release APK builds, release AAB, both APK signature checks, and artifact upload all completed successfully. See [run #12](https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930) and [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). CI used an ephemeral test certificate; production signing and physical-device testing remain separate checks.
 

@@ -9,7 +9,7 @@
 
 Use the GitHub repository already connected/authorized in the AI Studio workspace. Open or clone **this exact repository**, select `main`, and pull the latest commit before editing. Do not create a replacement project, unrelated fork, detached ZIP copy, or second repository. After work, inspect the diff, commit to the intended branch, and push through the workspace's authenticated Git integration. If the environment only has read access, report that limitation rather than claiming a push succeeded.
 
-A tracked file named `.git` is not a valid portable connection file: Git reserves `.git` for repository metadata (normally a directory, or a special worktree pointer file managed by Git). Do not create, overwrite, or commit a fake `.git` file. GitHub access is supplied by the AI Studio workspace's repository connection and permissions, not by a file in the source tree.
+A `.git` entry can be either the normal repository-metadata directory or, in a Git linked-worktree/submodule checkout, a special plain-text gitfile containing a `gitdir:` pointer to real repository metadata. That pointer is specific to the actual workspace filesystem and cannot be replaced with a GitHub URL or copied as a portable access token. Do not invent or commit a fake `.git` pointer. AI Studio should open/clone this repository using its authenticated GitHub integration; that connection supplies push/pull access. See the official [Git repository layout documentation](https://git-scm.com/docs/gitrepository-layout.html).
 
 ## Required reading order
 
