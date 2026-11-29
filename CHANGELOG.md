@@ -64,3 +64,11 @@
 - PBR Material Studio with adaptive mobile/tablet layout, dedicated 2D map editors, interactive GGX + POM viewer, and five PBR map generators.
 - Local project repository and individual map / full ZIP material export.
 - JVM QA suite and Android GitHub Actions workflow.
+
+## [Unreleased] — required Capture/Edit transform feature specified (2026-11-29)
+
+### Planned — documentation handoff only
+- Added a required shared, non-destructive image transform workflow to the active task: manual scale, rotation and position adjustment in both Capture and Edit before PBR handoff.
+- Specified full-resolution Capture alignment, imported-image support, EXIF/sensor orientation handling, explicit fit/cover/fill bounds, immutable originals, WIP persistence, revision invalidation and a single transformed canonical source for all five PBR maps.
+- Added implementation sequence and JVM/device acceptance tests. **No Kotlin source or UI implementation is claimed by this documentation update.** The existing test22 PBR QA failure remains an active blocker.
+
