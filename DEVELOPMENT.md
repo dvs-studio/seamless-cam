@@ -56,3 +56,17 @@ The required architecture is:
 - Use revision/request tokens so old import/crop/PBR jobs cannot overwrite the active image.
 - Cancellation must discard intermediate buffers, not report a partially filled buffer as successful output.
 - GL renderer owns GL resources; preserve CPU copies of the active map set so they can be re-uploaded after context recreation.
+
+## Manual transform state — Capture/Edit to PBR
+
+The current task now includes shared non-destructive image transforms in both Capture and Edit. Trace and preserve this state flow:
+
+- Capture preview/frozen review and Edit imported-image preview expose the same scale, rotation and position controls.
+- The transform model is independent of CameraX optical zoom/mirror settings and independent of the crop model.
+- Keep original pixels immutable. Store transform parameters in WIP; derive preview from original + parameters and render the confirmed final transform once.
+- Apply camera transform to the actual full-resolution ImageCapture result, not only the preview. Apply EXIF normalization once for imported sources.
+- On confirm, the same transformed source revision flows through crop, canonical CPU SeamlessProcessor, QA and all five PBR maps.
+- On transform edits, invalidate dependent work and reject stale results using the existing revision/request-token architecture.
+
+Implement the transform engine in pure processing/core Kotlin and test it without Android dependencies before Compose integration. Device validation is required for CameraX preview/capture alignment; JVM tests alone cannot establish this.
+
