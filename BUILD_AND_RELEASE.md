@@ -57,3 +57,19 @@ A later feature-upgrade run on 2026-11-29 compiled both debug and release Kotlin
 ## Toolchain policy
 
 The latest run's Gradle 8.13 out-of-date/deprecation notice was informational and did not cause the failure. Do not upgrade Gradle, AGP, Kotlin, Java, SDK, or dependencies to address a unit-test assertion. Consider toolchain upgrades separately, with compatibility evidence and their own CI validation.
+
+
+## Regression tests for image/PBR recovery
+
+Add pure JVM tests to the existing \`testDebugUnitTest\` task for:
+- Non-square texture allocation/UV scale math and 3×3 atlas generation.
+- Periodic edge values and edge gradients for all five PBR maps.
+- Deterministic PBR generation from one canonical source revision.
+- Pause zoom/repetition coverage for gesture and button paths, portrait and landscape.
+- Stale source/import/crop/PBR request rejection.
+- Cancellation that never returns partial pixels as a completed image.
+- WIP manifest/atomic persistence logic wherever it can remain pure JVM.
+
+Photo Picker/SAF decoder behavior and actual GLSurfaceView lifecycle/context loss need emulator/device verification. The current workflow does not run connectedAndroidTest, so do not claim those are covered by JVM CI.
+
+Preserve the existing workflow, minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and GLES2. Do not introduce a new image codec dependency without separate API compatibility, licence, APK-size and release-package review.

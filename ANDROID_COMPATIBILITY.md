@@ -25,3 +25,12 @@ Android package upgrades require the installed package and incoming package to b
 ## CI verification note — 2026-11-29
 
 Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. It completed the 20-test JVM suite, lint, debug/release APK packaging, release AAB packaging, and `apksigner verify` for both APKs. Both APKs verified with APK Signature Scheme v2. The workflow uploaded eight build/report files (artifact ID `15310509494`, 48,622,813 bytes). This confirms the CI test-signing flow only; the generated certificate is ephemeral and is not a production upgrade identity. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
+
+
+## Image import and GL preview repair boundaries
+
+Keep minSdk 24 and the Photo Picker/SAF URI grant model. The current Edit screen supports one PickVisualMedia ImageOnly result or one OpenDocument image/*. Its BitmapBridge decoder uses BitmapFactory; that does not guarantee every modern gallery format is supported.
+
+Use ImageDecoder on API 28+ only for supported platform formats, with a BitmapFactory fallback for API 24–27. Test JPEG, PNG and WebP on the baseline; document HEIF/HEIC and AVIF availability by API/device. Where unsupported on API 24–27, show a clear message or add a justified compatible decoder. Add bounded sequential multi-import; do not load all full-resolution items into RAM. Persist an app-private copy of the active source.
+
+Preserve GLES2. Do not require NPOT repeat universally. The current GL uploader distorts non-square textures to 512×512. Use GL_OES_texture_npot only when the runtime supports the required repeat wrapping; otherwise fit into a GLES2-safe backing allocation with periodic gutters and correct UV scale/bias.

@@ -65,3 +65,19 @@ The 2026-11-29 Level 5 regression and correction are documented in [BUILD_DIAGNO
 **Verified green on 2026-11-29:** Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b` with the 20-test suite. The workflow completed `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease`; both debug and release APKs passed `apksigner verify`; the Android artifact upload succeeded (8 files, 48,622,813 bytes). See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
 
 Run #12 validates the Level 5 periodic-boundary correction and test20. It does not replace physical-device testing or provide a stable production signing identity. When making later source changes, run the full CI contract again; do not assume this historical green run verifies new commits.
+
+
+## Mandatory handoff — current import, preview and PBR recovery task
+
+Before touching branding, image import, Edit, pause/inspection, preview, PBR or project persistence, read \`docs/RECOVERY_AND_REPAIR_PLAN.md\` plus IMAGE_PROCESSING.md, PBR_SYSTEM.md, ANDROID_COMPATIBILITY.md, DEVELOPMENT.md and BUILD_AND_RELEASE.md.
+
+Non-negotiable findings and constraints:
+- The launcher currently uses a generic vector, not the user's supplied logo. Recover the exact artwork; do not invent a substitute.
+- The live GLSL preview and full CPU SeamlessProcessor are not the same algorithm. The committed CPU result must drive final Edit preview, all five maps and PBR.
+- Preserve the active imported source as WIP. The async procedural starter must never overwrite a real project.
+- Support real phone-gallery formats through API-aware decoders and tested Photo Picker/SAF paths; don't overclaim formats.
+- The current GL upload stretches non-square maps to 512×512; preserve aspect and periodic GLES2 wrap.
+- Pause zoom-out must reveal more repetitions. Button and gesture paths must update tile coverage.
+- PBR pre-tiling is a 3×3 QA/preview derivative, not the input to the five map generators.
+- Preserve Level 5 edge-pair equality, deterministic seed, pure JVM core, minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and GLES2.
+- Keep the current Android workflow; add pure JVM tests to its existing unit-test stage. Do not claim it runs device instrumentation tests.

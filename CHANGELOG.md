@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased] — 2026-11-29 import, preview and PBR audit handoff
+
+### Documentation
+- Added docs/RECOVERY_AND_REPAIR_PLAN.md with source-audited findings and a phased Google AI Studio implementation plan for the exact supplied logo, image formats/phone-gallery import, persistent WIP, CPU/GPU preview parity, pause zoom-out, responsive 2D/3D preview, PBR pre-tiling and map-generation improvements.
+- Updated AGENTS.md, AI_STUDIO_HANDOFF.md, README.md, ROADMAP.md, DEVELOPMENT.md, ANDROID_COMPATIBILITY.md, IMAGE_PROCESSING.md, PBR_SYSTEM.md, BUILD_AND_RELEASE.md and BUILD_DIAGNOSTICS.md.
+- **Status:** Documentation-only. No Kotlin source, launcher resource, Gradle file or Android workflow YAML was changed. No new fix or build is claimed.
+
+### Findings
+- Current launcher foreground is a generic vector; the user's original logo image was not found in the Android resource tree inspected.
+- GPU live preview and CPU final/PBR pipeline are not the same algorithm.
+- Active imported source is mainly held in ViewModel memory and is not persisted as WIP immediately on import.
+- Current image picker is single-result and BitmapFactory/platform decoder support is version-dependent.
+- GL upload forces all non-square textures into 512×512.
+- Pause/Inspect zoom and repetition coverage are disconnected on gesture input.
+- PBR layout, thumbnail crop and GL context restoration need repairs.
+
 ## [Unreleased] — 2026-11-29 CI troubleshooting
 
 ### Fixed — verified by Android CI run #12

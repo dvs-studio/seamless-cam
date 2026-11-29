@@ -26,3 +26,29 @@ All five PBR maps are generated deterministically from the common cropped & seam
 - Horizon-attenuated 8-step Steep Parallax Occlusion Mapping (`ndotv` smoothstep scaling) prevents grazing/top-edge UV tearing on Cube, Sphere, and Plane geometries, with explicit `uUvTiling` (`1×`–`4×`) surface repetition control.
 - Unrestricted `360°` orthonormalized trackball matrix orbit (no polar angle clamp) and widened pinch-to-zoom range (`1.1f..12.0f`).
 - All textures uploaded to GL are scaled periodically via `BitmapBridge` bilinear filtering to power-of-two (`512×512`) with `GL_LINEAR` filtering and `GL_REPEAT` wrapping for universal ES 2.0 compliance.
+
+
+## PBR source audit and pre-tiling requirements
+
+The complete PBR recovery plan is [RECOVERY_AND_REPAIR_PLAN.md](RECOVERY_AND_REPAIR_PLAN.md).
+
+The PBR transition currently runs the full CPU SeamlessProcessor whereas the Edit viewport is a GLSL approximation. Make the committed CPU result the one canonical buffer for Edit-final preview, all five PBR generators, the material renderer and export.
+
+Before entering map editing:
+- Generate all five maps from the same canonical single-tile source and revision.
+- Build 3×3 preview atlases for the source and each map.
+- Measure value and gradient discontinuity on both wrap axes.
+- Display failure per map/axis and allow regenerate/return to Edit.
+- Never use a flattened 3×3 atlas as map-generator input.
+- Keep the original output dimensions; do not stretch square.
+
+A current GL upload defect needs priority: GlShaderUtils.uploadBitmapToTexture2D forces every image to 512×512, distorting non-square crops. Implement aspect-preserving GLES2 upload. Use GL_OES_texture_npot only when the runtime supports repeat; otherwise use POT backing with periodic gutters and UV scale/bias. Keep the 1×–4× renderer tiling non-destructive.
+
+PBR map upgrades must be testable and retain the five-map contract:
+- Albedo: validated Levels, deliberate sRGB/linear handling.
+- Height: periodic scalar data, keep POM viewer strength independent from exported height values.
+- Normal: periodic wrapped derivatives, normalized vectors, OpenGL/DirectX convention and edge-gradient QA.
+- Roughness: deterministic periodic micro/large variation with predictable base-roughness behavior.
+- Metallic: neutral default amount; optional user-controlled mask/heuristic, never silently classify metals by brightness alone.
+
+Use responsive measured layouts. The present four-corner breakpoint and fixed side widths can squeeze the 3D stage; mini previews use ContentScale.Crop and hide texture borders. Use Fit, responsive sizing and an expandable 2D inspector. Re-upload the last valid maps after GL context recreation.

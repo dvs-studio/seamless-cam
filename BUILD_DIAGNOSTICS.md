@@ -2,7 +2,7 @@
 
 **Last inspected:** 2026-11-29  
 **Branch:** `main`  
-**Current state:** Level 5 seam correction and regression test committed; CI verification pending.
+**Historical source/build baseline:** Level 5 seam correction and 20-test suite were verified by Android CI run #12. Later documentation-only commits do not constitute a new source build result.
 
 ## Latest failed run: feature-upgrade test regression
 
@@ -132,3 +132,20 @@ The run used the 20-test source tree, including `test20_level5MaintainsPeriodicB
 **Conclusion:** the Level 5 correction and 20-test regression suite are verified by Android CI. This is a CI/test-signing result only. The ephemeral PKCS12 certificate is not a stable production signing identity, and physical CameraX/GLES behaviour still requires representative-device testing.
 
 The earlier run #10 remains documented above as the failure that exposed the regression. Run #11 validated the source correction against the previous 19-test suite; run #12 is the successful run that includes test20. Do not collapse these historical distinctions.
+
+
+## 2026-11-29 source audit — current recovery task
+
+Audit baseline: main at 945d4f82e6ea89373bf647f85e73f0b91a4eacb0. The documentation update for this task does not modify source, Gradle files or workflow YAML. Historical run #12 remains evidence for the Level 5 fix and 20 tests only.
+
+The source-audited plan is in docs/RECOVERY_AND_REPAIR_PLAN.md. Findings include:
+- Generic launcher vector and “STS” text instead of the user's exact supplied logo.
+- GPU shader preview differs from the CPU SeamlessProcessor used by PBR, allowing the seam to change at workspace transition.
+- Imported source/current crop is mainly in-memory and not persisted as WIP at import.
+- Single-result picker and BitmapFactory/platform codec coverage do not guarantee all phone-gallery formats.
+- GL uploader stretches non-square maps to 512×512.
+- Pause/Inspect controls hide zoom-out unless Inspect is separately enabled; gesture zoom does not update repetition coverage.
+- PBR four-corner layout breakpoint can squeeze the 3D stage; mini map thumbnails crop borders; GL context restoration needs a defined map re-upload path.
+- PBR requires 3×3 QA previews and edge-gradient tests for all five maps, while generators must continue using a single canonical tile.
+
+Do not remove Level 5 boundary-pair averaging in SeamBlender. Preserve API 24 / SDK 36 / JDK17 / Gradle 8.13 / AGP 8.10.1 / Kotlin 2.2.10 / GLES2. The current Android workflow does not run connectedAndroidTest.

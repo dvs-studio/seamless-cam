@@ -25,3 +25,17 @@ See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact run IDs and verif
 - **Displacement geometry:** Under the OpenGL ES 2.0 baseline, geometric vertex tessellation is unavailable; surface depth is rendered via 8-step Steep Parallax Occlusion Mapping, while full-resolution grayscale Displacement maps are exported for desktop DCC/game engines.
 - **Device verification:** Physical CameraX/GLES behaviour still requires testing on representative API 24 and API 34+ hardware.
 - **Future work:** Instrumented Espresso/CameraX benchmark tests, optional GLES 3.0 hardware path, and custom HDRI environment presets.
+
+
+## High-priority recovery work
+
+The next implementation task is documented in [RECOVERY_AND_REPAIR_PLAN.md](docs/RECOVERY_AND_REPAIR_PLAN.md):
+1. Replace the generic launcher artwork with the exact supplied logo; use the same image in the top bar.
+2. Repair phone-gallery image format handling and multi-select import; persist active source and crop as WIP.
+3. Make committed Edit preview and PBR use the same canonical CPU-processed source.
+4. Fix Pause/Inspect zoom-out and repetition coverage for gesture and button paths.
+5. Repair responsive 3D layout, non-cropped 2D thumbnails, non-square GL texture upload and GL lifecycle/context restoration.
+6. Add 3×3 pre-tile QA for the source and all five maps before PBR map editing.
+7. Add JVM regression coverage for map periodicity, edge gradients, 3×3 atlas, state/revision handling and layout math.
+
+Preserve minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and OpenGL ES 2.0. Keep existing Android workflow unchanged for these changes.

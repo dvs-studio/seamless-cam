@@ -39,3 +39,20 @@ Do not report the app as release-ready until all tests, lint, both APK builds, A
 ## Signing and upgrade identity
 
 Ephemeral CI certificates are temporary test identities. Android in-place upgrades require the same signing key as the installed app. Use a persistent production keystore for real distribution upgrades; uninstall a prior test build when installing a package signed by a different test/debug key. Never store keystores in Git.
+
+
+## Current source audit — preview and WIP consistency
+
+See [RECOVERY_AND_REPAIR_PLAN.md](RECOVERY_AND_REPAIR_PLAN.md) for the detailed file-specific implementation sequence.
+
+The Edit GPU preview in SeamlessPreviewRenderer.kt uses an approximate GLSL deformation/cross-fade. The PBR transition in StudioViewModel.sendEditTextureToPbrStudio() instead calls the complete CPU SeamlessProcessor and PBR pipeline. Therefore the two workspaces do not currently display one guaranteed identical processed buffer, explaining a seam or visual change on transition.
+
+The required architecture is:
+- Preserve original photo in app-private WIP storage at import.
+- Keep a distinct current source revision and committed crop/processing parameters.
+- Run full CPU SeamlessProcessor once for committed final output.
+- Show that exact canonical buffer in final Edit inspection and pass it into all five PBR generators and PBR renderer.
+- Make 3×3 atlas previews from that one tile and each map for seam QA; do not use the atlas as a processing input.
+- Use revision/request tokens so old import/crop/PBR jobs cannot overwrite the active image.
+- Cancellation must discard intermediate buffers, not report a partially filled buffer as successful output.
+- GL renderer owns GL resources; preserve CPU copies of the active map set so they can be re-uploaded after context recreation.

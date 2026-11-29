@@ -21,3 +21,14 @@ Both live GPU preview (`SeamlessPreviewRenderer`) and full-resolution CPU export
 - **Level 3**: Multiscale frequency decomposition separating low-frequency color drift (wide blend) from high-frequency surface detail (tight edge blend).
 - **Level 4**: 3-band multiscale blend plus 6 passes of iterative Jacobi boundary-difference relaxation.
 - **Level 5**: Maximum iterative seam repair (3-band multiscale blend + 14 passes of boundary relaxation clamped outside the seam zone).
+
+
+## Canonical final preview, 3×3 pre-tile QA and cancellation
+
+The live GPU shader in SeamlessPreviewRenderer.kt is an approximation; the committed CPU path in SeamlessProcessor.kt uses PeriodicDeformation and full SeamBlender Levels 0–5. They are not pixel-equivalent today. Keep the GPU approximation for low-latency moving camera feedback, but make a full CPU processed buffer the single canonical source after capture/import commit. That same buffer must power the committed Edit preview, five PBR maps, 3D renderer and export.
+
+Before PBR map editing, create a separate 3×3 atlas for the canonical single tile and each of the five generated maps. Measure both edge sample and local gradient continuity on horizontal/vertical boundaries. This atlas is for preview/QA only; map generators must run on the original canonical single tile, never on the flattened 3×3 atlas.
+
+Preserve the Level 5 pairwise edge averaging in SeamBlender. Do not weaken the left/right and top/bottom equality enforcement.
+
+Cancellation must never return a partial image as a valid result. The existing optional cancellation path can return an intermediate crop or partially populated deformation. Propagate coroutine cancellation/exception and discard partial buffers; stale request revisions must not be published.

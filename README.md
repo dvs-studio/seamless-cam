@@ -23,3 +23,10 @@
 Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. The 20-test JVM suite, lint, debug/release APK builds, release AAB, both APK signature checks, and artifact upload all completed successfully. See [run #12](https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930) and [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). CI used an ephemeral test certificate; production signing and physical-device testing remain separate checks.
 
 For AI coding agents, start with [AGENTS.md](AGENTS.md) and follow [AI_STUDIO_HANDOFF.md](AI_STUDIO_HANDOFF.md) for the repository access and task handoff procedure. See [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) for reproducible validation.
+
+
+## Current repair handoff
+
+The next priority is the logo that the user supplied, robust phone-gallery import, persistent active-image WIP, paused inspection zoom-out, final-preview/PBR seam parity, responsive 2D/3D previews and PBR pre-tiling. The current GL uploader also stretches non-square textures.
+
+The source audit, file-by-file recommendations, implementation sequence, regression tests and Android build constraints are in [RECOVERY_AND_REPAIR_PLAN.md](docs/RECOVERY_AND_REPAIR_PLAN.md). These are outstanding recommendations, not completed source fixes.

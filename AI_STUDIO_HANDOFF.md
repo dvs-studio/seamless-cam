@@ -74,3 +74,20 @@ Run #12 completed `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRe
 ## Signing warning
 
 Never commit keystores, signing passwords, or private credentials. CI's ephemeral test key changes between runs. Android in-place upgrades require the same signing identity as the installed app; use the established production key for real releases.
+
+
+## Current source-audited repair handoff
+
+The full implementation contract is [docs/RECOVERY_AND_REPAIR_PLAN.md](docs/RECOVERY_AND_REPAIR_PLAN.md). Read it before any new source changes.
+
+Key issues requiring correction:
+- The supplied app logo was not used: current launcher is generic vector and top bar says STS. Recover exact user-provided artwork; ask for re-upload if the attachment is unavailable.
+- GPU shader preview differs from CPU SeamlessProcessor/SeamBlender, so a seam can return when the user enters PBR. Make the committed CPU result the single canonical Edit/PBR source.
+- Imported image and current crop/processing are primarily in memory; create a persistent WIP immediately after import and restore it after app restart.
+- Current picker imports one image and uses BitmapFactory/platform formats; introduce a tested format matrix and robust Photo Picker/SAF, optionally with a bounded multi-import queue.
+- GlShaderUtils currently stretches every non-square bitmap to 512×512; fix aspect-preserving GLES2 texture upload and repeat padding.
+- Paused zoom controls are hidden until Inspect is toggled; gesture zoom does not update repetition coverage and can expose blank space.
+- PbrScreen's workstation breakpoint is too early, mini map previews crop details, and GL context restoration needs explicit handling.
+- Add 3×3 pre-tile QA atlases for the canonical source and all five maps, but never feed the flattened atlas into the generators.
+
+This is a documentation handoff. No source fixes are claimed. Keep the previous Level 5 equality correction and all Android build constraints. See BUILD_DIAGNOSTICS.md for the historical run #12 baseline; it does not verify future changes.
