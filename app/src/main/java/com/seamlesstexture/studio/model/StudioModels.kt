@@ -20,6 +20,7 @@ enum class AspectRatioOption(
     RATIO_2_3("2:3", 2, 3),
     RATIO_5_4("5:4", 5, 4),
     RATIO_4_5("4:5", 4, 5),
+    RATIO_4_3("4:3", 4, 3),
     RATIO_16_9("16:9", 16, 9),
     RATIO_9_16("9:16", 9, 16);
 

@@ -467,7 +467,7 @@ class SeamlessStudioTestSuite {
 
         val canonical = SeamlessProcessor.process(
             source = rawSplit,
-            cropSpec = CropSpec(aspectRatio = AspectRatioOption.LANDSCAPE_4_3),
+            cropSpec = CropSpec(aspectRatio = AspectRatioOption.RATIO_4_3),
             params = SeamlessParams(
                 curlIntensity = 0.25f,
                 noiseAmount = 0.15f,
