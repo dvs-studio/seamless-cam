@@ -81,3 +81,112 @@ Non-negotiable findings and constraints:
 - PBR pre-tiling is a 3×3 QA/preview derivative, not the input to the five map generators.
 - Preserve Level 5 edge-pair equality, deterministic seed, pure JVM core, minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and GLES2.
 - Keep the current Android workflow; add pure JVM tests to its existing unit-test stage. Do not claim it runs device instrumentation tests.
+
+
+## 2026-11-29 CI failure audit and current repair queue
+
+This section supersedes any older statement that the latest main-branch build is green. Historical green runs remain useful evidence for their exact commits only.
+
+### Verified workflow history
+
+The repository has 17 Android CI runs on the current history. Failed runs were inspected by exact run/job logs; several failures were repeated by documentation-only commits and must not be counted as independent defects.
+
+| Runs | Result / first meaningful failure | Interpretation |
+|---|---|---|
+| #1–#8 | `:app:compileDebugKotlin`; `TileableNoise.kt:64:40 Value out of range` | One repeated Kotlin compile blocker, not eight separate problems. The unsigned-looking 64-bit hash literal exceeded Kotlin's signed `Long` range. |
+| #9 | Passed | Confirms the signed representation fix for that commit. |
+| #10 | `:app:testDebugUnitTest`; `test05_seamBlendingLevels0To5ReduceBoundaryDiscontinuity`, 19 tests, 1 failed, test source line 147 | Level 5 failed to improve the synthetic boundary discontinuity as required. The later Level 5 periodic edge-pair reconciliation addressed the underlying relaxation regression. |
+| #11–#15 | Passed | These runs validate their own commits; #12 specifically passed the 20-test baseline plus lint, APK/AAB assembly, APK signature checks and artifact upload. They do not validate later source changes. |
+| #16 | `:app:compileDebugUnitTestKotlin`; `SeamlessStudioTestSuite.kt:470:65 Unresolved reference LANDSCAPE_4_3` | Test referred to an enum member that did not exist. |
+| #17 | Kotlin compilation proceeded through unit-test execution; `:app:testDebugUnitTest` failed: 26 tests completed, 1 failed; `test22_preTiling3x3QaAtlasAndGradientSeamDetection`, test source line 497 | The enum compile blocker is fixed, but the new 3×3 PBR QA acceptance test currently fails. This is the active blocker. Do not call the current build green. |
+
+Run links:
+- #1 https://github.com/dvs-studio/seamless-cam/actions/runs/46166248665
+- #2 https://github.com/dvs-studio/seamless-cam/actions/runs/46167781123
+- #3 https://github.com/dvs-studio/seamless-cam/actions/runs/46167783931
+- #4 https://github.com/dvs-studio/seamless-cam/actions/runs/46167830834
+- #5 https://github.com/dvs-studio/seamless-cam/actions/runs/46167833284
+- #6 https://github.com/dvs-studio/seamless-cam/actions/runs/46167835999
+- #7 https://github.com/dvs-studio/seamless-cam/actions/runs/46167838545
+- #8 https://github.com/dvs-studio/seamless-cam/actions/runs/46167840503
+- #9 https://github.com/dvs-studio/seamless-cam/actions/runs/46203615884
+- #10 https://github.com/dvs-studio/seamless-cam/actions/runs/46262043201
+- #11 https://github.com/dvs-studio/seamless-cam/actions/runs/46263467968
+- #12 https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930
+- #13 https://github.com/dvs-studio/seamless-cam/actions/runs/46264540464
+- #14 https://github.com/dvs-studio/seamless-cam/actions/runs/46264570281
+- #15 https://github.com/dvs-studio/seamless-cam/actions/runs/46272418012
+- #16 https://github.com/dvs-studio/seamless-cam/actions/runs/46278087843
+- #17 https://github.com/dvs-studio/seamless-cam/actions/runs/46279928991
+
+### Current source correction already committed
+
+Commit `407ff7fd57799cca2d75f1a0461f8a38e1be7dd5` adds `AspectRatioOption.RATIO_4_3("4:3", 4, 3)` and changes the test to reference `RATIO_4_3`. This is the correct model fix: preserve a real 4:3 option rather than weakening the test to a different ratio.
+
+Commit: https://github.com/dvs-studio/seamless-cam/commit/407ff7fd57799cca2d75f1a0461f8a38e1be7dd5
+
+Run #17 confirms that the previous unresolved enum compile error no longer stops the build. The active failure has moved to the PBR QA test. The workflow's artifact-upload step succeeded, but APK signing verification was skipped after the test failure; artifact upload is not a green build.
+
+### Active PBR QA failure — recommended investigation and fix
+
+Failing assertion is in `app/src/test/java/com/seamlesstexture/studio/SeamlessStudioTestSuite.kt`, `test22_preTiling3x3QaAtlasAndGradientSeamDetection`, line 497:
+
+`assertTrue("Canonical Level 5 base + all 5 PBR maps must pass 3x3 QA (${qaReport.failedItems})", qaReport.allPassed)`
+
+The test builds a 4:3 canonical buffer from a synthetic split source, generates all five maps, and requires the canonical base plus Albedo, Normal, Displacement, Roughness and Metallic to pass both horizontal and vertical seam value/gradient checks.
+
+The CI summary proves at least one QA item failed, but does not include the expanded assertion message or the per-axis metric values. Do not guess which map failed and do not simply relax the thresholds. Next agent must:
+1. Improve the test diagnostic so a failure prints every failed label, axis, `maxValueDelta`, `meanValueDelta`, and `maxGradientDelta`; preferably print all six buffers' horizontal and vertical metrics.
+2. Re-run only `./gradlew --no-daemon :app:testDebugUnitTest --tests com.seamlesstexture.studio.SeamlessStudioTestSuite.test22_preTiling3x3QaAtlasAndGradientSeamDetection` first, then the full canonical build.
+3. Inspect the actual failed buffer and its generator before changing implementation. Verify that every generator consumes the canonical single-tile input and that the QA atlas remains display-only.
+4. Audit `PbrPreTilingQa.maxChannelDiffSigned`: despite its name, it currently returns absolute per-channel differences. The current gradient calculation therefore compares unsigned gradient magnitudes, not signed directional RGB gradients. Replace it with a true signed per-channel edge derivative comparison (left entering vs right exiting, top entering vs bottom exiting), then take the maximum absolute difference between the signed derivatives. Add synthetic tests for equal slopes, reversed slopes, equal-value-but-different-gradient seams, and both axes.
+5. Keep value continuity and gradient continuity as separate metrics. Calibrate thresholds only after the corrected metric is validated against known-good periodic fields and known-bad seam fields; record the reason for each threshold.
+6. If the actual failing generator is not periodic, fix its periodic sampling/filtering or input revision mismatch. Do not post-process generated maps by copying one edge over another as a substitute for fixing the source algorithm.
+7. Add a regression test proving each map's dimensions and source revision match the canonical source, and a test proving the 3×3 atlas is never passed to map generation.
+
+### UI source audit — recommended upgrades (documentation only; do not implement without a UI task)
+
+These recommendations are based on the current Compose source in `CaptureScreen.kt`, `EditScreen.kt`, `PbrScreen.kt`, `ProjectsScreen.kt`, `CommonControls.kt`, and `MainActivity.kt`. They are not claims that the UI changes have been implemented.
+
+**1. Make Capture and Edit share one coherent inspection experience**
+- Both screens already use `SeamlessStageView` and `InspectionControlsBar`, but their surrounding control placement and state transitions are assembled separately. Extract a shared workspace-stage/control layout only after confirming the callbacks preserve the distinct camera-pause versus imported-image semantics.
+- Keep the preview as the visual priority. Put frequently used actions (Pause/Resume, Inspect, zoom out/in, Fit Grid, reset, capture/confirm) in a compact persistent control strip; move less-used engine settings into a collapsible, vertically scrollable drawer.
+- Ensure zoom-out is available as soon as the camera is paused, not only after entering Inspect. Pinch and button zoom must use the same coverage calculation and never expose blank preview regions.
+- When exiting Inspect, restore the full 3×3 grid immediately while keeping the camera paused. Do not auto-resume.
+- On small portrait screens, avoid forcing the entire advanced settings panel into the same vertical viewport as the preview; make the panel independently scrollable/collapsible. In landscape/tablet, allow a wider side control rail.
+
+**2. Make the Edit stage clearly distinguish source, crop, and processed output**
+- Keep the original source immutable and visibly distinguish it from the current crop and canonical processed tile.
+- Make the 3×3 crop-preview toggle, aspect ratio, crop reset/original, and confirm actions visually grouped. Do not let toggling the QA preview silently change the committed crop.
+- Add a clear processing state and revision/status label (Source → Crop → Seamless → Ready for PBR). Disable only actions that truly require a completed canonical result.
+- After crop confirmation, show the CPU canonical result as the authoritative processed preview; label the live GLES shader as an estimate if it is still used for low-latency preview.
+
+**3. Refine PBR workstation layout and controls**
+- Preserve the existing responsive modes (portrait 3D viewer plus 2×2 controls, medium-landscape split, expanded four-corner workstation), but base the workstation breakpoint on measured usable width after padding and minimum center-viewport width, not width alone. Verify foldables and landscape phones as well as tablets.
+- In the four-corner layout, keep the 3D preview central and sufficiently large; allow corner panels to collapse/expand without covering the center. Add a compact horizontal map selector for narrow screens rather than shrinking every control.
+- Keep each map's controls grouped by meaning (source/levels, detail, output/preview) and make the active map and its export action obvious.
+- Current mini map thumbnails are rendered through `MapThumbnailBox`; ensure the full texture is visible with Fit/letterboxing rather than cropping away the seam boundaries. Add a tap-to-expand 2D preview with zoom/pan and Fit/1:1.
+- QA dialog should show each map's pass/fail per axis and numeric value/gradient metrics, not only a generic failure label. Provide a direct action to return to the relevant generator or regenerate that map.
+- Show whether map thumbnails are stale, generating, or current for the active source revision. Keep the 3D renderer fed only with current immutable map snapshots.
+
+**4. Improve project library and recovery affordances**
+- In `ProjectsScreen`, add search/sort and a visible distinction between saved projects and the active recoverable WIP. Show source dimensions, aspect ratio, last update, and a small complete-fit tile preview.
+- Deletion should use an explicit confirmation/undo affordance; the current row-level delete action should not immediately destroy a project without a recovery path.
+- Add a clear Resume WIP / Discard WIP decision on startup when a recoverable session exists. Keep atomic persistence and never let the starter procedural texture replace an imported source.
+
+**5. Improve global navigation and responsive ergonomics**
+- Keep Capture / Edit / PBR / Projects navigation persistent, but make selected tab, unsaved WIP state, and active processing status easy to distinguish.
+- Avoid making the top bar compete with the preview on short screens; compact it or allow a collapsible navigation rail on wide layouts.
+- Ensure all touch targets, slider labels, dialogs, and action buttons remain reachable at font scaling and narrow widths. Add screenshot/manual checks for phone portrait, phone landscape, tablet, split-screen and large font settings.
+
+### Suggested implementation order after the active test is fixed
+
+1. Diagnose and fix test22 with actual per-map/per-axis metrics; do not alter unrelated UI.
+2. Run all unit tests and the full CI contract on the new commit.
+3. Fix the highest-impact UI issues: pause/inspection zoom consistency, canonical Edit preview clarity, PBR map preview Fit + detailed QA status.
+4. Add project WIP recovery and library safety affordances.
+5. Run device/emulator checks for CameraX, Photo Picker/SAF, rotation, GLES context loss, touch targets and responsive layouts. The current workflow is JVM tests plus build/lint/package/signing; it does not prove device-only behaviour.
+
+### Current status rule
+
+Until a fresh run passes `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, `bundleRelease`, APK signing verification and artifact checks for the exact current commit, report the repository as **not CI-green**. Do not promote the historical run #12 result as the current status.
