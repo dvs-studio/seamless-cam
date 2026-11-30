@@ -1,0 +1,34 @@
+name: PBR-WINDOWS · Manual build
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_build:
+        description: Explicitly enable the Windows validation build
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    if: ${{ inputs.enable_build == true }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: PBR-WINDOWS
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore SeamlessStudio.Pbr.Windows.sln
+      - name: Build
+        run: dotnet build SeamlessStudio.Pbr.Windows.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test SeamlessStudio.Pbr.Windows.sln --configuration Release --no-build
