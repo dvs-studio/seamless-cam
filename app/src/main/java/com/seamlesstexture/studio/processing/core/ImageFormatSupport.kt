@@ -129,9 +129,9 @@ object ImageFormatInspector {
             m.contains("heic") || m.contains("heif") -> DetectedImageFormat.HEIF
             m.contains("avif") -> DetectedImageFormat.AVIF
             m.contains("gif") -> DetectedImageFormat.GIF
+            m.contains("wbmp") -> DetectedImageFormat.WBMP
             m.contains("bmp") -> DetectedImageFormat.BMP
             m.contains("icon") || m.contains("ico") -> DetectedImageFormat.ICO
-            m.contains("wbmp") -> DetectedImageFormat.WBMP
             m.contains("tiff") || m.contains("dng") -> DetectedImageFormat.TIFF
             else -> DetectedImageFormat.UNKNOWN
         }

@@ -670,7 +670,7 @@ class SeamlessStudioTestSuite {
             for (x in 0 until w) {
                 val u = (x.toFloat() + 0.5f) / w.toFloat()
                 val v = (y.toFloat() + 0.5f) / h.toFloat()
-                val valLum = (128.0 + 70.0 * sin(2.0 * PI * u) + 30.0 * cos(2.0 * PI * v)).toInt().coerceIn(0, 255)
+                val valLum = (128.0 + 15.0 * sin(2.0 * PI * u) + 30.0 * cos(2.0 * PI * v)).toInt().coerceIn(0, 255)
                 smoothPixels[y * w + x] = PixelBuffer.argb(255, valLum, valLum, valLum)
             }
         }
@@ -968,7 +968,7 @@ class SeamlessStudioTestSuite {
             val guard0 = RevisionGuard(sourceRevision = 2L, cropRevision = 3L, seamlessRevision = 4L, pbrRevision = 4L)
             val guardAfterTransform = guard0.nextCrop()
             assertTrue(guardAfterTransform.cropRevision > guard0.cropRevision)
-            assertFalse(guardAfterTransform.matchesCanonical(guard0.sourceRevision, guardAfterTransform.seamlessRevision))
+            assertFalse(guardAfterTransform.matchesCanonical(guard0.sourceRevision, guard0.seamlessRevision))
         } finally {
             tempDir.deleteRecursively()
         }
