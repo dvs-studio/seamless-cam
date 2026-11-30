@@ -81,6 +81,15 @@ object StudioColors {
     val SurfaceElevated: Color get() = palette.elevated
     val BorderSubtle: Color get() = palette.border
     val AccentCyan: Color get() = customAccent ?: palette.accent
+    val AccentOnPrimary: Color
+        get() {
+            fun linear(channel: Float): Float =
+                if (channel <= 0.04045f) channel / 12.92f
+                else Math.pow(((channel + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+            val c = AccentCyan
+            val luminance = 0.2126f * linear(c.red) + 0.7152f * linear(c.green) + 0.0722f * linear(c.blue)
+            return if (luminance > 0.42f) Color(0xFF101318) else Color.White
+        }
     val AccentAmber: Color get() = palette.secondary
     val TextPrimary: Color get() = palette.text
     val TextMuted: Color get() = palette.muted
@@ -141,9 +150,9 @@ fun SeamlessTextureStudioTheme(content: @Composable () -> Unit) {
     val scheme = if (StudioColors.isLight) {
         lightColorScheme(
             primary = StudioColors.AccentCyan,
-            onPrimary = Color.White,
+            onPrimary = StudioColors.AccentOnPrimary,
             secondary = StudioColors.AccentAmber,
-            onSecondary = Color.White,
+            onSecondary = StudioColors.AccentOnPrimary,
             background = p.background,
             onBackground = p.text,
             surface = p.surface,
@@ -156,9 +165,9 @@ fun SeamlessTextureStudioTheme(content: @Composable () -> Unit) {
     } else {
         darkColorScheme(
             primary = StudioColors.AccentCyan,
-            onPrimary = p.background,
+            onPrimary = StudioColors.AccentOnPrimary,
             secondary = StudioColors.AccentAmber,
-            onSecondary = p.background,
+            onSecondary = StudioColors.AccentOnPrimary,
             background = p.background,
             onBackground = p.text,
             surface = p.surface,

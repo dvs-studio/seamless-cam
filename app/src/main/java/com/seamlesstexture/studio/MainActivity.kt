@@ -66,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seamlesstexture.studio.model.WipManifest
@@ -132,14 +134,12 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = StudioAppearanceSettings.artworkOpacity }
         )
-        Box(Modifier.fillMaxSize().background(StudioColors.BgCharcoal.copy(alpha = 0.92f)))
     }
     Scaffold(
-        containerColor = if (StudioAppearanceSettings.artworkEnabled) StudioColors.BgCharcoal.copy(alpha = 0.94f) else StudioColors.BgCharcoal,
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = Modifier
             .fillMaxSize()
-            .background(StudioColors.BgCharcoal)
             .safeDrawingPadding()
     ) { innerPadding ->
         Box(
@@ -282,7 +282,7 @@ private fun RecoverableWipStartupDialog(
                 onClick = onResume,
                 colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan)
             ) {
-                Text("Resume WIP", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("Resume WIP", color = StudioColors.AccentOnPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
         },
         dismissButton = {
@@ -442,7 +442,10 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         containerColor = StudioColors.SurfaceGraphite,
         title = { Text("About Seamless Studio", color = StudioColors.TextPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text("A texture capture, seamless editing and PBR material authoring studio.", color = StudioColors.TextMuted, fontSize = 13.sp)
                 Text("Created by Victory Mino", color = StudioColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                 OutlinedButton(
