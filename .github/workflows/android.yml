@@ -79,13 +79,58 @@ jobs:
           fi
 
       - name: Build and test application
+        id: android_build
+        shell: bash
         run: |
-          ./gradlew --no-daemon clean \
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace --continue clean \
             testDebugUnitTest \
             lintDebug \
             assembleDebug \
             assembleRelease \
-            bundleRelease
+            bundleRelease 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+
+      - name: Generate CI failure report
+        if: always()
+        env:
+          BUILD_OUTCOME: ${{ steps.android_build.outcome }}
+        run: |
+          mkdir -p ci-diagnostics
+          {
+            echo "# Seamless-Cam CI report"
+            echo
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Branch: $GITHUB_REF_NAME"
+            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "- Build/test outcome: **$BUILD_OUTCOME**"
+            echo
+            echo "## Failed unit tests"
+            if [ -d app/build/test-results/testDebugUnitTest ]; then
+              grep -hE '<testsuite|<testcase|<failure|<error' app/build/test-results/testDebugUnitTest/TEST-*.xml || true
+            else
+              echo "No JUnit XML results were produced."
+            fi
+            echo
+            echo "## Relevant Gradle errors"
+            if [ -f "$RUNNER_TEMP/android-build.log" ]; then
+              grep -iE 'FAILURE:|What went wrong:|Execution failed| error:| e: |FAILED' "$RUNNER_TEMP/android-build.log" | tail -n 100 || true
+            else
+              echo "Gradle log was not created."
+            fi
+          } | tee ci-diagnostics/CI_REPORT.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CI diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seamless-cam-ci-diagnostics-${{ github.run_number }}
+          path: |
+            ci-diagnostics/**
+            ${{ runner.temp }}/android-build.log
+            app/build/test-results/testDebugUnitTest/**
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Verify APK signing certificates
         run: |
