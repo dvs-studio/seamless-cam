@@ -2,13 +2,8 @@ package com.seamlesstexture.studio.ui.screens
 
 import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -126,6 +121,11 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
     var panelExpanded by remember { mutableStateOf(false) }
     var activeMap by remember { mutableStateOf(PbrMapType.ALBEDO) }
     var landscapeSide by remember { mutableStateOf(DockSide.RIGHT) }
+    val panelProgress by animateFloatAsState(
+        targetValue = if (panelExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = 225),
+        label = "PBR N-panel visibility"
+    )
 
     val createZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -203,26 +203,25 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
                         },
                         modifier = Modifier.align(Alignment.CenterEnd)
                     )
-                    key(landscapeSide) {
-                        AnimatedVisibility(
-                            visible = panelExpanded,
-                            enter = slideInHorizontally { w -> if (landscapeSide == DockSide.LEFT) -w else w } + fadeIn(),
-                            exit = slideOutHorizontally { w -> if (landscapeSide == DockSide.LEFT) -w else w } + fadeOut(),
+                    if (panelProgress > 0.001f) {
+                        PbrNPanel(
+                            activeMap = activeMap, onSelectMap = { activeMap = it }, state = state,
+                            viewModel = viewModel, transparentLandscape = true,
+                            onClose = { panelExpanded = false },
+                            onExport = { type -> viewModel.exportIndividualMap(type, null) },
+                            onSaveAs = { type ->
+                                pendingSingleMapExport = type
+                                createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
+                            },
                             modifier = Modifier
                                 .align(if (landscapeSide == DockSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
                                 .width(dockWidth).fillMaxHeight(0.96f)
-                        ) {
-                            PbrNPanel(
-                                activeMap = activeMap, onSelectMap = { activeMap = it }, state = state,
-                                viewModel = viewModel, transparentLandscape = true,
-                                onClose = { panelExpanded = false },
-                                onExport = { type -> viewModel.exportIndividualMap(type, null) },
-                                onSaveAs = { type ->
-                                    pendingSingleMapExport = type
-                                    createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
+                                .graphicsLayer {
+                                    alpha = panelProgress
+                                    val direction = if (landscapeSide == DockSide.LEFT) -1f else 1f
+                                    translationX = (1f - panelProgress) * size.width * direction
                                 }
-                            )
-                        }
+                        )
                     }
                 } else {
                     if (!panelExpanded) {
@@ -243,12 +242,7 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
                             }
                         }
                     }
-                    AnimatedVisibility(
-                        visible = panelExpanded,
-                        enter = slideInVertically { h -> h } + fadeIn(),
-                        exit = slideOutVertically { h -> h } + fadeOut(),
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * 0.68f)
-                    ) {
+                    if (panelProgress > 0.001f) {
                         PbrNPanel(
                             activeMap = activeMap, onSelectMap = { activeMap = it }, state = state,
                             viewModel = viewModel, transparentLandscape = false,
@@ -257,7 +251,13 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
                             onSaveAs = { type ->
                                 pendingSingleMapExport = type
                                 createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
-                            }
+                            },
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .height(maxHeight * 0.68f)
+                                .graphicsLayer {
+                                    alpha = panelProgress
+                                    translationY = (1f - panelProgress) * size.height
+                                }
                         )
                     }
                 }
@@ -336,7 +336,8 @@ private fun PbrProjectionControls(
 private fun PbrNPanel(
     activeMap: PbrMapType, onSelectMap: (PbrMapType) -> Unit, state: StudioUiState,
     viewModel: StudioViewModel, transparentLandscape: Boolean, onClose: () -> Unit,
-    onExport: (PbrMapType) -> Unit, onSaveAs: (PbrMapType) -> Unit
+    onExport: (PbrMapType) -> Unit, onSaveAs: (PbrMapType) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var scale by remember(activeMap) { mutableFloatStateOf(1f) }
     var offsetX by remember(activeMap) { mutableFloatStateOf(0f) }
@@ -345,7 +346,7 @@ private fun PbrNPanel(
     Surface(
         color = StudioColors.SurfaceGraphite.copy(alpha = if (transparentLandscape) 0.84f else 1f),
         shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, StudioColors.BorderSubtle),
-        tonalElevation = 8.dp, modifier = Modifier.fillMaxSize()
+        tonalElevation = 8.dp, modifier = modifier.fillMaxSize()
     ) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
