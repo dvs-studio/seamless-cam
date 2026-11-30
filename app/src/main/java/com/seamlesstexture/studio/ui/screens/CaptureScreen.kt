@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,7 @@ import com.seamlesstexture.studio.model.CaptureQuality
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.FlashPreference
 import com.seamlesstexture.studio.ui.components.AspectRatioSelectorStrip
+import com.seamlesstexture.studio.ui.components.ImageTransformControlsPanel
 import com.seamlesstexture.studio.ui.components.InspectionControlsBar
 import com.seamlesstexture.studio.ui.components.PrecisionSliderRow
 import com.seamlesstexture.studio.ui.components.SeamlessEnginePanel
@@ -216,6 +218,7 @@ fun CaptureScreen(
                 borderOpacity = state.cameraSettings.borderOpacity,
                 mirrorX = state.cameraSettings.mirrorX,
                 mirrorY = state.cameraSettings.mirrorY,
+                transformSpec = state.captureTransformSpec,
                 beforeAfterSplit = state.beforeAfterSplit,
                 sourceAspectRatio = if (showingStagedBitmap) state.pendingCaptureAspectRatio else sourceAspectRatio
             )
@@ -262,14 +265,19 @@ fun CaptureScreen(
                     val hasLiveFilter = state.seamlessParams.seamBlendLevel > 0 ||
                         state.seamlessParams.curlIntensity > 0.01f ||
                         state.seamlessParams.noiseAmount > 0.01f
+                    val xformLabel = if (!state.captureTransformSpec.isIdentity) {
+                        " • ${String.format(Locale.US, "%+.0f° %.2fx", state.captureTransformSpec.rotationDegrees, state.captureTransformSpec.scale)}"
+                    } else {
+                        ""
+                    }
                     val badgeText = when {
                         state.pauseInspect.isInspectionEnabled ->
-                            "INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
+                            "INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}$xformLabel"
                         state.isAwaitingCaptureConfirmation ->
-                            "CAPTURED • REVIEW 3×3"
-                        state.pauseInspect.isCameraPaused -> "PAUSED ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
-                        hasLiveFilter -> "LIVE 3×3 EST • ${state.cameraSettings.aspectRatio.label}$zoomLabel"
-                        else -> "LIVE 3×3 • ${state.cameraSettings.aspectRatio.label}$zoomLabel"
+                            "CAPTURED • REVIEW 3×3$xformLabel"
+                        state.pauseInspect.isCameraPaused -> "PAUSED ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}$xformLabel"
+                        hasLiveFilter -> "LIVE 3×3 EST • ${state.cameraSettings.aspectRatio.label}$zoomLabel$xformLabel"
+                        else -> "LIVE 3×3 • ${state.cameraSettings.aspectRatio.label}$zoomLabel$xformLabel"
                     }
                     Text(
                         text = badgeText,
@@ -402,15 +410,27 @@ fun CaptureScreen(
             )
         }
 
-        // Collapsible Seamless Engine Panel
+        // Collapsible Image Transform & Seamless Engine Panels (bounded scrollable when expanded)
+        val anyPanelExpanded = state.isCaptureTransformPanelExpanded || state.isSeamlessPanelExpanded
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (state.isSeamlessPanelExpanded) Modifier.height(220.dp).verticalScroll(rememberScrollState())
+                    if (anyPanelExpanded) Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())
                     else Modifier
-                )
+                ),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            ImageTransformControlsPanel(
+                transformSpec = state.captureTransformSpec,
+                collapsible = true,
+                expanded = state.isCaptureTransformPanelExpanded,
+                onToggleExpanded = { viewModel.toggleCaptureTransformPanel() },
+                onUpdateTransform = { viewModel.updateCaptureTransform(it) },
+                onRotate90 = { delta -> viewModel.rotateCapture90(delta) },
+                onResetTransform = { viewModel.resetCaptureTransform() },
+                title = "Image Transform"
+            )
             SeamlessEnginePanel(
                 params = state.seamlessParams,
                 expanded = state.isSeamlessPanelExpanded,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -48,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +73,7 @@ import com.seamlesstexture.studio.model.ImportItemReport
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.processing.core.CropEngine
 import com.seamlesstexture.studio.ui.components.AspectRatioSelectorStrip
+import com.seamlesstexture.studio.ui.components.ImageTransformControlsPanel
 import com.seamlesstexture.studio.ui.components.InspectionControlsBar
 import com.seamlesstexture.studio.ui.components.PrecisionSliderRow
 import com.seamlesstexture.studio.ui.components.SeamlessEnginePanel
@@ -76,6 +81,7 @@ import com.seamlesstexture.studio.ui.components.SeamlessStageView
 import com.seamlesstexture.studio.ui.theme.StudioColors
 import com.seamlesstexture.studio.viewmodel.StudioUiState
 import com.seamlesstexture.studio.viewmodel.StudioViewModel
+import java.util.Locale
 
 @Composable
 fun EditScreen(
@@ -85,6 +91,7 @@ fun EditScreen(
 ) {
     val context = LocalContext.current
     var showTiledCropPreview by remember { mutableStateOf(false) }
+    var isTransformMode by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -108,7 +115,7 @@ fun EditScreen(
         if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
             photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else {
-            multiDocumentPickerLauncher.launch(arrayOf("image/*"))
+            multiDocumentPickerLauncher.launch(arrayOf("*/*"))
         }
     }
 
@@ -116,7 +123,7 @@ fun EditScreen(
         if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
             multiPhotoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else {
-            multiDocumentPickerLauncher.launch(arrayOf("image/*"))
+            multiDocumentPickerLauncher.launch(arrayOf("*/*"))
         }
     }
 
@@ -153,7 +160,7 @@ fun EditScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Supports JPEG, PNG, WebP, BMP, GIF (and HEIF on Android 9+ / AVIF on Android 12+). Crop non-destructively, inspect expanded tile grids, eliminate seams with canonical CPU processing, and generate PBR maps.",
+                        text = "Decodes all Android-viewable images (JPEG, PNG, WebP, GIF, BMP, ICO, WBMP, TIFF/DNG, HEIF/HEIC, AVIF) regardless of file name or extension. Transform & crop non-destructively, inspect tile grids, eliminate seams, and build PBR maps.",
                         color = StudioColors.TextMuted,
                         fontSize = 13.sp
                     )
@@ -178,12 +185,12 @@ fun EditScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
-                        onClick = { multiDocumentPickerLauncher.launch(arrayOf("image/*")) },
+                        onClick = { multiDocumentPickerLauncher.launch(arrayOf("*/*")) },
                         border = BorderStroke(1.dp, StudioColors.BorderSubtle)
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, tint = StudioColors.TextPrimary, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Browse Files (Storage / Drive / SD)", color = StudioColors.TextPrimary, fontSize = 12.sp)
+                        Text("Browse Files (Any Name / Format)", color = StudioColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
             }
@@ -198,11 +205,17 @@ fun EditScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val xformTag = if (state.editTransformSpec.isIdentity) "" else {
+                    " • ${String.format(Locale.US, "%+.0f° %.2fx", state.editTransformSpec.rotationDegrees, state.editTransformSpec.scale)}"
+                }
                 Text(
-                    text = "Crop & Frame (${state.editCropSpec.aspectRatio.label})",
+                    text = "Transform & Crop (${state.editCropSpec.aspectRatio.label})$xformTag",
                     color = StudioColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.GridOn, contentDescription = null, tint = StudioColors.AccentCyan, modifier = Modifier.size(16.dp))
@@ -230,6 +243,7 @@ fun EditScreen(
                         showTileBoundaries = state.cameraSettings.showTileBoundaries,
                         borderWidthPx = state.cameraSettings.borderWidthPx,
                         borderOpacity = state.cameraSettings.borderOpacity,
+                        transformSpec = state.editTransformSpec,
                         beforeAfterSplit = 1.0f,
                         sourceAspectRatio = state.editSourceAspectRatio
                     )
@@ -241,14 +255,25 @@ fun EditScreen(
                     )
                 } else {
                     CropOverlayStage(
-                        bitmap = sourceBmp,
+                        bitmap = state.editTransformedPreviewBitmap ?: sourceBmp,
                         cropSpec = state.editCropSpec,
-                        onTransform = { zoomDelta, panDx, panDy ->
+                        isTransformGestureMode = isTransformMode,
+                        onCropTransform = { zoomDelta, panDx, panDy ->
                             viewModel.updateEditCrop { spec ->
                                 spec.copy(
                                     zoom = spec.zoom * zoomDelta,
                                     panX = spec.panX - panDx,
                                     panY = spec.panY - panDy
+                                )
+                            }
+                        },
+                        onImageTransform = { scaleDelta, rotDelta, panNormX, panNormY ->
+                            viewModel.updateEditTransform { spec ->
+                                spec.copy(
+                                    scale = spec.scale * scaleDelta,
+                                    rotationDegrees = spec.rotationDegrees + rotDelta,
+                                    offsetX = spec.offsetX + panNormX,
+                                    offsetY = spec.offsetY + panNormY
                                 )
                             }
                         },
@@ -262,69 +287,134 @@ fun EditScreen(
                 onSelect = { ratio -> viewModel.updateEditCrop { it.copy(aspectRatio = ratio) } }
             )
 
-            Surface(
-                color = StudioColors.SurfaceGraphite,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, StudioColors.BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                FilterChip(
+                    selected = !isTransformMode,
+                    onClick = { isTransformMode = false },
+                    label = { Text("Crop Frame", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioColors.AccentCyan.copy(alpha = 0.2f),
+                        selectedLabelColor = StudioColors.AccentCyan,
+                        containerColor = StudioColors.SurfaceElevated,
+                        labelColor = StudioColors.TextMuted
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = isTransformMode,
+                    onClick = { isTransformMode = true },
+                    label = {
+                        val suffix = if (state.editTransformSpec.isIdentity) "" else " *"
+                        Text("Transform (Scale/Rotate/Pan)$suffix", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioColors.AccentCyan.copy(alpha = 0.2f),
+                        selectedLabelColor = StudioColors.AccentCyan,
+                        containerColor = StudioColors.SurfaceElevated,
+                        labelColor = StudioColors.TextMuted
+                    ),
+                    modifier = Modifier.weight(1.3f)
+                )
+            }
+
+            if (isTransformMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    PrecisionSliderRow(
-                        label = "Crop Zoom",
-                        value = state.editCropSpec.zoom,
-                        valueRange = 1.0f..6.0f,
-                        valueFormatter = { String.format(java.util.Locale.US, "%.2fx", it) },
-                        onValueChange = { z -> viewModel.updateEditCrop { it.copy(zoom = z) } },
-                        onReset = { viewModel.updateEditCrop { it.copy(zoom = 1f) } }
+                    ImageTransformControlsPanel(
+                        transformSpec = state.editTransformSpec,
+                        collapsible = false,
+                        expanded = true,
+                        onUpdateTransform = { viewModel.updateEditTransform(it) },
+                        onRotate90 = { delta -> viewModel.rotateEdit90(delta) },
+                        onResetTransform = { viewModel.resetEditTransform() },
+                        title = "Image Transform"
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                }
+            } else {
+                Surface(
+                    color = StudioColors.SurfaceGraphite,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         PrecisionSliderRow(
-                            label = "Pan X",
-                            value = state.editCropSpec.panX,
-                            valueRange = -1.0f..1.0f,
-                            onValueChange = { x -> viewModel.updateEditCrop { it.copy(panX = x) } },
-                            modifier = Modifier.weight(1f)
+                            label = "Crop Zoom",
+                            value = state.editCropSpec.zoom,
+                            valueRange = 1.0f..6.0f,
+                            valueFormatter = { String.format(Locale.US, "%.2fx", it) },
+                            onValueChange = { z -> viewModel.updateEditCrop { it.copy(zoom = z) } },
+                            onReset = { viewModel.updateEditCrop { it.copy(zoom = 1f) } }
                         )
-                        PrecisionSliderRow(
-                            label = "Pan Y",
-                            value = state.editCropSpec.panY,
-                            valueRange = -1.0f..1.0f,
-                            onValueChange = { y -> viewModel.updateEditCrop { it.copy(panY = y) } },
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrecisionSliderRow(
+                                label = "Pan X",
+                                value = state.editCropSpec.panX,
+                                valueRange = -1.0f..1.0f,
+                                onValueChange = { x -> viewModel.updateEditCrop { it.copy(panX = x) } },
+                                modifier = Modifier.weight(1f)
+                            )
+                            PrecisionSliderRow(
+                                label = "Pan Y",
+                                value = state.editCropSpec.panY,
+                                valueRange = -1.0f..1.0f,
+                                onValueChange = { y -> viewModel.updateEditCrop { it.copy(panY = y) } },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedButton(
                     onClick = { viewModel.resetEditCrop() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Reset", fontSize = 12.sp)
+                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Reset", fontSize = 11.sp, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = { viewModel.returnToOriginalCrop() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Original", fontSize = 12.sp)
+                    Text("Original", fontSize = 11.sp, maxLines = 1)
+                }
+                if (state.canCancelEditTransform) {
+                    OutlinedButton(
+                        onClick = { viewModel.cancelEditTransformAndCrop() },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", fontSize = 11.sp, maxLines = 1)
+                    }
                 }
                 Button(
                     onClick = { viewModel.confirmEditCrop() },
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
-                    modifier = Modifier.weight(1.2f)
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.weight(1.25f)
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Confirm", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Icon(Icons.Default.Check, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Confirm", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1)
                 }
             }
         } else {
@@ -342,7 +432,7 @@ fun EditScreen(
                     ) {
                         Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Re-Crop", fontSize = 11.sp)
+                        Text("Crop / Xform", fontSize = 11.sp)
                     }
                     OutlinedButton(
                         onClick = { launchSingleImport() },
@@ -354,7 +444,7 @@ fun EditScreen(
                         Text("Replace", fontSize = 11.sp)
                     }
                     OutlinedButton(
-                        onClick = { multiDocumentPickerLauncher.launch(arrayOf("image/*")) },
+                        onClick = { multiDocumentPickerLauncher.launch(arrayOf("*/*")) },
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
@@ -423,11 +513,12 @@ fun EditScreen(
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                 ) {
+                    val xformSuffix = if (state.committedEditTransformSpec.isIdentity) "" else " • Xform"
                     Text(
                         text = if (state.pauseInspect.isInspectionEnabled || state.pauseInspect.zoom < 0.99f) {
-                            "CANONICAL INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}"
+                            "CANONICAL INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}$xformSuffix"
                         } else {
-                            "CANONICAL CPU 3×3 • ${state.editCropSpec.aspectRatio.label}"
+                            "CANONICAL CPU 3×3 • ${state.editCropSpec.aspectRatio.label}$xformSuffix"
                         },
                         color = if (state.pauseInspect.isInspectionEnabled) StudioColors.AccentAmber else StudioColors.AccentCyan,
                         fontSize = 11.sp,
@@ -550,21 +641,38 @@ private fun ImportBatchReportDialog(
 private fun CropOverlayStage(
     bitmap: Bitmap,
     cropSpec: com.seamlesstexture.studio.model.CropSpec,
-    onTransform: (zoomDelta: Float, panDx: Float, panDy: Float) -> Unit,
+    isTransformGestureMode: Boolean,
+    onCropTransform: (zoomDelta: Float, panDx: Float, panDy: Float) -> Unit,
+    onImageTransform: (scaleDelta: Float, rotDeltaDeg: Float, panNormX: Float, panNormY: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentTransformMode by rememberUpdatedState(isTransformGestureMode)
+    val currentOnCrop by rememberUpdatedState(onCropTransform)
+    val currentOnImageTransform by rememberUpdatedState(onImageTransform)
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(StudioColors.BgCharcoal)
             .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(8.dp))
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    onTransform(
-                        zoom,
-                        pan.x / size.width.toFloat().coerceAtLeast(1f) * 2f,
-                        pan.y / size.height.toFloat().coerceAtLeast(1f) * 2f
-                    )
+                detectTransformGestures { _, pan, zoom, rotation ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    if (currentTransformMode) {
+                        currentOnImageTransform(
+                            zoom,
+                            rotation,
+                            pan.x / w,
+                            pan.y / h
+                        )
+                    } else {
+                        currentOnCrop(
+                            zoom,
+                            pan.x / w * 2f,
+                            pan.y / h * 2f
+                        )
+                    }
                 }
             },
         contentAlignment = Alignment.Center

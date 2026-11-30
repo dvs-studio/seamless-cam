@@ -4,10 +4,10 @@
 
 ## Core workspaces
 
-1. **Capture:** Live CameraX feed with 3×3 tiled preview, aspect ratios, camera settings, pause/resume, 3×3–13×13 inspection, and full-resolution capture.
-2. **Edit:** Photo Picker / SAF import with non-destructive crop, zoom, pan, and shared seamless tooling.
-3. **PBR Studio:** OpenGL ES 2.0 Cube/Sphere/Plane viewer using GGX, Schlick Fresnel, studio lighting, tangent-space normals, and POM; five PBR map generators and export.
-4. **Projects:** Local project storage for source textures, crop geometry, random seeds, and PBR settings.
+1. **Capture:** Live CameraX feed with 3×3 tiled preview, configurable border/tile controls, X/Y mirror, non-destructive scale/rotate/pan transform, aspect ratios, pause/resume, 3×3–13×13 inspection, and two-step full-resolution capture review.
+2. **Edit:** Unrestricted Photo Picker / SAF `*/*` multi-image import (single-open temp spooling + `ImageDecoder`/`BitmapFactory` + EXIF normalization regardless of filename/extension/MIME), shared non-destructive transform & crop, and canonical CPU seamless preview.
+3. **PBR Studio:** OpenGL ES 2.0 Cube/Sphere/Plane viewer using GGX, Schlick Fresnel, studio lighting, horizon-attenuated Steep POM, 360° trackball orbit, 1×–4× UV tiling, lower-bottom-center Lightbox controls, five PBR map generators, 3×3 pre-tile QA, and ZIP/PNG export.
+4. **Projects:** Atomic local WIP recovery (`WipManifest` + `AtomicFileStore`) and saved project library preserving source textures, transforms, crop geometry, random seeds, and PBR settings.
 
 ## Android build
 
@@ -16,17 +16,11 @@
 - Toolchain: Java 17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10
 - CI: `.github/workflows/android.yml` runs JVM tests, lint, debug/release APK builds, release AAB packaging, APK signature checks, and artifact upload.
 
-## Current CI status — 2026-11-29
+## Current CI status — 2026-11-30
 
-**CI status: PASSED**
+**CI status: Pending fresh GitHub Actions verification (not CI-green on the latest commit)**
 
-Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. The 20-test JVM suite, lint, debug/release APK builds, release AAB, both APK signature checks, and artifact upload all completed successfully. See [run #12](https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930) and [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). CI used an ephemeral test certificate; production signing and physical-device testing remain separate checks.
+- **Historical green baseline:** Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b` with the earlier 20-test suite ([run #12](https://github.com/dvs-studio/seamless-cam/actions/runs/46263774930)). That historical run does **not** verify subsequent source changes.
+- **Latest implemented work (pending Android CI):** Fixed CI #17 `test22` seam/signed-gradient QA regression, implemented shared Capture & Edit non-destructive transforms (`ImageTransformEngine`), applied the supplied Stonehenge "S" app logo, added aspect-preserving GLES2 uploads & Pause/Inspect zoom-out coverage, and completed **unrestricted multi-format Edit image decoding** (`test34`, 34 pure-JVM tests total).
+- Full chronological history of every user request and design decision is recorded in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md). For AI coding agents, see [AGENTS.md](AGENTS.md), [AI_STUDIO_HANDOFF.md](AI_STUDIO_HANDOFF.md), [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md), and [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md).
 
-For AI coding agents, start with [AGENTS.md](AGENTS.md) and follow [AI_STUDIO_HANDOFF.md](AI_STUDIO_HANDOFF.md) for the repository access and task handoff procedure. See [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) for reproducible validation.
-
-
-## Current repair handoff
-
-The next priority is the logo that the user supplied, robust phone-gallery import, persistent active-image WIP, paused inspection zoom-out, final-preview/PBR seam parity, responsive 2D/3D previews and PBR pre-tiling. The current GL uploader also stretches non-square textures.
-
-The source audit, file-by-file recommendations, implementation sequence, regression tests and Android build constraints are in [RECOVERY_AND_REPAIR_PLAN.md](docs/RECOVERY_AND_REPAIR_PLAN.md). These are outstanding recommendations, not completed source fixes.

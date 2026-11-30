@@ -67,6 +67,53 @@ data class CropSpec(
 )
 
 @Serializable
+enum class TransformFillPolicy(val label: String) {
+    COVER_FILL("Cover"),
+    FIT_MIRROR("Fit Mirror"),
+    FIT_CLAMP("Edge Clamp")
+}
+
+@Serializable
+data class ImageTransformSpec(
+    val scale: Float = 1.0f,
+    val rotationDegrees: Float = 0.0f,
+    val offsetX: Float = 0.0f,
+    val offsetY: Float = 0.0f,
+    val pivotX: Float = 0.5f,
+    val pivotY: Float = 0.5f,
+    val fillPolicy: TransformFillPolicy = TransformFillPolicy.COVER_FILL
+) {
+    val isIdentity: Boolean
+        get() = kotlin.math.abs(scale - 1.0f) < 1e-4f &&
+            kotlin.math.abs(normalizeAngleDegrees(rotationDegrees)) < 1e-3f &&
+            kotlin.math.abs(offsetX) < 1e-4f &&
+            kotlin.math.abs(offsetY) < 1e-4f
+
+    fun clamped(): ImageTransformSpec = copy(
+        scale = scale.coerceIn(0.25f, 4.0f),
+        rotationDegrees = normalizeAngleDegrees(rotationDegrees),
+        offsetX = offsetX.coerceIn(-1.0f, 1.0f),
+        offsetY = offsetY.coerceIn(-1.0f, 1.0f),
+        pivotX = pivotX.coerceIn(0.0f, 1.0f),
+        pivotY = pivotY.coerceIn(0.0f, 1.0f)
+    )
+
+    fun rotatedBy90(deltaTurns: Int): ImageTransformSpec =
+        copy(rotationDegrees = normalizeAngleDegrees(rotationDegrees + deltaTurns * 90.0f)).clamped()
+
+    companion object {
+        fun normalizeAngleDegrees(degrees: Float): Float {
+            if (!degrees.isFinite()) return 0.0f
+            var d = ((degrees % 360.0f) + 360.0f) % 360.0f
+            if (d > 180.0f) d -= 360.0f
+            if (kotlin.math.abs(d + 180.0f) < 1e-4f) d = 180.0f
+            if (kotlin.math.abs(d) < 1e-4f) d = 0.0f
+            return d
+        }
+    }
+}
+
+@Serializable
 data class SeamlessParams(
     val curlFrequency: Float = 2.0f,
     val curlIntensity: Float = 0.0f,
@@ -320,7 +367,8 @@ data class MaterialSettingsPackage(
     val cropSpec: CropSpec,
     val seamlessParams: SeamlessParams,
     val pbrSettings: PbrMaterialSettings,
-    val exportedAtEpochMs: Long
+    val exportedAtEpochMs: Long,
+    val transformSpec: ImageTransformSpec = ImageTransformSpec()
 )
 
 @Serializable
@@ -333,7 +381,8 @@ data class SavedProjectRecord(
     val cropSpec: CropSpec,
     val seamlessParams: SeamlessParams,
     val pbrSettings: PbrMaterialSettings,
-    val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE
+    val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE,
+    val transformSpec: ImageTransformSpec = ImageTransformSpec()
 )
 
 @Serializable
@@ -368,6 +417,8 @@ data class WipManifest(
     val pbrUvTiling: Float = 1.0f,
     val mirrorX: Boolean = false,
     val mirrorY: Boolean = false,
+    val captureTransformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val editTransformSpec: ImageTransformSpec = ImageTransformSpec(),
     val isProcessingInProgress: Boolean = false,
     val updatedAtEpochMs: Long = System.currentTimeMillis()
 )

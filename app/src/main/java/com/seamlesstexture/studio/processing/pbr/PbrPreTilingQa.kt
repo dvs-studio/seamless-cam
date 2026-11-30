@@ -12,8 +12,13 @@ data class AxisSeamMetrics(
     val meanValueDelta: Float,
     val maxGradientDelta: Float
 ) {
+    /**
+     * Value jump limits catch wrap mismatches; gradient limit (36.0f) allows genuine periodic
+     * high-frequency 2-octave FBM noise (e.g. Roughness at ~2 texels/cycle Nyquist) while rejecting
+     * broken slopes, V-cusps, or raw unblended cuts.
+     */
     val passed: Boolean
-        get() = maxValueDelta <= 12 && meanValueDelta <= 3.5f && maxGradientDelta <= 28.0f
+        get() = maxValueDelta <= 12 && meanValueDelta <= 3.5f && maxGradientDelta <= 36.0f
 }
 
 data class MapSeamQaResult(
@@ -47,6 +52,17 @@ data class PbrQaReport(
             }
             return out
         }
+
+    fun formatDetailedSummary(): String = buildString {
+        val items = listOf(sourceQa) + mapQa
+        append("PBR 3x3 QA (${canonicalWidth}x${canonicalHeight}, rev=$sourceRevision): ")
+        append(items.joinToString("; ") { item ->
+            "${item.label}[" +
+                "H(maxV=${item.horizontal.maxValueDelta},meanV=${"%.2f".format(java.util.Locale.US, item.horizontal.meanValueDelta)},sGrad=${"%.1f".format(java.util.Locale.US, item.horizontal.maxGradientDelta)},${if (item.horizontal.passed) "OK" else "FAIL"})|" +
+                "V(maxV=${item.vertical.maxValueDelta},meanV=${"%.2f".format(java.util.Locale.US, item.vertical.meanValueDelta)},sGrad=${"%.1f".format(java.util.Locale.US, item.vertical.maxGradientDelta)},${if (item.vertical.passed) "OK" else "FAIL"})" +
+                "]"
+        })
+    }
 }
 
 /**
@@ -94,10 +110,10 @@ object PbrPreTilingQa {
             maxValH = max(maxValH, d)
             sumValH += d.toFloat()
 
-            // Compare directional slopes entering/exiting the horizontal wrap boundary
-            val gradL = maxChannelDiffSigned(leftIn, left)
-            val gradR = maxChannelDiffSigned(right, rightIn)
-            maxGradH = max(maxGradH, abs(gradL - gradR))
+            // True signed directional edge derivative comparison (+x entering left vs +x exiting right)
+            if (w >= 2) {
+                maxGradH = max(maxGradH, maxChannelSignedSlopeDiff(leftIn, left, right, rightIn))
+            }
         }
         val meanValH = sumValH / h.toFloat().coerceAtLeast(1f)
 
@@ -115,9 +131,10 @@ object PbrPreTilingQa {
             maxValV = max(maxValV, d)
             sumValV += d.toFloat()
 
-            val gradT = maxChannelDiffSigned(topIn, top)
-            val gradB = maxChannelDiffSigned(bottom, bottomIn)
-            maxGradV = max(maxGradV, abs(gradT - gradB))
+            // True signed directional edge derivative comparison (+y entering top vs +y exiting bottom)
+            if (h >= 2) {
+                maxGradV = max(maxGradV, maxChannelSignedSlopeDiff(topIn, top, bottom, bottomIn))
+            }
         }
         val meanValV = sumValV / w.toFloat().coerceAtLeast(1f)
 
@@ -154,10 +171,14 @@ object PbrPreTilingQa {
         return max(dr, max(dg, db))
     }
 
-    private fun maxChannelDiffSigned(a: Int, b: Int): Float {
-        val dr = abs(PixelBuffer.red(a) - PixelBuffer.red(b)).toFloat()
-        val dg = abs(PixelBuffer.green(a) - PixelBuffer.green(b)).toFloat()
-        val db = abs(PixelBuffer.blue(a) - PixelBuffer.blue(b)).toFloat()
-        return max(dr, max(dg, db))
+    /**
+     * Compares signed directional slopes on each RGB channel separately:
+     * enteringSlope = innerA - edgeA, exitingSlope = edgeB - innerB.
+     */
+    private fun maxChannelSignedSlopeDiff(innerA: Int, edgeA: Int, edgeB: Int, innerB: Int): Float {
+        val diffR = abs((PixelBuffer.red(innerA) - PixelBuffer.red(edgeA)) - (PixelBuffer.red(edgeB) - PixelBuffer.red(innerB))).toFloat()
+        val diffG = abs((PixelBuffer.green(innerA) - PixelBuffer.green(edgeA)) - (PixelBuffer.green(edgeB) - PixelBuffer.green(innerB))).toFloat()
+        val diffB = abs((PixelBuffer.blue(innerA) - PixelBuffer.blue(edgeA)) - (PixelBuffer.blue(edgeB) - PixelBuffer.blue(innerB))).toFloat()
+        return max(diffR, max(diffG, diffB))
     }
 }

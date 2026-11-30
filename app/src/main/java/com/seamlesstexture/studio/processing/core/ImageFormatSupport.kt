@@ -14,9 +14,12 @@ enum class DetectedImageFormat(
     WEBP("WebP", "webp", 24),
     GIF("GIF", "gif", 24),
     BMP("BMP", "bmp", 24),
+    ICO("ICO", "ico", 24),
+    WBMP("WBMP", "wbmp", 24),
+    TIFF("TIFF/DNG", "tif", 24),
     HEIF("HEIF/HEIC", "heic", 28),
     AVIF("AVIF", "avif", 31),
-    UNKNOWN("Unknown", "img", Int.MAX_VALUE);
+    UNKNOWN("Platform Image", "img", 24);
 
     fun isPlatformDecodeLikelySupported(sdkInt: Int): Boolean = sdkInt >= minRecommendedApiForPlatformDecoder
 }
@@ -64,6 +67,25 @@ object ImageFormatInspector {
         ) {
             return DetectedImageFormat.BMP
         }
+        // Windows ICO / CUR magic bytes: 00 00 01 00 (or 02 00)
+        if (headerBytes.size >= 4 &&
+            headerBytes[0] == 0x00.toByte() &&
+            headerBytes[1] == 0x00.toByte() &&
+            (headerBytes[2] == 0x01.toByte() || headerBytes[2] == 0x02.toByte()) &&
+            headerBytes[3] == 0x00.toByte()
+        ) {
+            return DetectedImageFormat.ICO
+        }
+        // TIFF / DNG little-endian (II 42 00) or big-endian (MM 00 42)
+        if (headerBytes.size >= 4 &&
+            ((headerBytes[0] == 'I'.code.toByte() && headerBytes[1] == 'I'.code.toByte() &&
+                headerBytes[2] == 0x2A.toByte() && headerBytes[3] == 0x00.toByte()) ||
+                (headerBytes[0] == 'M'.code.toByte() && headerBytes[1] == 'M'.code.toByte() &&
+                    headerBytes[2] == 0x00.toByte() && headerBytes[3] == 0x2A.toByte()))
+        ) {
+            return DetectedImageFormat.TIFF
+        }
+        // ISO BMFF / HEIF / AVIF box ('ftyp' at byte 4)
         if (headerBytes.size >= 12 &&
             headerBytes[4] == 'f'.code.toByte() &&
             headerBytes[5] == 't'.code.toByte() &&
@@ -72,16 +94,34 @@ object ImageFormatInspector {
         ) {
             val brand = String(headerBytes, 8, 4, Charsets.US_ASCII)
             return when (brand) {
-                "avif", "avis" -> DetectedImageFormat.AVIF
-                "heic", "heix", "hevc", "hevx", "mif1", "msf1" -> DetectedImageFormat.HEIF
+                "avif", "avis", "av01" -> DetectedImageFormat.AVIF
+                "heic", "heix", "hevc", "hevx", "heif", "heim", "heis", "mif1", "msf1" -> DetectedImageFormat.HEIF
                 else -> classifyByMimeFallback(mimeType)
             }
         }
         return classifyByMimeFallback(mimeType)
     }
 
+    fun resolveFormatWithDecoderMime(
+        initial: DetectedImageFormat,
+        decoderMime: String?
+    ): DetectedImageFormat {
+        if (initial != DetectedImageFormat.UNKNOWN) return initial
+        return classifyByMimeFallback(decoderMime)
+    }
+
+    /**
+     * Never block platform decoder probing solely from header/MIME/filename inspection:
+     * Android's ImageDecoder / BitmapFactory (and OEM codecs) support additional formats and
+     * extensionless or misnamed files. Actual unsupported/corrupt files fail cleanly during decode.
+     */
+    fun shouldAttemptPlatformDecode(@Suppress("UNUSED_PARAMETER") format: DetectedImageFormat, @Suppress("UNUSED_PARAMETER") sdkInt: Int): Boolean = true
+
     private fun classifyByMimeFallback(mimeType: String?): DetectedImageFormat {
         val m = mimeType?.lowercase()?.trim() ?: return DetectedImageFormat.UNKNOWN
+        if (m.isEmpty() || m == "application/octet-stream" || m == "*/*") {
+            return DetectedImageFormat.UNKNOWN
+        }
         return when {
             m.contains("jpeg") || m.contains("jpg") -> DetectedImageFormat.JPEG
             m.contains("png") -> DetectedImageFormat.PNG
@@ -90,6 +130,9 @@ object ImageFormatInspector {
             m.contains("avif") -> DetectedImageFormat.AVIF
             m.contains("gif") -> DetectedImageFormat.GIF
             m.contains("bmp") -> DetectedImageFormat.BMP
+            m.contains("icon") || m.contains("ico") -> DetectedImageFormat.ICO
+            m.contains("wbmp") -> DetectedImageFormat.WBMP
+            m.contains("tiff") || m.contains("dng") -> DetectedImageFormat.TIFF
             else -> DetectedImageFormat.UNKNOWN
         }
     }
@@ -97,11 +140,11 @@ object ImageFormatInspector {
     fun unsupportedReasonOrNull(format: DetectedImageFormat, sdkInt: Int): String? {
         return when {
             format == DetectedImageFormat.UNKNOWN ->
-                "Unrecognized or corrupted image container."
+                "Unrecognized or corrupted image stream."
             format == DetectedImageFormat.HEIF && sdkInt < 28 ->
-                "HEIF/HEIC images require Android 9 (API 28) or higher on this device."
+                "HEIF/HEIC decoding failed; full platform support requires Android 9 (API 28) or higher."
             format == DetectedImageFormat.AVIF && sdkInt < 31 ->
-                "AVIF images require Android 12 (API 31) or higher on this device."
+                "AVIF decoding failed; full platform support requires Android 12 (API 31) or higher."
             else -> null
         }
     }

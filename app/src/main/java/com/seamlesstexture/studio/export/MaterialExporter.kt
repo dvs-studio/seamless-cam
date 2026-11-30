@@ -11,6 +11,7 @@ import com.seamlesstexture.studio.model.AlbedoFormat
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.ExportConfig
 import com.seamlesstexture.studio.model.ExportResolution
+import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.MaterialSettingsPackage
 import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PbrMaterialSettings
@@ -146,6 +147,7 @@ class MaterialExporter(private val context: Context) {
         seamlessParams: SeamlessParams,
         pbrSettings: PbrMaterialSettings,
         resolution: ExportResolution,
+        transformSpec: ImageTransformSpec = ImageTransformSpec(),
         onProgress: (Float) -> Unit
     ): Pair<PixelBuffer, GeneratedPbrSet> {
         val (outW, outH) = resolveTargetDimensions(fullSource.width, fullSource.height, cropSpec, resolution)
@@ -155,7 +157,8 @@ class MaterialExporter(private val context: Context) {
             params = seamlessParams,
             targetWidth = outW,
             targetHeight = outH,
-            onProgress = { p -> onProgress(p * 0.5f) }
+            onProgress = { p -> onProgress(p * 0.5f) },
+            transformSpec = transformSpec
         )
         val pbrSet = PbrPipeline.generateAll(
             seamlessBase = seamlessBase,
@@ -173,6 +176,7 @@ class MaterialExporter(private val context: Context) {
         cropSpec: CropSpec,
         seamlessParams: SeamlessParams,
         pbrSettings: PbrMaterialSettings,
+        transformSpec: ImageTransformSpec = ImageTransformSpec(),
         onProgress: (Float) -> Unit
     ) {
         val (seamlessBase, pbrSet) = buildFullResolutionPbrSet(
@@ -181,6 +185,7 @@ class MaterialExporter(private val context: Context) {
             seamlessParams = seamlessParams,
             pbrSettings = pbrSettings,
             resolution = config.resolution,
+            transformSpec = transformSpec,
             onProgress = { p -> onProgress(p * 0.75f) }
         )
 
@@ -216,7 +221,8 @@ class MaterialExporter(private val context: Context) {
                     cropSpec = cropSpec,
                     seamlessParams = seamlessParams,
                     pbrSettings = pbrSettings,
-                    exportedAtEpochMs = System.currentTimeMillis()
+                    exportedAtEpochMs = System.currentTimeMillis(),
+                    transformSpec = transformSpec
                 )
             )
         } else {
@@ -233,6 +239,7 @@ class MaterialExporter(private val context: Context) {
         cropSpec: CropSpec,
         seamlessParams: SeamlessParams,
         pbrSettings: PbrMaterialSettings,
+        transformSpec: ImageTransformSpec = ImageTransformSpec(),
         onProgress: (Float) -> Unit
     ): String {
         val safeName = sanitizeFilename(config.materialName)
@@ -249,7 +256,7 @@ class MaterialExporter(private val context: Context) {
             val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Failed to create Downloads entry.")
             resolver.openOutputStream(itemUri)?.use { out ->
-                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, onProgress)
+                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, transformSpec, onProgress)
             }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
@@ -263,7 +270,7 @@ class MaterialExporter(private val context: Context) {
             ).apply { mkdirs() }
             val dest = File(dir, zipName)
             FileOutputStream(dest).use { out ->
-                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, onProgress)
+                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, transformSpec, onProgress)
             }
             return dest.absolutePath
         }

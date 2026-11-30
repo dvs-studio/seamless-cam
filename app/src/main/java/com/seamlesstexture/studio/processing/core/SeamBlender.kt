@@ -172,7 +172,7 @@ object SeamBlender {
 
         // Blend high-frequency detail tightly right on the seam boundary so interior texture stays crisp
         val detailBand = if (bands >= 3) bandFraction * 0.35f else bandFraction * 0.25f
-        applyToroidalCrossFade(highR, highG, highB, w, h, bandFraction = detailBand, strength = 0.8f, softness = softness)
+        applyToroidalCrossFade(highR, highG, highB, w, h, bandFraction = detailBand, strength = 1.0f, softness = softness)
 
         for (i in 0 until w * h) {
             r[i] = lowR[i] + highR[i]

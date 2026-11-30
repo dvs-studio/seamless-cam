@@ -8,6 +8,7 @@ import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.CameraSettingsState
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.HeightParams
+import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.MaterialSettingsPackage
 import com.seamlesstexture.studio.model.MetallicParams
 import com.seamlesstexture.studio.model.NormalConvention
@@ -17,12 +18,15 @@ import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.PbrMaterialSettings
 import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.RoughnessParams
+import com.seamlesstexture.studio.model.SavedProjectRecord
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.TransformFillPolicy
 import com.seamlesstexture.studio.model.WipManifest
 import com.seamlesstexture.studio.model.WipStage
 import com.seamlesstexture.studio.processing.core.CropEngine
 import com.seamlesstexture.studio.processing.core.DetectedImageFormat
 import com.seamlesstexture.studio.processing.core.ImageFormatInspector
+import com.seamlesstexture.studio.processing.core.ImageTransformEngine
 import com.seamlesstexture.studio.processing.core.PeriodicDeformation
 import com.seamlesstexture.studio.processing.core.PixelBuffer
 import com.seamlesstexture.studio.processing.core.RevisionGuard
@@ -36,6 +40,8 @@ import com.seamlesstexture.studio.processing.pbr.PbrPipeline
 import com.seamlesstexture.studio.processing.pbr.PbrPreTilingQa
 import com.seamlesstexture.studio.processing.pbr.RoughnessMapGenerator
 import com.seamlesstexture.studio.storage.AtomicFileStore
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,7 +53,12 @@ import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipInputStream
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 class SeamlessStudioTestSuite {
 
@@ -494,7 +505,10 @@ class SeamlessStudioTestSuite {
             canonicalTile = canonical,
             pbrSet = pbrSet
         )
-        assertTrue("Canonical Level 5 base + all 5 PBR maps must pass 3x3 QA (${qaReport.failedItems})", qaReport.allPassed)
+        assertTrue(
+            "Canonical Level 5 base + all 5 PBR maps must pass 3x3 QA (${qaReport.failedItems}) | ${qaReport.formatDetailedSummary()}",
+            qaReport.allPassed
+        )
     }
 
     @Test
@@ -645,4 +659,356 @@ class SeamlessStudioTestSuite {
         assertEquals(null, ImageFormatInspector.unsupportedReasonOrNull(DetectedImageFormat.JPEG, sdkInt = 24))
     }
 
+    @Test
+    fun test27_signedGradientQaDetectsVcuspsAndPassesSmoothSlopes() {
+        val w = 32
+        val h = 32
+
+        // 1. Periodic smooth wave with identical signed derivative across both X and Y wraps -> MUST PASS
+        val smoothPixels = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val u = (x.toFloat() + 0.5f) / w.toFloat()
+                val v = (y.toFloat() + 0.5f) / h.toFloat()
+                val valLum = (128.0 + 70.0 * sin(2.0 * PI * u) + 30.0 * cos(2.0 * PI * v)).toInt().coerceIn(0, 255)
+                smoothPixels[y * w + x] = PixelBuffer.argb(255, valLum, valLum, valLum)
+            }
+        }
+        val smoothQa = PbrPreTilingQa.evaluateBuffer("SmoothPeriodic", null, PixelBuffer(w, h, smoothPixels))
+        assertTrue(
+            "True periodic smooth wave must pass signed-gradient QA (H=${smoothQa.horizontal}, V=${smoothQa.vertical})",
+            smoothQa.passed
+        )
+
+        // 2. V-cusp seam: opposite boundary pixels match identically (maxValueDelta == 0)
+        //    but inward slopes reverse sign (+42 entering left vs -42 exiting right).
+        //    Unsigned abs gradient diff would have returned 0 and missed this; true signed slope catches 84!
+        val vCuspH = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val distEdge = min(x, w - 1 - x)
+                val c = (60 + distEdge * 42).coerceIn(0, 255)
+                vCuspH[y * w + x] = PixelBuffer.argb(255, c, c, c)
+            }
+        }
+        val vCuspHReport = PbrPreTilingQa.evaluateBuffer("VCuspH", null, PixelBuffer(w, h, vCuspH))
+        assertEquals(0, vCuspHReport.horizontal.maxValueDelta)
+        assertTrue(
+            "Symmetric V-cusp must produce large signed gradient delta (${vCuspHReport.horizontal.maxGradientDelta})",
+            vCuspHReport.horizontal.maxGradientDelta > 60f
+        )
+        assertFalse("Horizontal V-cusp must fail QA despite zero value delta", vCuspHReport.horizontal.passed)
+
+        // 3. Vertical axis V-cusp check
+        val vCuspV = IntArray(w * h)
+        for (y in 0 until h) {
+            val distY = min(y, h - 1 - y)
+            val c = (50 + distY * 45).coerceIn(0, 255)
+            for (x in 0 until w) {
+                vCuspV[y * w + x] = PixelBuffer.argb(255, c, c, c)
+            }
+        }
+        val vCuspVReport = PbrPreTilingQa.evaluateBuffer("VCuspV", null, PixelBuffer(w, h, vCuspV))
+        assertEquals(0, vCuspVReport.vertical.maxValueDelta)
+        assertFalse("Vertical V-cusp must fail QA despite zero value delta", vCuspVReport.vertical.passed)
+
+        // 4. Equal-value kink where only Green channel slope reverses
+        val rgbKink = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val g = when (x) {
+                    0, w - 1 -> 120
+                    1 -> 150 // slope +30
+                    w - 2 -> 145 // exiting slope -25 => signed diff = 55
+                    else -> 130
+                }
+                rgbKink[y * w + x] = PixelBuffer.argb(255, 128, g, 128)
+            }
+        }
+        val rgbKinkReport = PbrPreTilingQa.evaluateBuffer("RgbKink", null, PixelBuffer(w, h, rgbKink))
+        assertEquals(0, rgbKinkReport.horizontal.maxValueDelta)
+        assertFalse("Channel-specific signed slope kink must fail QA", rgbKinkReport.horizontal.passed)
+    }
+
+    @Test
+    fun test28_pbrGeneratorsPreserveDimensionsRevisionAndNeverConsume3x3Atlas() {
+        val raw = createSyntheticSplitPattern(120, 90)
+        val canonical = SeamlessProcessor.process(
+            source = raw,
+            cropSpec = CropSpec(aspectRatio = AspectRatioOption.RATIO_4_3),
+            params = SeamlessParams(seamBlendLevel = 5, seed = 88L),
+            targetWidth = 96,
+            targetHeight = 72
+        )
+        val pbrSet = PbrPipeline.generateAll(canonical, PbrMaterialSettings(), seed = 88L)
+        val qaReport = PbrPreTilingQa.evaluatePbrSet(sourceRevision = 42L, canonicalTile = canonical, pbrSet = pbrSet)
+
+        assertEquals(42L, qaReport.sourceRevision)
+        assertEquals(96, qaReport.canonicalWidth)
+        assertEquals(72, qaReport.canonicalHeight)
+        listOf(pbrSet.albedo, pbrSet.normal, pbrSet.displacement, pbrSet.roughness, pbrSet.metallic).forEach { map ->
+            assertEquals(96, map.width)
+            assertEquals(72, map.height)
+        }
+
+        // Verify 3x3 atlas is a distinct display-only derivative and was NOT passed to map generators
+        val atlas = PbrPreTilingQa.build3x3Atlas(canonical, maxLongSide = 768)
+        assertEquals(288, atlas.width)
+        assertEquals(216, atlas.height)
+        val atlasPbr = PbrPipeline.generateAll(atlas, PbrMaterialSettings(), seed = 88L)
+        assertFalse(atlasPbr.roughness.width == pbrSet.roughness.width)
+        assertFalse(atlasPbr.normal.height == pbrSet.normal.height)
+    }
+
+    @Test
+    fun test29_imageTransformIdentityDeterminismAndShift() {
+        val src = createSyntheticSlopePattern(64, 48)
+        val id = ImageTransformSpec()
+        val outId = ImageTransformEngine.applyTransform(src, id)
+        assertArrayEquals(src.pixels, outId.pixels)
+
+        val xform = ImageTransformSpec(
+            scale = 1.35f,
+            rotationDegrees = 27.5f,
+            offsetX = 0.14f,
+            offsetY = -0.09f,
+            fillPolicy = TransformFillPolicy.COVER_FILL
+        )
+        val run1 = ImageTransformEngine.applyTransform(src, xform)
+        val run2 = ImageTransformEngine.applyTransform(src, xform)
+        assertArrayEquals(run1.pixels, run2.pixels)
+        assertEquals(src.width, run1.width)
+        assertEquals(src.height, run1.height)
+        assertFalse("Non-identity transform must alter pixel output", run1.pixels.contentEquals(src.pixels))
+    }
+
+    @Test
+    fun test30_imageTransformRotationsZeroBlackCornersAndCoverScale() {
+        val w = 120
+        val h = 80
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val r = (70 + (x * 140) / w).coerceIn(60, 220)
+                val g = (80 + (y * 130) / h).coerceIn(60, 220)
+                pixels[y * w + x] = PixelBuffer.argb(255, r, g, 140)
+            }
+        }
+        val src = PixelBuffer(w, h, pixels)
+        val angles = listOf(-90f, 90f, 180f, 33f, -47.5f)
+
+        for (angle in angles) {
+            val coverSpec = ImageTransformSpec(
+                scale = 1.0f,
+                rotationDegrees = angle,
+                fillPolicy = TransformFillPolicy.COVER_FILL
+            )
+            // Corner sample check: analytical cover scale keeps all four corners in [0, 1]
+            listOf(0.001f to 0.001f, 0.999f to 0.001f, 0.001f to 0.999f, 0.999f to 0.999f).forEach { (u, v) ->
+                val sample = ImageTransformEngine.mapCanvasToSourceUv(u, v, w, h, coverSpec)
+                assertTrue("COVER_FILL corner ($u,$v) at $angle deg must stay inside source bounds", sample.isInsideBounds)
+            }
+
+            for (policy in TransformFillPolicy.entries) {
+                val spec = ImageTransformSpec(scale = 0.75f, rotationDegrees = angle, fillPolicy = policy)
+                val transformed = ImageTransformEngine.applyTransform(src, spec)
+                assertEquals(w, transformed.width)
+                assertEquals(h, transformed.height)
+                for (px in transformed.pixels) {
+                    val a = (px ushr 24) and 0xFF
+                    val r = PixelBuffer.red(px)
+                    val g = PixelBuffer.green(px)
+                    assertEquals("Alpha must remain opaque (255) under $policy at $angle", 255, a)
+                    assertTrue("Zero dark corner artifact allowed under $policy at $angle (r=$r,g=$g)", r >= 58 && g >= 58)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun test31_imageTransformPreservesAspectWithoutStretching() {
+        val w = 160
+        val h = 100
+        val pixels = IntArray(w * h)
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val radius = 24f
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dist = kotlin.math.hypot((x - cx).toDouble(), (y - cy).toDouble())
+                val v = if (dist <= radius) 230 else 40
+                pixels[y * w + x] = PixelBuffer.argb(255, v, v, v)
+            }
+        }
+        val src = PixelBuffer(w, h, pixels)
+
+        for (angle in listOf(90f, 38f)) {
+            val rotated = ImageTransformEngine.applyTransform(
+                src,
+                ImageTransformSpec(scale = 1.0f, rotationDegrees = angle, fillPolicy = TransformFillPolicy.FIT_CLAMP)
+            )
+            var minX = w
+            var maxX = -1
+            var minY = h
+            var maxY = -1
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    if (PixelBuffer.red(rotated.getWrapped(x, y)) > 150) {
+                        minX = min(minX, x)
+                        maxX = max(maxX, x)
+                        minY = min(minY, y)
+                        maxY = max(maxY, y)
+                    }
+                }
+            }
+            val spanX = maxX - minX
+            val spanY = maxY - minY
+            assertTrue("Rotated circle must keep equal horizontal and vertical spans (angle=$angle, spanX=$spanX, spanY=$spanY)", abs(spanX - spanY) <= 2)
+        }
+    }
+
+    @Test
+    fun test32_transformedCanonicalEndToEndSeamAndSinglePassFidelity() {
+        val src = createSyntheticSplitPattern(140, 100)
+        val xform = ImageTransformSpec(
+            scale = 1.15f,
+            rotationDegrees = 37f,
+            offsetX = 0.05f,
+            offsetY = -0.04f,
+            fillPolicy = TransformFillPolicy.COVER_FILL
+        )
+        val crop = CropSpec(aspectRatio = AspectRatioOption.RATIO_4_3, zoom = 1.1f)
+        val params = SeamlessParams(
+            curlIntensity = 0.25f,
+            noiseAmount = 0.15f,
+            seamBlendLevel = 5,
+            blendWidth = 0.28f,
+            seed = 314L
+        )
+        val canonical = SeamlessProcessor.process(
+            source = src,
+            cropSpec = crop,
+            params = params,
+            targetWidth = 96,
+            targetHeight = 72,
+            transformSpec = xform
+        )
+        assertEquals(96, canonical.width)
+        assertEquals(72, canonical.height)
+
+        // Level 5 boundary equality invariant must hold after user transform
+        for (y in 0 until canonical.height) {
+            assertEquals(
+                PixelBuffer.red(canonical.getWrapped(0, y)),
+                PixelBuffer.red(canonical.getWrapped(canonical.width - 1, y))
+            )
+        }
+        val pbrSet = PbrPipeline.generateAll(canonical, PbrMaterialSettings(), seed = 314L)
+        val qa = PbrPreTilingQa.evaluatePbrSet(7L, canonical, pbrSet)
+        assertTrue("Transformed canonical + PBR must pass QA (${qa.formatDetailedSummary()})", qa.allPassed)
+
+        // Single-pass applyTransformAndCrop should preserve higher contrast on fine checkerboard than 2-pass resampling
+        val checker = IntArray(64 * 64) { idx ->
+            val x = idx % 64
+            val y = idx / 64
+            val c = if (((x / 2) + (y / 2)) % 2 == 0) 240 else 15
+            PixelBuffer.argb(255, c, c, c)
+        }
+        val checkerBuf = PixelBuffer(64, 64, checker)
+        val singlePass = ImageTransformEngine.applyTransformAndCrop(checkerBuf, xform, crop, 48, 36)
+        val twoPass = CropEngine.applyCrop(ImageTransformEngine.applyTransform(checkerBuf, xform), crop, 48, 36)
+        assertEquals(48, singlePass.width)
+        assertEquals(36, singlePass.height)
+        assertFalse("Single-pass resampling should avoid intermediate blur loss", singlePass.pixels.contentEquals(twoPass.pixels))
+    }
+
+    @Test
+    fun test33_transformPersistenceRoundTripAndRevisionGuard() {
+        val tempDir = Files.createTempDirectory("seamless_xform_wip").toFile()
+        try {
+            val capXform = ImageTransformSpec(scale = 1.4f, rotationDegrees = -90f, offsetX = 0.1f, offsetY = -0.2f, fillPolicy = TransformFillPolicy.FIT_MIRROR)
+            val editXform = ImageTransformSpec(scale = 0.85f, rotationDegrees = 42.5f, offsetX = -0.15f, offsetY = 0.12f, fillPolicy = TransformFillPolicy.FIT_CLAMP)
+            val manifest = WipManifest(
+                projectId = "proj-xform",
+                sourceRevision = 5L,
+                cropRevision = 8L,
+                seamlessRevision = 9L,
+                pbrRevision = 10L,
+                stage = WipStage.CROPPING,
+                materialTitle = "RotatedSlate",
+                originalFilename = "slate.png",
+                detectedFormat = "PNG",
+                originalSourceFileName = "wip_slate.png",
+                sourceWidth = 800,
+                sourceHeight = 600,
+                captureTransformSpec = capXform,
+                editTransformSpec = editXform
+            )
+            AtomicFileStore.saveWipManifest(tempDir, manifest)
+            val loaded = AtomicFileStore.loadWipManifest(tempDir)
+            assertNotNull(loaded)
+            assertEquals(capXform, loaded?.captureTransformSpec)
+            assertEquals(editXform, loaded?.editTransformSpec)
+
+            val savedRecord = SavedProjectRecord(
+                id = "saved-xform",
+                name = "SavedRotatedSlate",
+                updatedAtEpochMs = 1_700_000_000_000L,
+                sourceWidth = 800,
+                sourceHeight = 600,
+                cropSpec = CropSpec(aspectRatio = AspectRatioOption.RATIO_4_3),
+                seamlessParams = SeamlessParams(),
+                pbrSettings = PbrMaterialSettings(),
+                transformSpec = editXform
+            )
+            val jsonFmt = Json { ignoreUnknownKeys = true }
+            val decodedRecord = jsonFmt.decodeFromString<SavedProjectRecord>(jsonFmt.encodeToString(savedRecord))
+            assertEquals(editXform, decodedRecord.transformSpec)
+
+            val guard0 = RevisionGuard(sourceRevision = 2L, cropRevision = 3L, seamlessRevision = 4L, pbrRevision = 4L)
+            val guardAfterTransform = guard0.nextCrop()
+            assertTrue(guardAfterTransform.cropRevision > guard0.cropRevision)
+            assertFalse(guardAfterTransform.matchesCanonical(guard0.sourceRevision, guardAfterTransform.seamlessRevision))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun test34_unrestrictedFormatInspectionIgnoresExtensionAndWrongMime() {
+        val ico = byteArrayOf(0x00, 0x00, 0x01, 0x00)
+        val tiffLe = byteArrayOf('I'.code.toByte(), 'I'.code.toByte(), 0x2A, 0x00)
+        val tiffBe = byteArrayOf('M'.code.toByte(), 'M'.code.toByte(), 0x00, 0x2A)
+        val pngMagic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val heifBrand = "\u0000\u0000\u0000\u0018ftypmsf1".toByteArray(Charsets.US_ASCII)
+        val av01Brand = "\u0000\u0000\u0000\u0018ftypav01".toByteArray(Charsets.US_ASCII)
+
+        assertEquals(DetectedImageFormat.ICO, ImageFormatInspector.detectFromHeaderAndMime(ico))
+        assertEquals(DetectedImageFormat.TIFF, ImageFormatInspector.detectFromHeaderAndMime(tiffLe))
+        assertEquals(DetectedImageFormat.TIFF, ImageFormatInspector.detectFromHeaderAndMime(tiffBe))
+        assertEquals(DetectedImageFormat.HEIF, ImageFormatInspector.detectFromHeaderAndMime(heifBrand))
+        assertEquals(DetectedImageFormat.AVIF, ImageFormatInspector.detectFromHeaderAndMime(av01Brand))
+
+        // Misleading or missing MIME type must never override valid magic bytes
+        assertEquals(DetectedImageFormat.PNG, ImageFormatInspector.detectFromHeaderAndMime(pngMagic, "application/octet-stream"))
+        assertEquals(DetectedImageFormat.PNG, ImageFormatInspector.detectFromHeaderAndMime(pngMagic, "text/plain"))
+        assertEquals(DetectedImageFormat.WBMP, ImageFormatInspector.detectFromHeaderAndMime(ByteArray(0), "image/vnd.wap.wbmp"))
+
+        // Unknown header with octet-stream resolves cleanly once decoder reports real MIME
+        val initialUnknown = ImageFormatInspector.detectFromHeaderAndMime(byteArrayOf(1, 2, 3, 4), "application/octet-stream")
+        assertEquals(DetectedImageFormat.UNKNOWN, initialUnknown)
+        assertEquals(
+            DetectedImageFormat.WEBP,
+            ImageFormatInspector.resolveFormatWithDecoderMime(initialUnknown, "image/webp")
+        )
+
+        // Platform decoder probe is never blocked upfront even for UNKNOWN or older-API HEIF/AVIF
+        for (fmt in DetectedImageFormat.entries) {
+            assertTrue("Decoder probe must stay unrestricted for $fmt", ImageFormatInspector.shouldAttemptPlatformDecode(fmt, sdkInt = 24))
+            assertTrue("Decoder probe must stay unrestricted for $fmt", ImageFormatInspector.shouldAttemptPlatformDecode(fmt, sdkInt = 36))
+        }
+    }
+
 }
+
+

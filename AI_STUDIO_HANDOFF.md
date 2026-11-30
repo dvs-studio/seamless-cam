@@ -140,3 +140,14 @@ Implementation contract:
 
 Before editing, inspect the actual source and current WIP/pipeline implementation. Add a pure JVM transform engine and tests first, then wire Capture/Edit and PBR. Test identity, scaling, arbitrary/quarter-turn rotation, non-square and EXIF images, preview/full-resolution alignment, reset/cancel, persistence, stale-result rejection and all-five-map source revision. Update AGENTS.md, IMAGE_PROCESSING.md, DEVELOPMENT.md, PBR_SYSTEM.md, ROADMAP.md and CHANGELOG.md with the implemented status only after verification. Preserve API 24, Kotlin/JVM core separation, GLES2 and the existing build contract. The active test22 failure remains unresolved until a focused diagnostic and passing regression run prove otherwise.
 
+## Update — 2026-11-30 implementation complete pending Android CI
+
+- **Full conversation record:** All user requests, clarifying answers, bug audits, and implementation milestones are logged in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
+- **Implemented repairs & features (now in Kotlin/Compose source):**
+  1. Supplied Stonehenge "S" app logo applied across adaptive/legacy launcher icons, `MainActivity`, and web preview.
+  2. Fixed CI #17 `test22` (`PeriodicDeformation` `wrapEdges` gating + `SeamBlender` `strength = 1.0f` multiscale fix + true signed `maxChannelSignedSlopeDiff` in `PbrPreTilingQa` + `test27`–`test28`).
+  3. Added shared non-destructive `ImageTransformEngine` (`scale`, arbitrary/90° rotation, normalized pan, `TransformFillPolicy`) across Capture (live + frozen + full-res `ImageCapture`), Edit, `SeamlessPreviewRenderer`, `SeamlessProcessor`, `MaterialExporter`, and `WipManifest` (`test29`–`test33`).
+  4. Completed **unrestricted multi-format image import for Edit** regardless of filename, extension, or generic/wrong MIME: `EditScreen` launches `OpenMultipleDocuments(arrayOf("*/*"))` (plus Photo Picker), `BitmapBridge.decodeUriDetailed` spools `content://` URIs once to a seekable temp cache file and tries API 28+ `ImageDecoder` with automatic `BitmapFactory` + single-pass `ExifInterface` fallback, and `ImageFormatInspector.shouldAttemptPlatformDecode(...)` never blocks unknown/extensionless files upfront (`test34`, 34 pure-JVM tests total).
+- **CI status:** Local JDK/Gradle binaries are not present in this container; run `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` on GitHub Actions and verify `apksigner verify` before calling the commit CI-green.
+
+

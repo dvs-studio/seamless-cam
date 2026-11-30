@@ -42,12 +42,14 @@ Preserve minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and Op
 
 ## Added required Capture/Edit capability — manual image adjustment before PBR
 
-- [ ] Support manual scale, rotation (quarter-turn and arbitrary angle) and X/Y repositioning in Capture and Edit before PBR handoff.
-- [ ] Keep the app usable with supported imported images as well as camera captures; do not make transform controls camera-dependent.
-- [ ] Apply Capture adjustments to the full-resolution captured pixels, not only the live preview.
-- [ ] Use a shared non-destructive transform model/engine, explicit rotation bounds and fit/cover policy, immutable original source, WIP persistence and revision invalidation.
-- [ ] Ensure the confirmed transformed canonical CPU tile is the exact common source for all five PBR maps and 3D preview.
-- [ ] Add pure JVM transform tests plus physical-device checks for CameraX alignment, gestures and orientation.
+- [x] Support manual scale, rotation (quarter-turn and arbitrary angle) and X/Y repositioning in Capture and Edit before PBR handoff.
+- [x] Keep the app usable with supported imported images as well as camera captures; do not make transform controls camera-dependent.
+- [x] Support unrestricted Android-viewable multi-format image import in Edit (`OpenMultipleDocuments(arrayOf("*/*"))`, single-open temp spooling, `ImageDecoder` + `BitmapFactory` + single-pass `ExifInterface` fallback, and magic-byte probing regardless of filename/extension/MIME).
+- [x] Apply Capture adjustments to the full-resolution captured pixels, not only the live preview.
+- [x] Use a shared non-destructive transform model/engine, explicit rotation bounds and fit/cover policy, immutable original source, WIP persistence and revision invalidation.
+- [x] Ensure the confirmed transformed canonical CPU tile is the exact common source for all five PBR maps and 3D preview.
+- [x] Add pure JVM regression tests (`test21`–`test34`, 34 tests total, covering `test22`/`test27`–`test28` signed-gradient QA, `test29`–`test33` transforms, and `test34` unrestricted format inspection) plus [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
+- [ ] Run fresh Android CI (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`) and physical-device checks for CameraX alignment, Photo Picker/SAF formats, gestures, and orientation.
 
-This is an addition to the active recovery task, not a replacement for the unresolved test22 PBR QA repair. See AGENTS.md and docs/RECOVERY_AND_REPAIR_PLAN.md for the implementation contract.
+
 

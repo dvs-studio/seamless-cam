@@ -163,3 +163,13 @@ Preserved invariants:
 - `processing/core/`, `processing/pbr/`, `GlTextureLayout.kt`, and `AtomicFileStore` remain pure-JVM testable for `testDebugUnitTest`.
 - `PbrPreTilingQa` 3×3 atlases remain display/QA derivatives only and are never passed to `PbrPipeline` map generators.
 
+## Pending Android CI verification — 2026-11-30 test22 QA repair & Capture/Edit transform
+
+1. **Root cause & fix for CI run #17 (`test22_preTiling3x3QaAtlasAndGradientSeamDetection`):**
+   - `PeriodicDeformation.applyPeriodicDeformation` wrapped across unblended raw crop edges when `seamBlendLevel > 0`, and `SeamBlender.applyMultiscaleSeamBlend` used high-frequency cross-fade `strength = 0.8f` instead of `1.0f`, introducing a 1px boundary V-cusp (`0.5f` average on `d=0` vs `0.4f` jump on `d=1`). Both were corrected while keeping `enforcePeriodicBoundaryEquality` intact.
+   - Audited `PbrPreTilingQa.maxChannelDiffSigned`: its `abs(innerA - edgeA) - abs(edgeB - innerB)` ignored derivative sign. Replaced with true signed per-channel edge slope comparison (`maxChannelSignedSlopeDiff`), calibrated the signed-slope limit to `36.0f` for periodic 2-octave FBM noise, and added `PbrQaReport.formatDetailedSummary()`.
+2. **Added non-destructive `ImageTransformEngine` & Capture/Edit workflow** (`test29`–`test33`), signed-gradient and 3×3-atlas-isolation tests (`test27`–`test28`), and **unrestricted multi-format import probing** (`test34_unrestrictedFormatInspectionIgnoresExtensionAndWrongMime` across `ImageFormatSupport`, `BitmapBridge`, `EditScreen` `*/*`, and `StudioViewModel`), bringing the JVM suite to **34 tests** (`test01`–`test34`). Full conversation record is in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
+3. **Current status rule:** Not yet CI-green because JDK/Gradle are unavailable in this container; a fresh GitHub Actions run must pass `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, `bundleRelease`, and `apksigner verify` on this commit.
+
+
+

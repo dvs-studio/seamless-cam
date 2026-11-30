@@ -70,6 +70,7 @@ Add pure JVM tests to the existing \`testDebugUnitTest\` task for:
 - Cancellation that never returns partial pixels as a completed image.
 - WIP manifest/atomic persistence logic wherever it can remain pure JVM.
 
-Photo Picker/SAF decoder behavior and actual GLSurfaceView lifecycle/context loss need emulator/device verification. The current workflow does not run connectedAndroidTest, so do not claim those are covered by JVM CI.
+Photo Picker/SAF decoder behavior (including `*/*` extensionless/wrong-MIME platform codec coverage) and actual GLSurfaceView lifecycle/context loss need emulator/device verification. The current workflow does not run connectedAndroidTest, so do not claim those are covered by JVM CI. Meanwhile pure-JVM unit tests (`test01`–`test34`, including `test34_unrestrictedFormatInspectionIgnoresExtensionAndWrongMime`) cover processing, transforms, container magic-byte inspection, QA metrics, GL layout math, and WIP persistence.
 
-Preserve the existing workflow, minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and GLES2. Do not introduce a new image codec dependency without separate API compatibility, licence, APK-size and release-package review.
+Preserve the existing workflow, minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and GLES2. Do not introduce a new image codec dependency without separate API compatibility, licence, APK-size and release-package review. Full user-decision history is in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
+

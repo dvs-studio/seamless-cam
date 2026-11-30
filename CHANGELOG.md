@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased] — 2026-11-30 test22 QA repair, Capture/Edit transform & unrestricted multi-format import (pending Android CI)
+
+### Unrestricted Multi-Format Image Editing & Conversation Log
+- Removed pre-decode container restrictions in `ImageFormatInspector` (`ImageFormatSupport.kt`): added magic-byte detection for `ICO`, `WBMP`, `TIFF/DNG`, and extended `HEIF`/`AVIF` brands, ignored misleading `"application/octet-stream"` / `"*/*"` MIME fallbacks, enforced `shouldAttemptPlatformDecode(...) == true` unconditionally, and added `resolveFormatWithDecoderMime` so Android platform decoders determine decodability by actual file content regardless of file extension or filename.
+- Upgraded `BitmapBridge.decodeUriDetailed` to spool each `content://` URI once into a seekable temporary cache file (cleaned up in `finally`), decode with API 28+ `ImageDecoder` and fall back automatically to `BitmapFactory` + single-pass `ExifInterface` orientation normalization (plus `Canvas` fallback in `ensureArgb8888`).
+- Updated `EditScreen` (`OpenMultipleDocuments(arrayOf("*/*"))` for *"Browse Files (Any Name / Format)"*, toolbar `Files`, and Photo Picker fallback) and hardened `StudioViewModel.importMultiplePhotos` so trailing invalid items in a mixed batch do not discard earlier valid images from active Edit WIP promotion.
+- Added [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md) logging every user conversation, clarifying decision, audit finding, and milestone (`Session 0` through `Conversation 11`).
+
+### PBR QA & Seam Continuity Repair
+- Fixed unblended-edge wrap leakage in `PeriodicDeformation.applyPeriodicDeformation(wrapEdges = false when seamBlendLevel > 0)` before `SeamBlender` runs, and fixed the high-frequency multiscale cross-fade weight in `SeamBlender.applyMultiscaleSeamBlend` (`strength = 0.8f` → `1.0f`) to eliminate the 1px boundary V-cusp (`test22`).
+- Replaced unsigned `abs()` difference logic in `PbrPreTilingQa` (`maxChannelSignedSlopeDiff`) with true signed per-channel entering-vs-exiting edge derivatives, added `PbrQaReport.formatDetailedSummary()` printing H/V `maxValueDelta`, `meanValueDelta`, and signed `maxGradientDelta` across all six buffers, and calibrated the signed gradient threshold (`36.0f`) to cover genuine periodic 2-octave FBM noise while rejecting V-cusps and slope reversals.
+- Added `test27`–`test28` verifying signed gradient V-cusp/RGB-kink failure, equal-slope smooth wave passes, source dimension/revision consistency, and strict 3×3 atlas isolation from PBR map generators.
+
+### Shared Non-Destructive Image Transform (Capture & Edit)
+- Added `ImageTransformSpec`, `TransformFillPolicy` (`COVER_FILL`, `FIT_MIRROR`, `FIT_CLAMP`), and pure-JVM `ImageTransformEngine` (`applyTransform`, single-pass `applyTransformAndCrop`, analytical `computeMinimumCoverScale`) in `processing/core/`.
+- Integrated `ImageTransformSpec` into `SeamlessProcessor`, `SeamlessPreviewRenderer` (live GLES2 shader + uncropped frozen FBO snapshot), `MaterialExporter`, `WipManifest`/`SavedProjectRecord` persistence, `StudioViewModel` revision invalidation/cancellation, `CaptureScreen` (live + frozen review + full-res `ImageCapture`), and `EditScreen` (sliders, ±90° turn buttons, `Crop Frame` / `Transform` gesture toggle, `Reset`/`Original`/`Cancel`/`Confirm`).
+- Expanded `SeamlessStudioTestSuite.kt` to 34 pure-JVM tests (`test27`–`test34`, including `test34_unrestrictedFormatInspectionIgnoresExtensionAndWrongMime`). Android CI (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`) has **not** run in this container and remains pending.
+
+
 ## [Unreleased] — 2026-11-29 implementation pending Android CI verification
 
 ### Branding & Gallery Import

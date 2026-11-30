@@ -7,13 +7,19 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.TransformFillPolicy
+import com.seamlesstexture.studio.processing.core.ImageTransformEngine
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 
 /**
  * OpenGL ES 2.0 renderer powering:
@@ -39,6 +45,7 @@ class SeamlessPreviewRenderer(
         val borderOpacity: Float = 0.55f,
         val mirrorX: Boolean = false,
         val mirrorY: Boolean = false,
+        val transformSpec: ImageTransformSpec = ImageTransformSpec(),
         val beforeAfterSplit: Float = 1.0f,
         val sourceAspectRatio: Float = 1.0f
     )
@@ -256,12 +263,14 @@ class SeamlessPreviewRenderer(
         val computedMinRep = PauseInspectState.computeRequiredRepetitionCount(zoom, viewAspect, tileAspect)
         val repCount = if (allowTransform) maxOf(cfg.pauseInspect.repetitionCount, computedMinRep).toFloat() else 3.0f
 
-        val srcAspect = if (usingFrozenFbo) tileAspect else cfg.sourceAspectRatio
-        val cropRect = if (usingFrozenFbo) floatArrayOf(0f, 0f, 1f, 1f) else computeCropRectArray(srcAspect, cfg.cropSpec)
+        val srcAspect = if (usingFrozenFbo) cfg.sourceAspectRatio.coerceAtLeast(0.1f) else cfg.sourceAspectRatio.coerceAtLeast(0.1f)
+        val cropRect = computeCropRectArray(srcAspect, cfg.cropSpec)
         GLES20.glUniform4f(
             GLES20.glGetUniformLocation(program, "uCropRect"),
             cropRect[0], cropRect[1], cropRect[2], cropRect[3]
         )
+
+        uploadTransformUniforms(program, srcAspect, cfg.transformSpec)
 
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uTileSize"), tileWidthNdc, tileHeightNdc)
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uViewportSize"), viewportW.toFloat(), viewportH.toFloat())
@@ -317,11 +326,11 @@ class SeamlessPreviewRenderer(
         GLES20.glUniform1i(GLES20.glGetUniformLocation(cameraProgram, "uTexture"), 0)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(cameraProgram, "uTexMatrix"), 1, false, stMatrix, 0)
 
-        val cropRect = computeCropRectArray(cfg.sourceAspectRatio, cfg.cropSpec)
         GLES20.glUniform4f(
             GLES20.glGetUniformLocation(cameraProgram, "uCropRect"),
-            cropRect[0], cropRect[1], cropRect[2], cropRect[3]
+            0f, 0f, 1f, 1f
         )
+        uploadTransformUniforms(cameraProgram, cfg.sourceAspectRatio.coerceAtLeast(0.1f), ImageTransformSpec())
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uFlipStaticY"), 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uMirrorX"), 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uMirrorY"), 0.0f)
@@ -341,6 +350,32 @@ class SeamlessPreviewRenderer(
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         hasFrozenFboFrame = true
+    }
+
+    private fun uploadTransformUniforms(
+        program: Int,
+        srcAspect: Float,
+        transformSpec: ImageTransformSpec
+    ) {
+        val clamped = transformSpec.clamped()
+        val safeAspect = srcAspect.coerceIn(0.1f, 10f)
+        val approxW = (1000f * safeAspect).toInt().coerceAtLeast(1)
+        val approxH = 1000
+        val effScale = ImageTransformEngine.computeEffectiveScale(approxW, approxH, clamped)
+        val rad = clamped.rotationDegrees * PI / 180.0
+        val cosT = cos(rad).toFloat()
+        val sinT = sin(rad).toFloat()
+        val fillMode = if (clamped.fillPolicy == TransformFillPolicy.FIT_CLAMP) 1.0f else 0.0f
+
+        GLES20.glUniform4f(
+            GLES20.glGetUniformLocation(program, "uUserXform"),
+            effScale, cosT, sinT, clamped.offsetX
+        )
+        GLES20.glUniform4f(
+            GLES20.glGetUniformLocation(program, "uUserXformExtra"),
+            clamped.offsetY, clamped.pivotX, clamped.pivotY, fillMode
+        )
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uSourceAspect"), safeAspect)
     }
 
     private fun createFrozenSnapshotTarget(size: Int) {
@@ -473,6 +508,9 @@ class SeamlessPreviewRenderer(
                 uniform float uMirrorX;
                 uniform float uMirrorY;
                 uniform vec4 uCropRect;
+                uniform vec4 uUserXform;
+                uniform vec4 uUserXformExtra;
+                uniform float uSourceAspect;
                 uniform vec2 uTileSize;
                 uniform vec2 uViewportSize;
                 uniform float uZoom;
@@ -516,11 +554,40 @@ class SeamlessPreviewRenderer(
                     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
                 }
 
+                vec2 applyUserTransformInv(vec2 canvasUvGl) {
+                    vec2 cpuUv = vec2(canvasUvGl.x, 1.0 - canvasUvGl.y);
+                    float effScale = max(0.05, uUserXform.x);
+                    float cosT = uUserXform.y;
+                    float sinT = uUserXform.z;
+                    float offX = uUserXform.w;
+                    float offY = uUserXformExtra.x;
+                    float pivX = uUserXformExtra.y;
+                    float pivY = uUserXformExtra.z;
+                    float fillMode = uUserXformExtra.w;
+
+                    float dx = (cpuUv.x - pivX - offX) * max(0.001, uSourceAspect);
+                    float dy = (cpuUv.y - pivY - offY);
+
+                    float srcDx = (dx * cosT + dy * sinT) / effScale;
+                    float srcDy = (-dx * sinT + dy * cosT) / effScale;
+
+                    vec2 rawCpu = vec2(pivX + (srcDx / max(0.001, uSourceAspect)), pivY + srcDy);
+                    vec2 resolvedCpu;
+                    if (fillMode > 0.5) {
+                        resolvedCpu = clamp(rawCpu, 0.0, 1.0);
+                    } else {
+                        vec2 m = mod(rawCpu, 2.0);
+                        resolvedCpu = mix(m, 2.0 - m, step(1.0, m));
+                    }
+                    return vec2(resolvedCpu.x, 1.0 - resolvedCpu.y);
+                }
+
                 vec4 sampleCropped(vec2 tileUv) {
-                    vec2 clampedUv = fract(tileUv);
-                    if (uMirrorX > 0.5) clampedUv.x = 1.0 - clampedUv.x;
-                    if (uMirrorY > 0.5) clampedUv.y = 1.0 - clampedUv.y;
-                    vec2 srcUv = uCropRect.xy + clampedUv * uCropRect.zw;
+                    vec2 croppedUv = fract(tileUv);
+                    vec2 xformedUv = uCropRect.xy + croppedUv * uCropRect.zw;
+                    vec2 srcUv = applyUserTransformInv(xformedUv);
+                    if (uMirrorX > 0.5) srcUv.x = 1.0 - srcUv.x;
+                    if (uMirrorY > 0.5) srcUv.y = 1.0 - srcUv.y;
                     $sampleExpression
                     return texture2D(uTexture, transformed.xy);
                 }

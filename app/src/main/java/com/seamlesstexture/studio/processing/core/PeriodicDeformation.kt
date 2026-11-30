@@ -58,6 +58,7 @@ object PeriodicDeformation {
     fun applyPeriodicDeformation(
         source: PixelBuffer,
         params: SeamlessParams,
+        wrapEdges: Boolean = true,
         onProgress: ((Float) -> Unit)? = null,
         isCancelled: (() -> Boolean)? = null
     ): PixelBuffer {
@@ -77,7 +78,11 @@ object PeriodicDeformation {
             for (x in 0 until w) {
                 val u = (x + 0.5f) / w.toFloat()
                 val offset = computePeriodicOffset(u, v, params)
-                out[y * w + x] = source.samplePeriodicBilinear(u + offset.du, v + offset.dv)
+                out[y * w + x] = if (wrapEdges) {
+                    source.samplePeriodicBilinear(u + offset.du, v + offset.dv)
+                } else {
+                    source.sampleClampedBilinear(u + offset.du, v + offset.dv)
+                }
             }
             if (y % 16 == 0) {
                 onProgress?.invoke((y + 1).toFloat() / h.toFloat())

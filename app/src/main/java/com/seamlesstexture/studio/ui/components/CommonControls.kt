@@ -37,7 +37,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.RotateLeft
+import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,8 +81,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.seamlesstexture.studio.gl.SeamlessPreviewRenderer
 import com.seamlesstexture.studio.model.AspectRatioOption
+import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.TransformFillPolicy
 import com.seamlesstexture.studio.ui.theme.StudioColors
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -745,3 +750,191 @@ fun SeamlessEnginePanel(
         )
     }
 }
+
+@Composable
+fun ImageTransformControlsPanel(
+    transformSpec: ImageTransformSpec,
+    collapsible: Boolean = false,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {},
+    onUpdateTransform: ((ImageTransformSpec) -> ImageTransformSpec) -> Unit,
+    onRotate90: (Int) -> Unit,
+    onResetTransform: () -> Unit,
+    title: String = "Image Transform",
+    modifier: Modifier = Modifier
+) {
+    val summaryText = if (transformSpec.isIdentity) {
+        "1.00× • 0° • ${transformSpec.fillPolicy.label}"
+    } else {
+        "${String.format(Locale.US, "%.2fx", transformSpec.scale)} • ${String.format(Locale.US, "%+.0f°", transformSpec.rotationDegrees)} • ${transformSpec.fillPolicy.label}"
+    }
+
+    Surface(
+        color = StudioColors.SurfaceGraphite,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(
+            1.dp,
+            if (!transformSpec.isIdentity) StudioColors.AccentCyan.copy(alpha = 0.7f) else StudioColors.BorderSubtle
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (collapsible) Modifier.clickable { onToggleExpanded() } else Modifier)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = if (transformSpec.isIdentity) StudioColors.TextMuted else StudioColors.AccentCyan,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = title,
+                        color = StudioColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = summaryText,
+                        color = if (transformSpec.isIdentity) StudioColors.TextMuted else StudioColors.AccentCyan,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (collapsible) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = "Toggle $title",
+                        tint = StudioColors.AccentCyan
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = !collapsible || expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TransformFillPolicy.entries.forEach { policy ->
+                            val selected = transformSpec.fillPolicy == policy
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onUpdateTransform { it.copy(fillPolicy = policy) } },
+                                label = { Text(policy.label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioColors.AccentCyan.copy(alpha = 0.2f),
+                                    selectedLabelColor = StudioColors.AccentCyan,
+                                    containerColor = StudioColors.SurfaceElevated,
+                                    labelColor = StudioColors.TextMuted
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = StudioColors.BorderSubtle,
+                                    selectedBorderColor = StudioColors.AccentCyan
+                                )
+                            )
+                        }
+                    }
+
+                    PrecisionSliderRow(
+                        label = "Image Scale",
+                        value = transformSpec.scale,
+                        valueRange = 0.35f..3.0f,
+                        valueFormatter = { String.format(Locale.US, "%.2fx", it) },
+                        onValueChange = { s -> onUpdateTransform { it.copy(scale = s) } },
+                        onReset = { onUpdateTransform { it.copy(scale = 1.0f) } }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onRotate90(-1) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Icon(Icons.Default.RotateLeft, contentDescription = "Rotate -90°", modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("-90°", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        }
+                        OutlinedButton(
+                            onClick = { onRotate90(1) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Icon(Icons.Default.RotateRight, contentDescription = "Rotate +90°", modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("+90°", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        }
+                        OutlinedButton(
+                            onClick = onResetTransform,
+                            enabled = !transformSpec.isIdentity || transformSpec.fillPolicy != TransformFillPolicy.COVER_FILL,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.weight(1f).height(30.dp)
+                        ) {
+                            Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Reset Transform", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    PrecisionSliderRow(
+                        label = "Rotation Angle",
+                        value = transformSpec.rotationDegrees,
+                        valueRange = -180f..180f,
+                        valueFormatter = { String.format(Locale.US, "%+.1f°", it) },
+                        onValueChange = { deg -> onUpdateTransform { it.copy(rotationDegrees = deg) } },
+                        onReset = { onUpdateTransform { it.copy(rotationDegrees = 0f) } }
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrecisionSliderRow(
+                            label = "Offset X",
+                            value = transformSpec.offsetX,
+                            valueRange = -0.6f..0.6f,
+                            valueFormatter = { String.format(Locale.US, "%+.2f", it) },
+                            onValueChange = { ox -> onUpdateTransform { it.copy(offsetX = ox) } },
+                            onReset = { onUpdateTransform { it.copy(offsetX = 0f) } },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PrecisionSliderRow(
+                            label = "Offset Y",
+                            value = transformSpec.offsetY,
+                            valueRange = -0.6f..0.6f,
+                            valueFormatter = { String.format(Locale.US, "%+.2f", it) },
+                            onValueChange = { oy -> onUpdateTransform { it.copy(offsetY = oy) } },
+                            onReset = { onUpdateTransform { it.copy(offsetY = 0f) } },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

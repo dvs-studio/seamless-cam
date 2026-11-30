@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
@@ -16,6 +17,7 @@ import com.seamlesstexture.studio.processing.core.DetectedImageFormat
 import com.seamlesstexture.studio.processing.core.ImageFormatInspector
 import com.seamlesstexture.studio.processing.core.PixelBuffer
 import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -95,103 +97,119 @@ object BitmapBridge {
     ): ImageDecodeResult {
         val name = queryDisplayName(context, uri)
         val resolver = context.contentResolver
-        val format = try {
-            inspectUriFormat(context, uri)
-        } catch (se: SecurityException) {
-            return ImageDecodeResult.Failure(name, DetectedImageFormat.UNKNOWN, "Read access denied for $name.")
-        } catch (t: Throwable) {
-            return ImageDecodeResult.Failure(name, DetectedImageFormat.UNKNOWN, "Unable to read $name (${t.message ?: "provider error"}).")
-        }
-
-        val unsupported = ImageFormatInspector.unsupportedReasonOrNull(format, Build.VERSION.SDK_INT)
-        if (unsupported != null) {
-            return ImageDecodeResult.Failure(name, format, unsupported)
-        }
-
+        val providerMime = runCatching { resolver.getType(uri) }.getOrNull()
         val effectiveMaxSide = if (supports4096Export(context)) maxLongSide else maxLongSide.coerceAtMost(2048)
 
-        // API 28+: ImageDecoder handles EXIF automatically once and decodes HEIF/AVIF where platform codecs exist
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                var origW = 0
-                var origH = 0
-                val source = ImageDecoder.createSource(resolver, uri)
-                val bmp = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    origW = info.size.width
-                    origH = info.size.height
-                    val longSide = max(origW, origH)
-                    if (longSide > effectiveMaxSide && longSide > 0) {
-                        val scale = effectiveMaxSide.toFloat() / longSide.toFloat()
-                        decoder.setTargetSize(
-                            max(1, (origW * scale).roundToInt()),
-                            max(1, (origH * scale).roundToInt())
-                        )
+        // Spool URI stream ONCE to a seekable temp cache file so one-shot ContentProviders,
+        // non-seekable pipes, and extensionless/misnamed files decode cleanly across ImageDecoder,
+        // BitmapFactory, and ExifInterface.
+        val tempFile = File.createTempFile("sts_import_", ".tmp", context.cacheDir)
+        try {
+            val bytesCopied = try {
+                resolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        input.copyTo(output)
                     }
-                }
-                val argb = ensureArgb8888(bmp)
-                return ImageDecodeResult.Success(
-                    bitmap = argb,
-                    format = format,
-                    displayName = name,
-                    originalWidth = if (origW > 0) origW else argb.width,
-                    originalHeight = if (origH > 0) origH else argb.height
-                )
+                } ?: return ImageDecodeResult.Failure(name, DetectedImageFormat.UNKNOWN, "Cannot open input stream for $name.")
+            } catch (se: SecurityException) {
+                return ImageDecodeResult.Failure(name, DetectedImageFormat.UNKNOWN, "Read access denied for $name.")
             } catch (t: Throwable) {
-                return ImageDecodeResult.Failure(
-                    name,
-                    format,
-                    "Failed to decode ${format.label} image \"$name\": ${t.message ?: "unsupported or corrupted stream"}."
-                )
+                return ImageDecodeResult.Failure(name, DetectedImageFormat.UNKNOWN, "Unable to read $name (${t.message ?: "provider error"}).")
             }
-        }
 
-        // API 24-27: BitmapFactory + single-pass EXIF normalization
-        return try {
+            if (bytesCopied <= 0L) {
+                return ImageDecodeResult.Failure(name, DetectedImageFormat.UNKNOWN, "\"$name\" is empty (0 bytes).")
+            }
+
+            val header = ByteArray(32)
+            val headerCount = runCatching {
+                tempFile.inputStream().use { it.read(header) }
+            }.getOrDefault(0).coerceAtLeast(0)
+            var format = ImageFormatInspector.detectFromHeaderAndMime(header.copyOf(headerCount), providerMime)
+
+            var decoderFailureMsg: String? = null
+
+            // Attempt 1 (API 28+): ImageDecoder handles EXIF automatically once and decodes
+            // JPEG, PNG, WebP (still/animated), GIF, BMP, HEIF/HEIC, AVIF, DNG, ICO, etc.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    var origW = 0
+                    var origH = 0
+                    var infoMime: String? = null
+                    val source = ImageDecoder.createSource(tempFile)
+                    val bmp = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        origW = info.size.width
+                        origH = info.size.height
+                        infoMime = info.mimeType
+                        val longSide = max(origW, origH)
+                        if (longSide > effectiveMaxSide && longSide > 0) {
+                            val scale = effectiveMaxSide.toFloat() / longSide.toFloat()
+                            decoder.setTargetSize(
+                                max(1, (origW * scale).roundToInt()),
+                                max(1, (origH * scale).roundToInt())
+                            )
+                        }
+                    }
+                    val argb = ensureArgb8888(bmp)
+                    val resolvedFormat = ImageFormatInspector.resolveFormatWithDecoderMime(format, infoMime)
+                    return ImageDecodeResult.Success(
+                        bitmap = argb,
+                        format = resolvedFormat,
+                        displayName = name,
+                        originalWidth = if (origW > 0) origW else argb.width,
+                        originalHeight = if (origH > 0) origH else argb.height
+                    )
+                } catch (t: Throwable) {
+                    decoderFailureMsg = t.message
+                }
+            }
+
+            // Attempt 2 (API 24-27 baseline + fallback for API 28+ formats handled by BitmapFactory/OEM codecs)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: return ImageDecodeResult.Failure(name, format, "Cannot open input stream for $name.")
+            BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
+            format = ImageFormatInspector.resolveFormatWithDecoderMime(format, bounds.outMimeType)
 
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                return ImageDecodeResult.Failure(name, format, "Corrupted or unsupported ${format.label} image.")
-            }
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                var sampleSize = 1
+                val longSide = max(bounds.outWidth, bounds.outHeight)
+                while (longSide / (sampleSize * 2) >= effectiveMaxSide) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val decoded = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOpts)
+                if (decoded != null) {
+                    val orientation = runCatching {
+                        ExifInterface(tempFile.absolutePath).getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        )
+                    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-            var sampleSize = 1
-            val longSide = max(bounds.outWidth, bounds.outHeight)
-            while (longSide / (sampleSize * 2) >= effectiveMaxSide) {
-                sampleSize *= 2
-            }
-
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val decoded = resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return ImageDecodeResult.Failure(name, format, "Decoder returned empty bitmap for $name.")
-
-            val orientation = runCatching {
-                resolver.openInputStream(uri)?.use { stream ->
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
+                    val oriented = ensureArgb8888(applyExifOrientation(decoded, orientation))
+                    return ImageDecodeResult.Success(
+                        bitmap = oriented,
+                        format = format,
+                        displayName = name,
+                        originalWidth = bounds.outWidth,
+                        originalHeight = bounds.outHeight
                     )
                 }
-            }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+            }
 
-            val oriented = ensureArgb8888(applyExifOrientation(decoded, orientation))
-            ImageDecodeResult.Success(
-                bitmap = oriented,
-                format = format,
-                displayName = name,
-                originalWidth = bounds.outWidth,
-                originalHeight = bounds.outHeight
+            val reason = ImageFormatInspector.unsupportedReasonOrNull(format, Build.VERSION.SDK_INT)
+                ?: decoderFailureMsg
+                ?: "unsupported or corrupted image file"
+            return ImageDecodeResult.Failure(
+                name,
+                format,
+                "Could not decode \"$name\" (${format.label}): $reason"
             )
-        } catch (se: SecurityException) {
-            ImageDecodeResult.Failure(name, format, "Permission denied while reading $name.")
-        } catch (t: Throwable) {
-            ImageDecodeResult.Failure(name, format, "Failed to decode $name: ${t.message ?: "corrupted stream"}")
+        } finally {
+            runCatching { tempFile.delete() }
         }
     }
 
@@ -249,12 +267,15 @@ object BitmapBridge {
 
     private fun ensureArgb8888(bitmap: Bitmap): Bitmap {
         if (bitmap.config == Bitmap.Config.ARGB_8888) return bitmap
-        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        val copy = runCatching { bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
         if (copy != null && copy !== bitmap) {
             bitmap.recycle()
             return copy
         }
-        return bitmap
+        val canvasTarget = Bitmap.createBitmap(bitmap.width.coerceAtLeast(1), bitmap.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        Canvas(canvasTarget).drawBitmap(bitmap, 0f, 0f, null)
+        bitmap.recycle()
+        return canvasTarget
     }
 
     fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {

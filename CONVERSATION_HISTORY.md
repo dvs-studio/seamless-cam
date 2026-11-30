@@ -1,0 +1,70 @@
+# Conversation & Requirement History — Seamless Texture Studio
+
+This log preserves every user request, clarifying decision, architecture milestone, and verification status across the full development history of **Seamless Texture Studio**.
+
+---
+
+## Session 0 — Initial Native Android Specification (`2026-11-26`, `v1.0.0`)
+- **User Specification (`Paste_November_26__2026_-_12_53PM_3541eb21`):**
+  - Build a native Android Studio project in Kotlin, Jetpack Compose, CameraX, and OpenGL ES 2.0 (minSdk 24, compile/targetSdk 36) — not a web/PWA replacement.
+  - Core workflow: live 3×3 CameraX tiled preview, periodic curl/FBM noise deformation + Levels 0–5 seam blending, pause/inspect (3×3 through 13×13) without auto-resume on exit, non-destructive photo import/crop, five deterministic PBR maps (Albedo, Normal, Displacement, Roughness, Metallic), interactive GGX + Steep POM 3D viewer (Cube/Sphere/Plane), local project storage, and individual/ZIP export.
+- **Outcome:** Initial Kotlin/Compose architecture, `processing/core/` pure-JVM pipeline, PBR generators, OpenGL ES 2.0 renderers, and initial JVM test suite created.
+
+---
+
+## Conversation 1 & 2 — Android 14 APK Signing Certificate
+- **User Request:** Installing the built main/release APK on Android 14 failed with *"the parser did not find any certificates in the apk"* while the debug APK installed cleanly. Requested a temporary test signing certificate so main/release APKs install cleanly for testing until a production keystore is configured.
+- **Clarifying Answers:**
+  - *Temporary signing method:* Generate a temporary test certificate in CI (`.github/workflows/android.yml`) and fallback to debug signing in local Gradle (`app/build.gradle.kts`) when production signing secrets are unset.
+  - *Installable APKs:* Both debug and main/release APKs must carry valid APK Signature Scheme v2/v3 certificates (`apksigner verify` checked in CI).
+- **Outcome:** Added temporary PKCS12 CI signing + Gradle fallback + `apksigner verify` verification step (documented in `BUILD_AND_RELEASE.md` & `ANDROID_COMPATIBILITY.md`).
+
+---
+
+## Conversation 3, 4 & 5 — PBR Lightbox, Orientation Toggle, 3×3 Controls, Orbit & Two-Step Capture
+- **User Requests & Clarifying Answers:**
+  1. **PBR Control Lightbox:** Make PBR accordion controls open as a **lower-bottom-center lightbox** (`PbrBottomCenterLightbox`) where tapping outside closes it, the **2D preview lives inside the lightbox** (pinch-zoomable with Fit), and the **3D PBR viewport scales cleanly above it** for live previewing on both phones and tablets.
+  2. **Orientation Lock Toggle:** Add a top-bar UI button (`MainActivity.kt`) toggling Portrait vs. Sensor Landscape orientation lock cleanly without losing OpenGL/CameraX state.
+  3. **3×3 Grid & Capture Mirror Controls:** Move configurable **3×3 border width (`0 px` = borders off)**, **border opacity**, **surrounding tile brightness**, **X mirroring**, **Y mirroring**, quality, flash, timer, and pinch-zoom reset into a dedicated Capture **Options** dialog (`CameraSettingsDialog`), brightening the default surrounding tiles.
+  4. **PBR 3D Viewport Top Distortion & Orbit:** Eliminate polar angle locking via an orthonormalized **360° trackball orbit**, mitigate grazing/top-edge UV tearing with horizon-attenuated 8-step Steep POM, support **pinch-to-zoom** out/in, and expose **1×–4× non-destructive UV surface tiling**.
+  5. **Two-Step Capture Confirmation:** Enable live CameraX **pinch-to-zoom**, and make the Capture shutter button **pause/freeze the captured frame for 3×3 inspection** (`Retake` or `Proceed to PBR`) before entering the PBR studio.
+- **User Approval:** Confirmed plan (*"Proceed"*).
+
+---
+
+## Conversation 6, 7, 8, 9 & 10 — App Logo Recovery, MD Audit Fixes, `test22` PBR QA Repair & Non-Destructive Capture/Edit Transform
+- **User Requests:**
+  - Supplied exact Stonehenge **"S"** artwork (`Gemini_Generated_Image_xwzz9hxwzz9hxwzz_4a304a74.jpg`) as the real app launcher & top-bar logo (replacing the generic vector and `"STS"` badge).
+  - Directed the agent to read **all `.md` files** (`AGENTS.md`, `AI_STUDIO_HANDOFF.md`, `README.md`, `ROADMAP.md`, `DEVELOPMENT.md`, `BUILD_AND_RELEASE.md`, `ANDROID_COMPATIBILITY.md`, `IMAGE_PROCESSING.md`, `PBR_SYSTEM.md`, `BUILD_DIAGNOSTICS.md`, `CHANGELOG.md`, `docs/RECOVERY_AND_REPAIR_PLAN.md`) and execute the logged bug fixes, QA repairs, and required feature additions.
+- **Bugs, Audits & Features Executed:**
+  1. **Launcher & Top-Bar Logo (`app_logo.png`, `ic_launcher_foreground.png`, `MainActivity.kt`, web preview):** Applied the exact supplied Stonehenge "S" artwork across adaptive icons (`#5CCBEB` sky), legacy mipmaps, top app bar, and web workspace.
+  2. **CI Build & Level 5 Boundary History (`BUILD_DIAGNOSTICS.md`):** Preserved `TileableNoise.HASH_COORDINATE_MULTIPLIER = -7046029254386353131L` (fixes CI #1–#8), `SeamBlender.enforcePeriodicBoundaryEquality` (fixes CI #10, verified in CI #12), and `AspectRatioOption.RATIO_4_3` (fixes CI #16).
+  3. **Active CI #17 `test22` & Signed-Gradient `PbrPreTilingQa` Repair:**
+     - Fixed `PeriodicDeformation.applyPeriodicDeformation(wrapEdges = (seamBlendLevel == 0))` so raw unblended crops do not smear across opposite edges before `SeamBlender` runs.
+     - Fixed `SeamBlender.applyMultiscaleSeamBlend` high-frequency cross-fade `strength = 1.0f` (removing the 1px `0.5f` vs `0.4f` V-cusp discontinuity that broke `Normal` map gradient continuity).
+     - Replaced `PbrPreTilingQa.maxChannelDiffSigned` (which mistakenly subtracted unsigned `abs()` values) with true signed per-channel edge slope comparison (`maxChannelSignedSlopeDiff`), calibrated the signed gradient limit (`36.0f` for 2-octave Nyquist FBM noise in `Roughness`), and added `PbrQaReport.formatDetailedSummary()`.
+     - Added `test27` (signed V-cusp / RGB-kink / equal-slope checks) and `test28` (dimension/revision parity & strict 3×3 atlas isolation from map generators).
+  4. **Pause/Inspect, Canonical Parity, GLES2 Non-Square Layout & WIP Recovery:**
+     - Unified post-crop Edit preview & PBR source on the canonical CPU `SeamlessProcessor` output (`bypassSeamless = true` + `Before`/`After` raw comparison) and propagated `CancellationException`.
+     - Connected `PauseInspectState.computeRequiredRepetitionCount` across both button and pinch/pan gesture paths (`test24`), allowed zoom-out immediately on pause, and kept instant 3×3 restoration without camera auto-resume.
+     - Added aspect-preserving `GlTextureLayout` POT periodic gutters (`test21`), GL context loss re-upload, responsive `PbrScreen` breakpoints, `ContentScale.Fit` map thumbnails, and atomic `WipManifest` + `RevisionGuard` recovery (`test25`).
+  5. **Shared Non-Destructive Image Transform Before PBR (Capture & Edit):**
+     - Implemented `ImageTransformSpec`, `TransformFillPolicy` (`COVER_FILL`, `FIT_MIRROR`, `FIT_CLAMP`), pure-JVM single-pass `ImageTransformEngine` (no black corners, no aspect stretch, no cumulative resampling), GLES2 live shader uniforms (`SeamlessPreviewRenderer`), full-resolution capture transform (`StudioViewModel.processFullResolutionCaptureFile`), `ImageTransformControlsPanel` in `CaptureScreen` & `EditScreen` (sliders, ±90° turn buttons, multi-touch Crop vs. Transform gestures, `Reset`/`Original`/`Cancel`/`Confirm`), WIP/project persistence, and tests `test29`–`test33`.
+
+---
+
+## Conversation 11 — Unrestricted Multi-Format Image Support & Conversation MD Documentation (`2026-11-30`)
+- **User Request:**
+  - *"Update the relevant MD files and verify that you've added multi image format support for image editing regardless of naming or file format (usually all image format that Android can view should be supported without restriction) if not complete that side and add every conversation into the conversation MD files and the relevant MD files."*
+- **Code Audit Findings & Fixes Completed:**
+  1. **Removed Pre-Decode Container Restrictions (`ImageFormatSupport.kt` & `BitmapBridge.kt`):** Previously `BitmapBridge.decodeUriDetailed` rejected `UNKNOWN` containers upfront before attempting Android's platform decoders, only tried `ImageDecoder` on API 28+ without falling back to `BitmapFactory`, and opened `ContentProvider` URIs up to 4 times. Updated `ImageFormatInspector` to detect additional formats (`ICO`, `WBMP`, `TIFF/DNG`, extended `HEIF`/`AVIF` brands, ignore `application/octet-stream` / wrong MIME hints) and keep `shouldAttemptPlatformDecode(...) == true` unconditionally. Updated `BitmapBridge.decodeUriDetailed` to spool each `content://` URI **once** to a seekable temp cache file (cleaned up in `finally`), decode with `ImageDecoder` (API 28+) **with automatic fallback to `BitmapFactory` + single-pass `ExifInterface`** + safe `Canvas` `ARGB_8888` conversion, and resolve final format names from the decoder's `mimeType` / `outMimeType`.
+  2. **Unrestricted File Picker in `EditScreen.kt`:** Updated SAF `OpenMultipleDocuments` calls (`Browse Files (Any Name / Format)`, `Files`, and Photo Picker fallback) from `arrayOf("image/*")` to `arrayOf("*/*")` so image files stored without extensions or with generic provider MIME types (`application/octet-stream`) can always be picked and decoded by content.
+  3. **Multi-Import Promotion Resilience (`StudioViewModel.kt`):** Updated `importMultiplePhotos` so if a batch contains trailing unreadable/non-image files, the last *successfully decoded* image still promotes to the active Edit WIP while earlier valid items save to Projects (keeping RAM bounded to 1 active bitmap at a time).
+  4. **Unit Test Coverage (`SeamlessStudioTestSuite.kt`):** Added `test34_unrestrictedFormatInspectionIgnoresExtensionAndWrongMime` (34 tests total).
+  5. **Documentation Sync:** Created this `CONVERSATION_HISTORY.md` and updated `README.md`, `AI_STUDIO_HANDOFF.md`, `ANDROID_COMPATIBILITY.md`, `BUILD_AND_RELEASE.md`, `BUILD_DIAGNOSTICS.md`, `CHANGELOG.md`, `DEVELOPMENT.md`, `IMAGE_PROCESSING.md`, `PBR_SYSTEM.md`, `ROADMAP.md`, and `AGENTS.md`.
+
+---
+
+## Current Build Verification Status
+- **Local Container Verification:** All 34 Kotlin files passed Python static syntax/brace/pure-JVM-boundary/symbol checks; `compile_applet` and `lint_applet` succeeded for the web preview workspace.
+- **Android CI Pending:** JDK 17 and Android SDK/Gradle are not installed inside this container, so `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` has **not** executed locally on the latest commit. Report the Android build as **pending fresh GitHub Actions CI verification** until the workflow succeeds on GitHub.

@@ -9,7 +9,7 @@
 ## Version-Specific Guards
 
 1. **Camera Permissions**: Runtime `CAMERA` permission requested before CameraX initialization; `android.hardware.camera` is declared `required="false"` so devices lacking a rear camera still install cleanly and can use Edit/PBR workspaces.
-2. **Photo Picker & SAF Fallback**: `EditScreen` checks `ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)` before launching the Android Photo Picker, falling back automatically to `ActivityResultContracts.OpenDocument` on older API 24–29 builds.
+2. **Photo Picker & Unrestricted SAF Multi-File Fallback**: `EditScreen` checks `ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)` for Photo Picker multi-select (`PickMultipleVisualMedia`) and provides `ActivityResultContracts.OpenMultipleDocuments` (`arrayOf("*/*")`) both as a direct *"Browse Files (Any Name / Format)"* action and as the API 24–29 fallback so images stored without file extensions or with generic provider MIME types (`application/octet-stream`) remain selectable.
 3. **Export Storage (MediaStore vs. Legacy)**:
    - API 29+ (`Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q`): Writes PNG/ZIP files via scoped `MediaStore.Images` / `MediaStore.Downloads` with `IS_PENDING` atomic publishing (zero storage permissions required).
    - API 24–28: Supports both Storage Access Framework (`CreateDocument`) and legacy public `Pictures`/`Downloads` output with `maxSdkVersion="28"` manifest declaration.
@@ -27,10 +27,14 @@ Android package upgrades require the installed package and incoming package to b
 Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. It completed the 20-test JVM suite, lint, debug/release APK packaging, release AAB packaging, and `apksigner verify` for both APKs. Both APKs verified with APK Signature Scheme v2. The workflow uploaded eight build/report files (artifact ID `15310509494`, 48,622,813 bytes). This confirms the CI test-signing flow only; the generated certificate is ephemeral and is not a production upgrade identity. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
 
 
-## Image import and GL preview repair boundaries
+## Image import & GLES2 compatibility — implemented architecture (2026-11-30)
 
-Keep minSdk 24 and the Photo Picker/SAF URI grant model. The current Edit screen supports one PickVisualMedia ImageOnly result or one OpenDocument image/*. Its BitmapBridge decoder uses BitmapFactory; that does not guarantee every modern gallery format is supported.
+1. **Unrestricted Multi-Format Decoding (`BitmapBridge` + `ImageFormatInspector`):**
+   - `content://` URIs are spooled **once** to an app-private seekable temp cache file (deleted in `finally`), avoiding multi-open failures on one-shot document/cloud `ContentProvider` streams.
+   - `ImageFormatInspector` identifies magic bytes across JPEG, PNG, WebP, GIF, BMP, ICO, WBMP, HEIF/HEIC, AVIF, and TIFF/DNG while ignoring generic/misleading `"application/octet-stream"` or extension mismatches, and returns `shouldAttemptPlatformDecode(...) == true` unconditionally so any image decodable by Android works regardless of filename or extension.
+   - On API 28+, `BitmapBridge` attempts `ImageDecoder.decodeBitmap` first and **falls back automatically** to `BitmapFactory` + single-pass `ExifInterface` orientation normalization (which is also the primary path on API 24–27). Wide/hardware bitmaps are safely normalized to `ARGB_8888` (with a `Canvas` draw fallback).
+   - Multi-image batches import sequentially into app-private WIP/project storage so RAM remains bounded to one active decoded bitmap at a time; if trailing items fail, the last successfully decoded image still promotes cleanly to Edit.
+2. **Aspect-Preserving GLES2 Textures (`GlTextureLayout`):**
+   - Preserves GLES 2.0 baseline (`glEsVersion="0x00020000"`) without requiring universal NPOT `GL_REPEAT`. Non-square sources fit within runtime `GL_MAX_TEXTURE_SIZE` or use GLES2-safe POT backing with periodic edge gutters and calibrated UV scale/bias (`SeamlessPreviewRenderer` & `PbrMaterialRenderer`), surviving GL context loss via automatic CPU map re-upload.
+3. **Device verification scope:** While pure-JVM tests (`test21`, `test34`) cover layout math and container inspection, Photo Picker/SAF provider quirks, OEM hardware codecs (HEIF/AVIF/DNG), CameraX capture alignment, and physical `GLSurfaceView` context loss still require on-device testing on API 24 and API 34+ hardware. See [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
 
-Use ImageDecoder on API 28+ only for supported platform formats, with a BitmapFactory fallback for API 24–27. Test JPEG, PNG and WebP on the baseline; document HEIF/HEIC and AVIF availability by API/device. Where unsupported on API 24–27, show a clear message or add a justified compatible decoder. Add bounded sequential multi-import; do not load all full-resolution items into RAM. Persist an app-private copy of the active source.
-
-Preserve GLES2. Do not require NPOT repeat universally. The current GL uploader distorts non-square textures to 512×512. Use GL_OES_texture_npot only when the runtime supports the required repeat wrapping; otherwise fit into a GLES2-safe backing allocation with periodic gutters and correct UV scale/bias.

@@ -5,9 +5,9 @@
 Seamless Texture Studio follows unidirectional state flow (`StudioViewModel` -> `StateFlow<StudioUiState>` -> Jetpack Compose screens) backed by decoupled pure-Kotlin processing engines and OpenGL ES 2.0 renderers:
 
 - `model/StudioModels.kt`: immutable serializable states and settings.
-- `processing/core/`: pure JVM-testable pixel pipeline (`PixelBuffer`, `CropEngine`, `TileableNoise`, `PeriodicDeformation`, `SeamBlender`, `SeamlessProcessor`). No Android Bitmap dependency in this package.
+- `processing/core/`: pure JVM-testable pixel pipeline (`PixelBuffer`, `CropEngine`, `ImageTransformEngine`, `ImageFormatInspector`, `TileableNoise`, `PeriodicDeformation`, `SeamBlender`, `SeamlessProcessor`). No Android Bitmap dependency in this package.
 - `processing/pbr/`: pure JVM-testable PBR map generators.
-- `processing/android/BitmapBridge.kt`: EXIF-aware bitmap decoding and PixelBuffer conversion.
+- `processing/android/BitmapBridge.kt`: single-open seekable temp spooling, unrestricted `ImageDecoder` + `BitmapFactory` fallback decoding, single-pass EXIF normalization, and PixelBuffer conversion.
 - `camera/CameraXManager.kt`: CameraX Preview + ImageCapture.
 - `gl/SeamlessPreviewRenderer.kt`: OpenGL ES 2.0 live camera and frozen-frame tiled preview.
 - `gl/PbrMaterialRenderer.kt` and `gl/PbrMeshBuilder.kt`: interactive GGX/POM viewer.
@@ -69,4 +69,7 @@ The current task now includes shared non-destructive image transforms in both Ca
 - On transform edits, invalidate dependent work and reject stale results using the existing revision/request-token architecture.
 
 Implement the transform engine in pure processing/core Kotlin and test it without Android dependencies before Compose integration. Device validation is required for CameraX preview/capture alignment; JVM tests alone cannot establish this.
+
+**2026-11-30 implementation status (pending Android CI):** Both the shared `ImageTransformEngine` workflow (`test29`–`test33`), the `test22` / signed-slope PBR QA repair (`test27`–`test28`), and unrestricted `*/*` + magic-byte-probed multi-format Edit image importing (`test34`, 34 JVM tests total) are now implemented in Kotlin/Compose. Full chronological context is logged in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
+
 

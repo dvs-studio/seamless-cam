@@ -43,3 +43,10 @@ Normalize imported EXIF orientation exactly once. Keep CameraX optical zoom, sen
 
 Required order: original decode → orientation normalization → confirmed user transform → crop/aspect framing → canonical CPU seamless processing → periodic QA → all five PBR maps. If code evidence requires another order, document it and keep Capture/Edit identical. Define rotation bounds and fit/cover/fill behaviour explicitly; preserve aspect, never stretch, and show any crop/fill consequence before confirmation. Persist the transform with WIP and invalidate all downstream artifacts when it changes. See AGENTS.md and docs/RECOVERY_AND_REPAIR_PLAN.md for implementation and regression requirements.
 
+**Implemented architecture (`ImageFormatInspector` + `BitmapBridge` + `ImageTransformEngine` + `SeamlessPreviewRenderer` + `SeamlessProcessor`):**
+- **Unrestricted multi-format import:** `BitmapBridge.decodeUriDetailed` spools any selected `content://` URI once into a seekable cache file, probes container magic bytes via `ImageFormatInspector` (ignoring generic/wrong MIME hints and missing extensions), attempts API 28+ `ImageDecoder` with automatic `BitmapFactory` + single-pass `ExifInterface` fallback, and normalizes to `ARGB_8888`.
+- `ImageTransformSpec` stores `scale`, `rotationDegrees`, `offsetX`, `offsetY`, `pivotX`, `pivotY`, and `TransformFillPolicy` (`COVER_FILL` with analytical minimum cover scale, `FIT_MIRROR` continuous reflection, `FIT_CLAMP` edge clamping).
+- Final CPU rendering composes user transform and `CropSpec` in a single bilinear pass (`ImageTransformEngine.applyTransformAndCrop`) from the EXIF-normalized original source (`wrapEdges = (seamBlendLevel == 0)` in `PeriodicDeformation` and high-frequency `strength = 1.0f` in `SeamBlender` Level 3–5). See [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
+
+
+

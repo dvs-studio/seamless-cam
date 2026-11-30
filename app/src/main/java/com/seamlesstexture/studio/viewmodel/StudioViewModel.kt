@@ -12,6 +12,7 @@ import com.seamlesstexture.studio.model.CameraSettingsState
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.ExportConfig
 import com.seamlesstexture.studio.model.HeightParams
+import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.ImportItemReport
 import com.seamlesstexture.studio.model.MetallicParams
 import com.seamlesstexture.studio.model.NormalParams
@@ -29,6 +30,7 @@ import com.seamlesstexture.studio.model.WorkspaceTab
 import com.seamlesstexture.studio.processing.android.BitmapBridge
 import com.seamlesstexture.studio.processing.android.ImageDecodeResult
 import com.seamlesstexture.studio.processing.core.CropEngine
+import com.seamlesstexture.studio.processing.core.ImageTransformEngine
 import com.seamlesstexture.studio.processing.core.PixelBuffer
 import com.seamlesstexture.studio.processing.core.RevisionGuard
 import com.seamlesstexture.studio.processing.core.SeamlessProcessor
@@ -72,12 +74,19 @@ data class StudioUiState(
     val isAwaitingCaptureConfirmation: Boolean = false,
     val pendingCapturePreviewBitmap: Bitmap? = null,
     val pendingCaptureAspectRatio: Float = 1.0f,
+    val captureTransformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val isCaptureTransformPanelExpanded: Boolean = false,
 
     // Edit workspace state
     val hasImportedSource: Boolean = false,
     val isEditingCrop: Boolean = false,
     val editCropSpec: CropSpec = CropSpec(),
+    val editTransformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val committedEditCropSpec: CropSpec = CropSpec(),
+    val committedEditTransformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val canCancelEditTransform: Boolean = false,
     val editSourcePreviewBitmap: Bitmap? = null,
+    val editTransformedPreviewBitmap: Bitmap? = null,
     val editRawCroppedBitmap: Bitmap? = null,
     val editProcessedPreviewBitmap: Bitmap? = null,
     val editSourceAspectRatio: Float = 1.0f,
@@ -132,11 +141,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var pausedFullResFile: File? = null
     private var pendingCaptureFile: File? = null
     private var editFullResSource: PixelBuffer? = null
+    private var editPreviewBuffer: PixelBuffer? = null
     private var activePbrSource: PixelBuffer? = null
     private var activeSeamlessPreviewBuffer: PixelBuffer? = null
     private var activePbrSet: GeneratedPbrSet? = null
 
     private var importJob: Job? = null
+    private var transformPreviewJob: Job? = null
     private var pbrRegenJob: Job? = null
     private var editPreviewJob: Job? = null
 
@@ -199,22 +210,31 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         activeOriginalFilename = manifest.originalFilename
                         activeDetectedFormat = manifest.detectedFormat
                         editFullResSource = rawBuf
+                        val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(rawBuf), 512)
+                        editPreviewBuffer = BitmapBridge.fromBitmap(previewBufBmp).also { previewBufBmp.recycle() }
                         activePbrSource = rawBuf
 
                         val srcAspect = rawBuf.width.toFloat() / rawBuf.height.toFloat().coerceAtLeast(1f)
                         val (prevW, prevH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 768)
-                        val rawCropped = CropEngine.applyCrop(rawBuf, manifest.cropSpec, prevW, prevH)
+                        val rawCropped = ImageTransformEngine.applyTransformAndCrop(rawBuf, manifest.editTransformSpec, manifest.cropSpec, prevW, prevH)
                         val rawCroppedBmp = BitmapBridge.toBitmap(rawCropped)
 
+                        val (canonW, canonH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024)
                         val canonicalWork = SeamlessProcessor.process(
                             source = rawBuf,
                             cropSpec = manifest.cropSpec,
                             params = manifest.seamlessParams,
-                            targetWidth = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024).first,
-                            targetHeight = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024).second
+                            targetWidth = canonW,
+                            targetHeight = canonH,
+                            transformSpec = manifest.editTransformSpec
                         )
                         activeSeamlessPreviewBuffer = canonicalWork
                         val processedBmp = BitmapBridge.toBitmap(canonicalWork)
+                        val xformedPreviewBmp = if (manifest.editTransformSpec.isIdentity) {
+                            null
+                        } else {
+                            editPreviewBuffer?.let { BitmapBridge.toBitmap(ImageTransformEngine.applyTransform(it, manifest.editTransformSpec)) }
+                        }
 
                         val pbr = PbrPipeline.generateAll(canonicalWork, manifest.pbrSettings, manifest.seamlessParams.seed)
                         activePbrSet = pbr
@@ -237,7 +257,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                                     hasImportedSource = true,
                                     isEditingCrop = manifest.stage == WipStage.CROPPING,
                                     editCropSpec = manifest.cropSpec,
+                                    editTransformSpec = manifest.editTransformSpec,
+                                    committedEditCropSpec = manifest.cropSpec,
+                                    committedEditTransformSpec = manifest.editTransformSpec,
+                                    canCancelEditTransform = manifest.stage != WipStage.CROPPING,
+                                    captureTransformSpec = manifest.captureTransformSpec,
                                     editSourcePreviewBitmap = previewBmp,
+                                    editTransformedPreviewBitmap = xformedPreviewBmp,
                                     editRawCroppedBitmap = rawCroppedBmp,
                                     editProcessedPreviewBitmap = processedBmp,
                                     editSourceAspectRatio = srcAspect,
@@ -338,6 +364,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setCaptureAspectRatio(ratio: AspectRatioOption) {
         _uiState.update { it.copy(cameraSettings = it.cameraSettings.copy(aspectRatio = ratio)) }
+    }
+
+    fun toggleCaptureTransformPanel() {
+        _uiState.update { it.copy(isCaptureTransformPanelExpanded = !it.isCaptureTransformPanelExpanded) }
+    }
+
+    fun updateCaptureTransform(transform: (ImageTransformSpec) -> ImageTransformSpec) {
+        nextCropRevLocked()
+        _uiState.update { state ->
+            state.copy(captureTransformSpec = transform(state.captureTransformSpec).clamped())
+        }
+    }
+
+    fun rotateCapture90(deltaTurns: Int) {
+        updateCaptureTransform { it.rotatedBy90(deltaTurns) }
+    }
+
+    fun resetCaptureTransform() {
+        updateCaptureTransform { ImageTransformSpec() }
     }
 
     fun toggleSeamlessPanel() {
@@ -613,8 +658,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 captureFullResSource = fullBuffer
                 activePbrSource = fullBuffer
                 editFullResSource = fullBuffer
+                val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(fullBuffer), 512)
+                editPreviewBuffer = BitmapBridge.fromBitmap(previewBufBmp).also { previewBufBmp.recycle() }
 
                 val cropSpec = CropSpec(aspectRatio = state.cameraSettings.aspectRatio)
+                val transformSpec = state.captureTransformSpec.clamped()
                 val (workW, workH) = CropEngine.computeTargetDimensions(fullBuffer.width, fullBuffer.height, cropSpec, maxLongSide = 1024)
 
                 val processed = SeamlessProcessor.process(
@@ -624,7 +672,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     targetWidth = workW,
                     targetHeight = workH,
                     onProgress = { p -> _uiState.update { it.copy(busyProgress = p * 0.55f) } },
-                    isCancelled = { !currentGuardSnapshot().matchesSource(rev.sourceRevision) }
+                    isCancelled = { !currentGuardSnapshot().matchesSource(rev.sourceRevision) },
+                    transformSpec = transformSpec
                 )
                 activeSeamlessPreviewBuffer = processed
                 val pbr = PbrPipeline.generateAll(
@@ -637,8 +686,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val thumbs = buildBitmapMap(pbr)
                 val qa = PbrPreTilingQa.evaluatePbrSet(rev.sourceRevision, processed, pbr)
                 val atlases = buildQaAtlasMap(processed, pbr)
-                val rawCroppedBmp = BitmapBridge.toBitmap(CropEngine.applyCrop(fullBuffer, cropSpec, workW, workH))
+                val rawCroppedBmp = BitmapBridge.toBitmap(
+                    ImageTransformEngine.applyTransformAndCrop(fullBuffer, transformSpec, cropSpec, workW, workH)
+                )
                 val processedBmp = BitmapBridge.toBitmap(processed)
+                val srcPreviewBmp = downscaleForPreview(BitmapBridge.toBitmap(fullBuffer), 1200)
+                val xformedPreviewBmp = if (transformSpec.isIdentity) {
+                    null
+                } else {
+                    editPreviewBuffer?.let { BitmapBridge.toBitmap(ImageTransformEngine.applyTransform(it, transformSpec)) }
+                }
 
                 val newId = UUID.randomUUID().toString()
                 val title = "Capture_${SimpleDateFormat("HHmmss", Locale.US).format(Date())}"
@@ -647,6 +704,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
                 if (!currentGuardSnapshot().matchesSource(rev.sourceRevision)) return@launch
 
+                val updatedState = state.copy(
+                    editCropSpec = cropSpec,
+                    editTransformSpec = transformSpec,
+                    committedEditCropSpec = cropSpec,
+                    committedEditTransformSpec = transformSpec
+                )
                 persistWipCheckpoint(
                     projectId = newId,
                     rev = rev,
@@ -654,7 +717,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     title = title,
                     source = fullBuffer,
                     cropSpec = cropSpec,
-                    state = state
+                    state = updatedState
                 )
 
                 withContext(Dispatchers.Main) {
@@ -664,6 +727,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             materialTitle = title,
                             exportConfig = it.exportConfig.copy(materialName = title),
                             editCropSpec = cropSpec,
+                            editTransformSpec = transformSpec,
+                            committedEditCropSpec = cropSpec,
+                            committedEditTransformSpec = transformSpec,
+                            canCancelEditTransform = true,
+                            editSourcePreviewBitmap = srcPreviewBmp,
+                            editTransformedPreviewBitmap = xformedPreviewBmp,
+                            editSourceAspectRatio = fullBuffer.width.toFloat() / fullBuffer.height.toFloat().coerceAtLeast(1f),
                             editRawCroppedBitmap = rawCroppedBmp,
                             editProcessedPreviewBitmap = processedBmp,
                             hasImportedSource = true,
@@ -737,7 +807,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val total = boundedUris.size
             val app = getApplication<Application>()
 
-            var lastSuccessIndex = -1
+            var pendingActiveUri: Uri? = null
+            var pendingActiveResult: ImageDecodeResult.Success? = null
+            var pendingActiveRaw: PixelBuffer? = null
+            var pendingActivePreview: Bitmap? = null
+
+            fun flushPendingToSavedProjects() {
+                val prevResult = pendingActiveResult ?: return
+                val prevRaw = pendingActiveRaw ?: return
+                val prevPreview = pendingActivePreview ?: return
+                val cleanPrevName = prevResult.displayName.substringBeforeLast('.').ifBlank { "ImportedTexture" }
+                val cropSpec = CropSpec(aspectRatio = _uiState.value.cameraSettings.aspectRatio)
+                val savedBmp = BitmapBridge.toBitmap(prevRaw)
+                val rec = SavedProjectRecord(
+                    id = UUID.randomUUID().toString(),
+                    name = cleanPrevName,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                    sourceWidth = prevRaw.width,
+                    sourceHeight = prevRaw.height,
+                    cropSpec = cropSpec,
+                    seamlessParams = _uiState.value.seamlessParams,
+                    pbrSettings = _uiState.value.pbrSettings,
+                    previewGeometry = _uiState.value.previewGeometry
+                )
+                repository.saveProject(rec, savedBmp, prevPreview)
+                savedBmp.recycle()
+                prevPreview.recycle()
+                pendingActiveUri = null
+                pendingActiveResult = null
+                pendingActiveRaw = null
+                pendingActivePreview = null
+            }
+
             for ((index, uri) in boundedUris.withIndex()) {
                 coroutineContext.ensureActive()
                 withContext(Dispatchers.Main) {
@@ -761,85 +862,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                     is ImageDecodeResult.Success -> {
-                        lastSuccessIndex = index
+                        // Persist any earlier candidate to Saved Projects before holding this one (bounds RAM to 1 image)
+                        flushPendingToSavedProjects()
+
                         val bmp = result.bitmap
                         val rawBuffer = BitmapBridge.fromBitmap(bmp)
                         val previewBmp = downscaleForPreview(bmp, 1200)
                         if (previewBmp !== bmp) bmp.recycle()
 
-                        val cleanBaseName = result.displayName.substringBeforeLast('.').ifBlank { "ImportedTexture" }
-                        val isFinalCandidate = index == boundedUris.lastIndex
-
-                        if (!isFinalCandidate) {
-                            // Persist intermediate multi-select items cleanly as local Projects so none are dropped and RAM stays bounded
-                            val cropSpec = CropSpec(aspectRatio = _uiState.value.cameraSettings.aspectRatio)
-                            val savedBmp = BitmapBridge.toBitmap(rawBuffer)
-                            val rec = SavedProjectRecord(
-                                id = UUID.randomUUID().toString(),
-                                name = cleanBaseName,
-                                updatedAtEpochMs = System.currentTimeMillis(),
-                                sourceWidth = rawBuffer.width,
-                                sourceHeight = rawBuffer.height,
-                                cropSpec = cropSpec,
-                                seamlessParams = _uiState.value.seamlessParams,
-                                pbrSettings = _uiState.value.pbrSettings,
-                                previewGeometry = _uiState.value.previewGeometry
-                            )
-                            repository.saveProject(rec, savedBmp, previewBmp)
-                            savedBmp.recycle()
-                            previewBmp.recycle()
-                        } else {
-                            val rev = nextSourceRevLocked()
-                            val wipName = "wip_import_${rev.sourceRevision}.${result.format.extension}"
-                            val storedWipFile = repository.saveWipOriginalStream(wipName) {
-                                app.contentResolver.openInputStream(uri)
-                            } ?: run {
-                                val fallbackBmp = BitmapBridge.toBitmap(rawBuffer)
-                                val savedFallback = repository.saveWipBitmapPng("wip_import_${rev.sourceRevision}.png", fallbackBmp)
-                                fallbackBmp.recycle()
-                                savedFallback
-                            }
-
-                            activeWipOriginalFileName = storedWipFile.name
-                            activeOriginalFilename = result.displayName
-                            activeDetectedFormat = result.format.label
-                            editFullResSource = rawBuffer
-                            activePbrSource = rawBuffer
-
-                            val cropSpec = CropSpec(aspectRatio = _uiState.value.cameraSettings.aspectRatio)
-                            val projectId = UUID.randomUUID().toString()
-                            val aspect = rawBuffer.width.toFloat() / rawBuffer.height.toFloat().coerceAtLeast(1f)
-                            val st = _uiState.value
-                            persistWipCheckpoint(
-                                projectId = projectId,
-                                rev = rev,
-                                stage = WipStage.CROPPING,
-                                title = cleanBaseName,
-                                source = rawBuffer,
-                                cropSpec = cropSpec,
-                                state = st.copy(cameraSettings = st.cameraSettings.copy(mirrorX = false, mirrorY = false))
-                            )
-
-                            withContext(Dispatchers.Main) {
-                                _uiState.update { cur ->
-                                    cur.copy(
-                                        activeTab = WorkspaceTab.EDIT,
-                                        currentProjectId = projectId,
-                                        materialTitle = cleanBaseName,
-                                        exportConfig = cur.exportConfig.copy(materialName = cleanBaseName),
-                                        hasImportedSource = true,
-                                        isEditingCrop = true,
-                                        editCropSpec = cropSpec,
-                                        editSourcePreviewBitmap = previewBmp,
-                                        editRawCroppedBitmap = null,
-                                        editProcessedPreviewBitmap = null,
-                                        editSourceAspectRatio = aspect,
-                                        wipStage = WipStage.CROPPING,
-                                        pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
-                                    )
-                                }
-                            }
-                        }
+                        pendingActiveUri = uri
+                        pendingActiveResult = result
+                        pendingActiveRaw = rawBuffer
+                        pendingActivePreview = previewBmp
 
                         reports += ImportItemReport(
                             displayName = result.displayName,
@@ -851,18 +885,87 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            // If multi-import succeeded earlier but last item failed, activate the last successful decoded item if needed?
-            // Already handled for last element or projects saved above; refresh saved projects if >1 imported.
-            if (total > 1) {
+            val finalUri = pendingActiveUri
+            val finalResult = pendingActiveResult
+            val finalRaw = pendingActiveRaw
+            val finalPreview = pendingActivePreview
+            if (finalUri != null && finalResult != null && finalRaw != null && finalPreview != null) {
+                val cleanBaseName = finalResult.displayName.substringBeforeLast('.').ifBlank { "ImportedTexture" }
+                val rev = nextSourceRevLocked()
+                val wipName = "wip_import_${rev.sourceRevision}.${finalResult.format.extension}"
+                val storedWipFile = repository.saveWipOriginalStream(wipName) {
+                    app.contentResolver.openInputStream(finalUri)
+                } ?: run {
+                    val fallbackBmp = BitmapBridge.toBitmap(finalRaw)
+                    val savedFallback = repository.saveWipBitmapPng("wip_import_${rev.sourceRevision}.png", fallbackBmp)
+                    fallbackBmp.recycle()
+                    savedFallback
+                }
+
+                activeWipOriginalFileName = storedWipFile.name
+                activeOriginalFilename = finalResult.displayName
+                activeDetectedFormat = finalResult.format.label
+                editFullResSource = finalRaw
+                val fastBmp = downscaleForPreview(finalPreview, 512)
+                editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also {
+                    if (fastBmp !== finalPreview) fastBmp.recycle()
+                }
+                activePbrSource = finalRaw
+
+                val cropSpec = CropSpec(aspectRatio = _uiState.value.cameraSettings.aspectRatio)
+                val identityTransform = ImageTransformSpec()
+                val projectId = UUID.randomUUID().toString()
+                val aspect = finalRaw.width.toFloat() / finalRaw.height.toFloat().coerceAtLeast(1f)
+                val st = _uiState.value
+                persistWipCheckpoint(
+                    projectId = projectId,
+                    rev = rev,
+                    stage = WipStage.CROPPING,
+                    title = cleanBaseName,
+                    source = finalRaw,
+                    cropSpec = cropSpec,
+                    state = st.copy(
+                        editTransformSpec = identityTransform,
+                        cameraSettings = st.cameraSettings.copy(mirrorX = false, mirrorY = false)
+                    )
+                )
+
+                withContext(Dispatchers.Main) {
+                    _uiState.update { cur ->
+                        cur.copy(
+                            activeTab = WorkspaceTab.EDIT,
+                            currentProjectId = projectId,
+                            materialTitle = cleanBaseName,
+                            exportConfig = cur.exportConfig.copy(materialName = cleanBaseName),
+                            hasImportedSource = true,
+                            isEditingCrop = true,
+                            editCropSpec = cropSpec,
+                            editTransformSpec = identityTransform,
+                            committedEditCropSpec = cropSpec,
+                            committedEditTransformSpec = identityTransform,
+                            canCancelEditTransform = false,
+                            editSourcePreviewBitmap = finalPreview,
+                            editTransformedPreviewBitmap = null,
+                            editRawCroppedBitmap = null,
+                            editProcessedPreviewBitmap = null,
+                            editSourceAspectRatio = aspect,
+                            wipStage = WipStage.CROPPING,
+                            pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
+                        )
+                    }
+                }
+            }
+
+            val okCount = reports.count { it.succeeded }
+            if (okCount > 1) {
                 refreshSavedProjects()
             }
 
             withContext(Dispatchers.Main) {
-                val okCount = reports.count { it.succeeded }
                 val failMsg = reports.firstOrNull { !it.succeeded }?.message
                 val summary = when {
                     total == 1 && okCount == 1 ->
-                        "Loaded ${reports.first().displayName} (${reports.first().formatLabel}, ${reports.first().message}). Adjust crop and confirm."
+                        "Loaded ${reports.first().displayName} (${reports.first().formatLabel}, ${reports.first().message}). Adjust transform/crop and confirm."
                     total == 1 && okCount == 0 ->
                         failMsg ?: "Could not import image."
                     okCount > 0 ->
@@ -881,10 +984,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
-            if (lastSuccessIndex >= 0 && reports.size > 1) {
-                // Ensure active project list reflects saved batch items
-                refreshSavedProjects()
-            }
         }
     }
 
@@ -902,9 +1001,91 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateEditTransform(transform: (ImageTransformSpec) -> ImageTransformSpec) {
+        val rev = nextCropRevLocked()
+        _uiState.update { state ->
+            state.copy(editTransformSpec = transform(state.editTransformSpec).clamped())
+        }
+        refreshEditTransformOverlayPreview(rev.cropRevision)
+    }
+
+    fun rotateEdit90(deltaTurns: Int) {
+        updateEditTransform { it.rotatedBy90(deltaTurns) }
+    }
+
+    fun resetEditTransform() {
+        updateEditTransform { ImageTransformSpec() }
+    }
+
+    private fun refreshEditTransformOverlayPreview(targetCropRev: Long) {
+        val previewBuf = editPreviewBuffer ?: return
+        val spec = _uiState.value.editTransformSpec.clamped()
+        transformPreviewJob?.cancel()
+        if (spec.isIdentity) {
+            _uiState.update { it.copy(editTransformedPreviewBitmap = null) }
+            return
+        }
+        transformPreviewJob = viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val activeJob = coroutineContext.job
+                val xformed = ImageTransformEngine.applyTransform(
+                    source = previewBuf,
+                    spec = spec,
+                    isCancelled = { !activeJob.isActive || currentGuardSnapshot().cropRevision != targetCropRev }
+                )
+                coroutineContext.ensureActive()
+                if (currentGuardSnapshot().cropRevision != targetCropRev) return@launch
+                val bmp = BitmapBridge.toBitmap(xformed)
+                withContext(Dispatchers.Main) {
+                    if (currentGuardSnapshot().cropRevision != targetCropRev) {
+                        bmp.recycle()
+                        return@withContext
+                    }
+                    _uiState.update { it.copy(editTransformedPreviewBitmap = bmp) }
+                }
+            } catch (_: CancellationException) {
+            }
+        }
+    }
+
     fun resetEditCrop() {
-        nextCropRevLocked()
-        _uiState.update { it.copy(editCropSpec = CropSpec()) }
+        val rev = nextCropRevLocked()
+        _uiState.update {
+            it.copy(
+                editCropSpec = CropSpec(),
+                editTransformSpec = ImageTransformSpec(),
+                editTransformedPreviewBitmap = null
+            )
+        }
+        refreshEditTransformOverlayPreview(rev.cropRevision)
+    }
+
+    fun cancelEditTransformAndCrop() {
+        val rev = nextCropRevLocked()
+        val state = _uiState.value
+        val revertedCrop = state.committedEditCropSpec
+        val revertedTransform = state.committedEditTransformSpec
+        if (state.canCancelEditTransform) {
+            _uiState.update {
+                it.copy(
+                    isEditingCrop = false,
+                    editCropSpec = revertedCrop,
+                    editTransformSpec = revertedTransform,
+                    wipStage = WipStage.SEAMLESS_PREPARED,
+                    pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
+                )
+            }
+            refreshEditTransformOverlayPreview(rev.cropRevision)
+            refreshEditPreviewBuffer()
+        } else {
+            _uiState.update {
+                it.copy(
+                    editCropSpec = revertedCrop,
+                    editTransformSpec = revertedTransform,
+                    editTransformedPreviewBitmap = null
+                )
+            }
+        }
     }
 
     fun returnToOriginalCrop() {
@@ -914,7 +1095,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val closestRatio = AspectRatioOption.entries.minByOrNull {
                 kotlin.math.abs(it.aspectRatio - aspect)
             } ?: AspectRatioOption.SQUARE_1_1
-            state.copy(editCropSpec = CropSpec(aspectRatio = closestRatio, zoom = 1f, panX = 0f, panY = 0f))
+            state.copy(
+                editCropSpec = CropSpec(aspectRatio = closestRatio, zoom = 1f, panX = 0f, panY = 0f),
+                editTransformSpec = ImageTransformSpec(),
+                editTransformedPreviewBitmap = null
+            )
         }
     }
 
@@ -923,6 +1108,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 isEditingCrop = false,
+                committedEditCropSpec = it.editCropSpec,
+                committedEditTransformSpec = it.editTransformSpec,
+                canCancelEditTransform = true,
                 wipStage = WipStage.SEAMLESS_PREPARED,
                 pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
             )
@@ -932,6 +1120,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun reopenEditCrop() {
         editPreviewJob?.cancel()
+        val rev = currentGuardSnapshot().cropRevision
         _uiState.update {
             it.copy(
                 isEditingCrop = true,
@@ -939,6 +1128,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 pauseInspect = it.pauseInspect.exitInspectionInstantRestore()
             )
         }
+        refreshEditTransformOverlayPreview(rev)
     }
 
     private fun refreshEditPreviewBuffer() {
@@ -951,7 +1141,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val activeJob = coroutineContext.job
                 val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 768)
-                val rawCropped = CropEngine.applyCrop(raw, state.editCropSpec, w, h)
+                val rawCropped = ImageTransformEngine.applyTransformAndCrop(
+                    source = raw,
+                    transformSpec = state.editTransformSpec,
+                    cropSpec = state.editCropSpec,
+                    targetWidth = w,
+                    targetHeight = h,
+                    isCancelled = {
+                        !activeJob.isActive ||
+                            !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)
+                    }
+                )
                 val processed = SeamlessProcessor.process(
                     source = raw,
                     cropSpec = state.editCropSpec,
@@ -961,7 +1161,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     isCancelled = {
                         !activeJob.isActive ||
                             !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)
-                    }
+                    },
+                    transformSpec = state.editTransformSpec
                 )
                 coroutineContext.ensureActive()
                 if (!currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)) return@launch
@@ -1017,7 +1218,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val state = _uiState.value
                 activePbrSource = raw
                 val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 1024)
-                val rawCropped = CropEngine.applyCrop(raw, state.editCropSpec, w, h)
+                val rawCropped = ImageTransformEngine.applyTransformAndCrop(
+                    source = raw,
+                    transformSpec = state.editTransformSpec,
+                    cropSpec = state.editCropSpec,
+                    targetWidth = w,
+                    targetHeight = h,
+                    isCancelled = { !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision) }
+                )
                 val processed = SeamlessProcessor.process(
                     source = raw,
                     cropSpec = state.editCropSpec,
@@ -1025,7 +1233,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     targetWidth = w,
                     targetHeight = h,
                     onProgress = { p -> _uiState.update { it.copy(busyProgress = p * 0.5f) } },
-                    isCancelled = { !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision) }
+                    isCancelled = { !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision) },
+                    transformSpec = state.editTransformSpec
                 )
                 if (!currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)) return@launch
 
@@ -1318,7 +1527,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     cropSpec = state.editCropSpec,
                     params = state.seamlessParams,
                     targetWidth = outW,
-                    targetHeight = outH
+                    targetHeight = outH,
+                    transformSpec = state.editTransformSpec
                 )
                 val mapBuf = PbrPipeline.generateSingle(base, mapType, state.pbrSettings, state.seamlessParams.seed)
                 val location = if (destinationUri != null) {
@@ -1370,6 +1580,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             cropSpec = state.editCropSpec,
                             seamlessParams = state.seamlessParams,
                             pbrSettings = state.pbrSettings,
+                            transformSpec = state.editTransformSpec,
                             onProgress = { p -> _uiState.update { it.copy(busyProgress = p) } }
                         )
                     } ?: throw IllegalStateException("Unable to write to chosen ZIP file.")
@@ -1381,6 +1592,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         cropSpec = state.editCropSpec,
                         seamlessParams = state.seamlessParams,
                         pbrSettings = state.pbrSettings,
+                        transformSpec = state.editTransformSpec,
                         onProgress = { p -> _uiState.update { it.copy(busyProgress = p) } }
                     )
                 }
@@ -1460,7 +1672,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             cropSpec = state.editCropSpec,
             seamlessParams = state.seamlessParams,
             pbrSettings = state.pbrSettings,
-            previewGeometry = state.previewGeometry
+            previewGeometry = state.previewGeometry,
+            transformSpec = state.editTransformSpec
         )
         repository.saveProject(record, srcBmp, thumbBmp)
         srcBmp.recycle()
@@ -1488,6 +1701,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val buf = BitmapBridge.fromBitmap(bmp)
             val previewBmp = downscaleForPreview(bmp, 1200)
             if (previewBmp !== bmp) bmp.recycle()
+            val fastBmp = downscaleForPreview(previewBmp, 512)
+            editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also {
+                if (fastBmp !== previewBmp) fastBmp.recycle()
+            }
 
             val wipName = "wip_project_${rev.sourceRevision}.png"
             repository.saveWipOriginalStream(wipName) { FileInputStream(file) }
@@ -1499,8 +1716,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             editFullResSource = buf
 
             val (w, h) = CropEngine.computeTargetDimensions(buf.width, buf.height, record.cropSpec, maxLongSide = 1024)
-            val rawCropped = CropEngine.applyCrop(buf, record.cropSpec, w, h)
-            val processed = SeamlessProcessor.process(buf, record.cropSpec, record.seamlessParams, w, h)
+            val rawCropped = ImageTransformEngine.applyTransformAndCrop(buf, record.transformSpec, record.cropSpec, w, h)
+            val processed = SeamlessProcessor.process(
+                source = buf,
+                cropSpec = record.cropSpec,
+                params = record.seamlessParams,
+                targetWidth = w,
+                targetHeight = h,
+                transformSpec = record.transformSpec
+            )
             activeSeamlessPreviewBuffer = processed
             val pbr = PbrPipeline.generateAll(processed, record.pbrSettings, record.seamlessParams.seed)
             activePbrSet = pbr
@@ -1509,6 +1733,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val atlases = buildQaAtlasMap(processed, pbr)
             val rawBmp = BitmapBridge.toBitmap(rawCropped)
             val processedBmp = BitmapBridge.toBitmap(processed)
+            val xformedPreviewBmp = if (record.transformSpec.isIdentity) {
+                null
+            } else {
+                editPreviewBuffer?.let { BitmapBridge.toBitmap(ImageTransformEngine.applyTransform(it, record.transformSpec)) }
+            }
             val srcAspect = buf.width.toFloat() / buf.height.toFloat().coerceAtLeast(1f)
 
             val st = _uiState.value
@@ -1520,6 +1749,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 source = buf,
                 cropSpec = record.cropSpec,
                 state = st.copy(
+                    editTransformSpec = record.transformSpec,
                     seamlessParams = record.seamlessParams,
                     pbrSettings = record.pbrSettings,
                     previewGeometry = record.previewGeometry,
@@ -1536,10 +1766,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         hasImportedSource = true,
                         isEditingCrop = false,
                         editSourcePreviewBitmap = previewBmp,
+                        editTransformedPreviewBitmap = xformedPreviewBmp,
                         editRawCroppedBitmap = rawBmp,
                         editProcessedPreviewBitmap = processedBmp,
                         editSourceAspectRatio = srcAspect,
                         editCropSpec = record.cropSpec,
+                        editTransformSpec = record.transformSpec,
+                        committedEditCropSpec = record.cropSpec,
+                        committedEditTransformSpec = record.transformSpec,
+                        canCancelEditTransform = true,
                         seamlessParams = record.seamlessParams,
                         pbrSettings = record.pbrSettings,
                         previewGeometry = record.previewGeometry,
@@ -1597,7 +1832,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             previewGeometry = state.previewGeometry,
             pbrUvTiling = state.pbrUvTiling,
             mirrorX = state.cameraSettings.mirrorX,
-            mirrorY = state.cameraSettings.mirrorY
+            mirrorY = state.cameraSettings.mirrorY,
+            captureTransformSpec = state.captureTransformSpec,
+            editTransformSpec = state.editTransformSpec
         )
         runCatching { repository.saveWipManifest(manifest) }
     }
