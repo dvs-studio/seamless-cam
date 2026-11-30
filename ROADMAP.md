@@ -37,3 +37,17 @@ See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact run IDs and verif
 
 
 
+
+
+## 2026-11-30 — next cross-platform phase
+
+Android source changes committed: persistent Perspective/Orthographic camera and FOV; responsive single N-panel with dual-trigger landscape edges; per-tab centred 2D map preview; five material themes; image-skin toggle/opacity/custom accent; About dialogue; adaptive launcher mapping. They still require a fresh successful CI result for the exact head commit and physical device validation.
+
+Next engineering phase:
+- MatCap and equirectangular environment preview modes across all three products.
+- Roughness-aware HDRI prefiltering and explicit resource budgets.
+- Versioned .ssmat interchange project with portable texture paths and metadata.
+- Full undo/redo command history; safe autosave; workspace presets; preview lighting presets; before/after comparison; advanced-control collapse; persistent tooltips.
+- Web and Windows independent implementations validated against Android output fixtures, not shared executable source.
+
+PBR-WEB is direct-development only with one-file offline output and no GitHub Actions. PBR-WINDOWS is a WPF app with a manual Windows workflow disabled by default.

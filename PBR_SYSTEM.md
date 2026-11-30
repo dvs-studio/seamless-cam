@@ -77,3 +77,25 @@ All five generators must consume that same canonical single-tile buffer/revision
 After normal-map encoding, `NormalMapGenerator` reconciles left/right and top/bottom boundary pairs. For each opposite pair it computes the rounded channel-wise average and writes that same encoded RGB value to both boundary pixels. This preserves the pair's average encoded vector while making wrap samples equal. Run #32 passed the 34-test JVM suite with this implementation.
 
 This output-boundary safeguard does not replace periodic wrapped derivatives in the Scharr/Sobel kernel. Preserve both. Keep value/gradient QA active; do not widen thresholds to hide a regression. Confirm tangent-space appearance on a real device/material before production release.
+
+
+## 2026-11-30 — perspective camera, adaptive editor and cross-platform renderer contract
+
+The Android renderer already used Matrix.perspectiveM; its previous 42-degree FOV was fixed and had no visible projection selector. The new camera state adds Perspective (default) and Orthographic (optional), with adjustable 25–85 degree FOV (50-degree default). SavedProjectRecord and WipManifest use defaulted serializable fields so old JSON remains compatible. Camera mode/FOV are persisted with the material/WIP state.
+
+The new PBR N-panel is one panel, not two. Portrait opens upward from the bottom and is opaque. Supported landscape windows have two triggers; left opens from left, right opens from right, and either operates the same logical panel. Landscape is translucent; portrait remains opaque. Layout selection uses available window size rather than device identity. Compact-height landscape phones must retain a comfortable fallback.
+
+Each selected map tab displays its own centred 2D preview, fit-to-view, zoom/pan, checkerboard and dimensions before the selected map's controls. Keep the 3D stage visible and do not restart map generation simply because a panel opens.
+
+Current Android map contract:
+- Albedo/Base Color: AlbedoProcessor.
+- Normal: NormalMapGenerator.
+- Displacement/Height: HeightMapGenerator.
+- Roughness: RoughnessMapGenerator.
+- Metallic: MetallicMapGenerator.
+
+PbrPipeline.kt dispatches to those generators. PbrMaterialRenderer.kt is the GLES2 preview. PbrMeshBuilder.kt owns Cube/Sphere/Plane meshes, normals, tangents, bitangents and UVs. MaterialExporter.kt writes the current ZIP plus material-settings.json; it is not yet the new .ssmat interchange format.
+
+MatCap and equirectangular HDRI are cross-platform requirements, not current Android features. MatCap is a view-aligned normal-to-image lookup and stylised reflection approximation; it is not a physical environment light. An equirectangular 2:1 image is a direction-based environment map. Roughness-correct glossy reflection requires prefiltered mip levels/PMREM or equivalent. A single unfiltered panorama sample is a preliminary preview only. Use local files, explicit GPU memory limits, resource release and GL context-loss re-upload. Keep a safe studio-light fallback. True Radiance HDR/EXR decode requires an audited decoder; PNG/JPEG/WebP are the baseline panorama formats.
+
+See docs/CROSS_PLATFORM_PBR_SPEC.md and docs/SHARED_MATERIAL_FORMAT.md for the complete platform contract.

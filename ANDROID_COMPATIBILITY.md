@@ -38,3 +38,14 @@ Android CI run #12 passed on commit `0fd4a10ecfc6b7c1803454ecabc897b988f5811b`. 
    - Preserves GLES 2.0 baseline (`glEsVersion="0x00020000"`) without requiring universal NPOT `GL_REPEAT`. Non-square sources fit within runtime `GL_MAX_TEXTURE_SIZE` or use GLES2-safe POT backing with periodic edge gutters and calibrated UV scale/bias (`SeamlessPreviewRenderer` & `PbrMaterialRenderer`), surviving GL context loss via automatic CPU map re-upload.
 3. **Device verification scope:** While pure-JVM tests (`test21`, `test34`) cover layout math and container inspection, Photo Picker/SAF provider quirks, OEM hardware codecs (HEIF/AVIF/DNG), CameraX capture alignment, and physical `GLSurfaceView` context loss still require on-device testing on API 24 and API 34+ hardware. See [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
 
+
+
+## 2026-11-30 — adaptive phone/tablet workspace rules
+
+Use available application window dimensions, not device-model checks. Android width breakpoints: compact below 600dp, medium 600–840dp, expanded 840–1200dp, large 1200–1600dp and extra-large at/above 1600dp. Height matters too: compact height below 480dp describes almost all phone landscape windows. A medium-width/compact-height window is not automatically a useful two-pane tablet layout.
+
+Keep touch controls near or above 48 × 48dp. Use scalable SP text and flexible/scrollable containers so accessibility font scaling does not crop labels. Do not compress icon controls below usable sizes to fit the tab strip.
+
+The PBR N-panel opens from the bottom in portrait and from either side in supported landscape. Landscape is translucent; portrait is opaque. A compact-height phone may use a compact fallback rather than an unusably narrow full-height dock. Recalculate when rotating, split-screening or resizing.
+
+Device acceptance matrix: small/large phones and 7–13 inch tablets in both orientations; compact-height landscape; split-screen where supported; enlarged fonts; TalkBack labels; trigger hit targets; selected tab preservation; camera setting persistence; centred map previews.

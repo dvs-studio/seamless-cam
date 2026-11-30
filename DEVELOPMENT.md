@@ -83,3 +83,14 @@ Implement the transform engine in pure processing/core Kotlin and test it withou
 - `StudioUiState` now tracks `activeSourceRevision`, `activeCanonicalRevision`, `activePbrRevision`, `generatingMaps`, `isEditCanonicalStale`, `isPbrStaleForSource`, `editSourceDimensions`, `editCanonicalDimensions`, and `recoverableWipPrompt` (`resumeRecoverableWip()` / `discardRecoverableWip()` / `discardActiveWip()`).
 - `PauseInspectState.resetView(viewportAspect, tileAspect)` keeps paused/inspect view resets aspect-covered on wide and portrait screens (`test35`).
 - `EditScreen`, `PbrScreen`, `ProjectsScreen`, and `MainActivity` implement the full MD audit checklist (stage progression, `GLSL 3×3 ESTIMATE` vs canonical CPU readiness gating, `usableCenterWidth` PBR breakpoint, narrow-portrait map strip, Lightbox `Fit`/`1:1`, zoomable 3×3 QA inspector + per-map `Adjust`/`Regenerate`, project search/sort, and delete/WIP confirmations; **36 pure-JVM tests total**).
+
+
+## Three-product repository layout
+
+Android remains the native Kotlin/Compose app and owns app/, root Gradle files, gradle/, wrapper and Android workflow. PBR-WEB and PBR-WINDOWS are independent project roots with their own agent instructions, project maps, architecture docs, feature indexes, code bookmarks, PBR engine docs, UI guides, file-format docs, security docs, tests and changelogs.
+
+PBR-WEB uses plain HTML/CSS/JavaScript and a Node built-in one-file packaging script. It has no GitHub workflow. All code and assets must be embedded in the final local HTML file.
+
+PBR-WINDOWS uses C#/.NET WPF. WPF owns native menus, file access, controls, accessibility, project I/O and window layout. A local WebView2/WebGL surface is the first preview renderer. Its HTML/JS assets live inside PBR-WINDOWS and are not loaded from PBR-WEB. The Windows workflow is manual-only, disabled by default and never publishes a release automatically.
+
+Shared material format and PBR behaviour are documentation contracts only. See docs/PROJECT_BOUNDARIES.md, docs/CROSS_PLATFORM_PBR_SPEC.md and docs/SHARED_MATERIAL_FORMAT.md.

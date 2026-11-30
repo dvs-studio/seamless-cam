@@ -267,3 +267,18 @@ This requirement is part of the current Capture/Edit-to-PBR task. Do not treat i
 ### Remaining validation boundary
 
 CI-green does not mean device-validated or production-signed. Still check CameraX full-resolution alignment, gallery/SAF decoders across devices, transform gestures, WIP restoration, GLES context recreation and visual periodicity of all five maps on representative devices. Any later source commit requires a fresh successful run.
+
+
+## 2026-11-30 — three-product project boundaries (authoritative)
+
+Read docs/PROJECT_BOUNDARIES.md before editing anything outside Android. This repository now has three separate products: Android owns app/ and the root Gradle build; PBR-WEB owns only PBR-WEB/ and produces one offline HTML file without GitHub Actions; PBR-WINDOWS owns only PBR-WINDOWS/ and is a C#/.NET WPF application with its own manual workflow disabled by default. The root src/, package.json and Vite files remain a separate AI Studio shell and must not be repurposed.
+
+The cross-product contract lives in docs/CROSS_PLATFORM_PBR_SPEC.md and docs/SHARED_MATERIAL_FORMAT.md. Those are documentation contracts only; never import or reference executable source across product folders. Each agent reads its own AGENTS.md, PROJECT_MAP.md, ARCHITECTURE.md, FEATURE_INDEX.md and CODE_BOOKMARKS.md before changing source. Run only the selected product's own build/test commands.
+
+Do not change repository visibility. Do not add advertisements, ads SDKs, analytics, telemetry, network uploads, remote scripts or remote code without explicit approval. Keep signing material out of source. Keep the Android applicationId and namespace stable.
+
+Branding source truth: the in-app top bar already uses app/src/main/res/drawable-nodpi/app_logo.png. The adaptive icon previously referenced a generic same-named vector while the supplied transparent launcher PNG existed separately. Commit 5bab7b9cbf04c1e8c3ea09dbad1e48f5788ce9f9 adds launcher_foreground_art.png and points both adaptive XML variants to it. Do not revert this resource mapping.
+
+### Android redesign commit and verification boundary
+
+Source updates for camera projection, responsive N-panel, theme presets, artwork, About and launcher mapping are committed in commits b474a6eb51d6987b1c7ba667330b166c712b0be1, 5bab7b9cbf04c1e8c3ea09dbad1e48f5788ce9f9, 55efb8b80a2362a92da7b4ccd99930fd49686bbe and 57bfdd649d2fd29c555123cb0704126e8c5beeb2, with root composable correction in 2049b0f5705de0f43c42a218998c7d6aa8a4fdbc. Run #35 exposed Compose AnimatedVisibility scope compile errors; 55efb8b80a2362a92da7b4ccd99930fd49686bbe replaces those calls with progress-driven graphicsLayer motion. Inspect the exact latest CI head SHA before saying these changes compile. No physical device validation is claimed.
