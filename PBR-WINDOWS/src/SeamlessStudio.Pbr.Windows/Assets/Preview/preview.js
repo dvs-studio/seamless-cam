@@ -8,9 +8,10 @@
   layout(location=0) in vec3 position;
   layout(location=1) in vec2 uv;
   uniform mat4 mvp;
+  uniform mat4 model;
   out vec2 vUv;
   out vec3 vNormal;
-  void main(){vUv=uv;vNormal=position;gl_Position=mvp*vec4(position,1.0);}\`;
+  void main(){vUv=uv;vNormal=mat3(model)*position;gl_Position=mvp*vec4(position,1.0);}\`;
   const fsrc = \`#version 300 es
   precision highp float;
   in vec2 vUv;
@@ -58,6 +59,7 @@
     const c=Math.cos(angle),s=Math.sin(angle),model=matIdentity();model[0]=c;model[2]=-s;model[8]=s;model[10]=c;model[14]=-3.2;
     const mvp=multiply(perspective(fov,w/h),model);
     gl.uniformMatrix4fv(gl.getUniformLocation(program,"mvp"),false,mvp);
+    gl.uniformMatrix4fv(gl.getUniformLocation(program,"model"),false,model);
     gl.uniform1i(gl.getUniformLocation(program,"mode"),mode==="matcap"?1:mode==="hdri"?2:0);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.uniform1i(gl.getUniformLocation(program,"baseTex"),0);
