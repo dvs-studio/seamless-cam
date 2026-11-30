@@ -2,6 +2,10 @@ package com.seamlesstexture.studio
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -29,12 +33,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -44,10 +59,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +75,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.seamlesstexture.studio.model.WipManifest
@@ -67,12 +87,15 @@ import com.seamlesstexture.studio.ui.screens.PbrScreen
 import com.seamlesstexture.studio.ui.screens.ProjectsScreen
 import com.seamlesstexture.studio.ui.theme.SeamlessTextureStudioTheme
 import com.seamlesstexture.studio.ui.theme.StudioColors
+import com.seamlesstexture.studio.ui.theme.StudioThemePreset
+import com.seamlesstexture.studio.ui.theme.StudioAppearanceSettings
 import com.seamlesstexture.studio.viewmodel.StudioViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        StudioColors.load(this)
         setContent {
             SeamlessTextureStudioTheme {
                 SeamlessTextureStudioApp()
@@ -85,6 +108,8 @@ class MainActivity : ComponentActivity() {
 fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAbout by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
@@ -99,8 +124,18 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
         state.wipStage != WipStage.SAVED
     val isProcessingActive = state.isBusy || state.generatingMaps.isNotEmpty() || state.isEditCanonicalStale
 
+    Box(modifier = Modifier.fillMaxSize().background(StudioColors.BgCharcoal)) {
+    if (StudioAppearanceSettings.artworkEnabled) {
+        Image(
+            painter = painterResource(id = R.drawable.app_logo),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = StudioAppearanceSettings.artworkOpacity }
+        )
+        Box(Modifier.fillMaxSize().background(StudioColors.BgCharcoal.copy(alpha = 0.92f)))
+    }
     Scaffold(
-        containerColor = StudioColors.BgCharcoal,
+        containerColor = if (StudioAppearanceSettings.artworkEnabled) StudioColors.BgCharcoal.copy(alpha = 0.94f) else StudioColors.BgCharcoal,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = Modifier
             .fillMaxSize()
@@ -119,7 +154,9 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
                     hasUnsavedWip = hasUnsavedWip,
                     hasRecoverableWip = state.recoverableWipPrompt != null,
                     isProcessing = isProcessingActive,
-                    onSelectTab = { viewModel.selectTab(it) }
+                    onSelectTab = { viewModel.selectTab(it) },
+                    onAbout = { showAbout = true },
+                    onAppearance = { showAppearance = true }
                 )
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -170,6 +207,10 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
                 }
             }
         }
+    }
+
+    if (showAbout) AboutDialog(onDismiss = { showAbout = false })
+    if (showAppearance) AppearanceDialog(onDismiss = { showAppearance = false })
     }
 
     val pendingWip = state.recoverableWipPrompt
@@ -262,7 +303,9 @@ private fun TopWorkspaceBar(
     hasUnsavedWip: Boolean,
     hasRecoverableWip: Boolean,
     isProcessing: Boolean,
-    onSelectTab: (WorkspaceTab) -> Unit
+    onSelectTab: (WorkspaceTab) -> Unit,
+    onAbout: () -> Unit,
+    onAppearance: () -> Unit
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -289,7 +332,7 @@ private fun TopWorkspaceBar(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.app_logo),
-                    contentDescription = "Seamless Texture Studio Logo",
+                    contentDescription = "Seamless Studio logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(30.dp)
@@ -315,6 +358,19 @@ private fun TopWorkspaceBar(
                         tint = StudioColors.AccentCyan,
                         modifier = Modifier.size(16.dp)
                     )
+                }
+                }
+                IconButton(
+                    onClick = onAppearance,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(StudioColors.SurfaceElevated)
+                ) {
+                    Icon(Icons.Default.Palette, contentDescription = "Appearance and themes", tint = StudioColors.AccentCyan, modifier = Modifier.size(20.dp))
+                }
+                IconButton(
+                    onClick = onAbout,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(StudioColors.SurfaceElevated)
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = "About Seamless Studio", tint = StudioColors.TextPrimary, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(Modifier.width(6.dp))
@@ -366,4 +422,143 @@ private fun TopWorkspaceBar(
             }
         }
     }
+}
+
+
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var assistantExpanded by remember { mutableStateOf(false) }
+    val assistantEmail = "ukpongvictory@proton.me"
+    val supportMessage = "Hi, I'm contacting you for help or support for your Android camera app \"Seamless Studio\".\n\nMy message or complaint: "
+
+    fun copyAssistantEmail() {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Assistant email", assistantEmail))
+        Toast.makeText(context, "Assistant email copied.", Toast.LENGTH_SHORT).show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.SurfaceGraphite,
+        title = { Text("About Seamless Studio", color = StudioColors.TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("A texture capture, seamless editing and PBR material authoring studio.", color = StudioColors.TextMuted, fontSize = 13.sp)
+                Text("Created by Victory Mino", color = StudioColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(
+                    onClick = {
+                        val uri = Uri.parse("https://wa.me/2347068234066?text=${Uri.encode(supportMessage)}")
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                            .onFailure { Toast.makeText(context, "No app can open the support link.", Toast.LENGTH_SHORT).show() }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("WhatsApp support", color = StudioColors.AccentCyan) }
+                OutlinedButton(
+                    onClick = {
+                        val uri = Uri.parse("mailto:studionafrica@gmail.com?subject=${Uri.encode("Seamless Studio support")}")
+                        runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, uri)) }
+                            .onFailure { Toast.makeText(context, "No email application is available.", Toast.LENGTH_SHORT).show() }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("studionafrica@gmail.com", color = StudioColors.AccentCyan) }
+                Surface(
+                    color = StudioColors.SurfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth().clickable { assistantExpanded = !assistantExpanded }
+                ) {
+                    Column(Modifier.padding(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (assistantExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = StudioColors.TextMuted
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Assistant email", color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.Add, contentDescription = "Reveal assistant email", tint = StudioColors.AccentCyan)
+                        }
+                        if (assistantExpanded) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(assistantEmail, color = StudioColors.TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                IconButton(onClick = ::copyAssistantEmail) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy assistant email", tint = StudioColors.AccentCyan)
+                                }
+                            }
+                            Text("Copy only. This provisional address does not open an email application.", color = StudioColors.TextMuted, fontSize = 10.sp)
+                        }
+                    }
+                }
+                Text("Version ${BuildConfig.VERSION_NAME} • Material and texture tools for artists", color = StudioColors.TextMuted, fontSize = 10.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = StudioColors.AccentCyan) } }
+    )
+}
+
+@Composable
+private fun AppearanceDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var selectedTheme by remember { mutableStateOf(StudioColors.selectedTheme) }
+    var artworkEnabled by remember { mutableStateOf(StudioAppearanceSettings.artworkEnabled) }
+    var artworkOpacity by remember { mutableFloatStateOf(StudioAppearanceSettings.artworkOpacity) }
+    var accentHex by remember { mutableStateOf("#38BDF8") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.SurfaceGraphite,
+        title = { Text("Appearance", color = StudioColors.TextPrimary) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text("Material colour theme", color = StudioColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                StudioThemePreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = selectedTheme == preset,
+                        onClick = {
+                            selectedTheme = preset
+                            accentHex = when (preset) {
+                                StudioThemePreset.GRAPHITE -> "#38BDF8"
+                                StudioThemePreset.MIDNIGHT -> "#62C7FF"
+                                StudioThemePreset.EMERALD -> "#65D6A4"
+                                StudioThemePreset.BRONZE -> "#E0AC70"
+                                StudioThemePreset.PORCELAIN -> "#2368C8"
+                            }
+                        },
+                        label = { Text(preset.title) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Interface artwork", color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
+                    Switch(checked = artworkEnabled, onCheckedChange = { artworkEnabled = it })
+                }
+                Text("Artwork opacity", color = StudioColors.TextMuted, fontSize = 12.sp)
+                Slider(value = artworkOpacity, onValueChange = { artworkOpacity = it }, valueRange = 0.02f..0.18f, enabled = artworkEnabled)
+                Text("Accent colour (hex)", color = StudioColors.TextMuted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = accentHex,
+                    onValueChange = { accentHex = it },
+                    singleLine = true,
+                    label = { Text("#RRGGBB") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("The theme uses light or dark text tokens automatically. Disabling artwork returns the interface to solid material surfaces.", color = StudioColors.TextMuted, fontSize = 10.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                StudioColors.selectTheme(selectedTheme)
+                runCatching { android.graphics.Color.parseColor(accentHex.trim()) }
+                    .getOrNull()?.let { StudioColors.setAccentArgb(it) }
+                StudioAppearanceSettings.artworkEnabled = artworkEnabled
+                StudioAppearanceSettings.artworkOpacity = artworkOpacity
+                StudioColors.persist(context)
+                onDismiss()
+            }) { Text("Apply", color = StudioColors.AccentCyan) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = StudioColors.TextMuted) } }
+    )
 }
