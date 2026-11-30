@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PreviewGeometry
+import com.seamlesstexture.studio.model.PbrProjectionMode
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -29,7 +30,9 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         val rotationMatrix: FloatArray = initialRotationMatrix(),
         val distance: Float = 3.2f,
         val heightScale: Float = 0.04f,
-        val uvTiling: Float = 1.0f
+        val uvTiling: Float = 1.0f,
+        val projection: PbrProjectionMode = PbrProjectionMode.PERSPECTIVE,
+        val fovDegrees: Float = 50f
     ) {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -38,7 +41,9 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
                 rotationMatrix.contentEquals(other.rotationMatrix) &&
                 distance == other.distance &&
                 heightScale == other.heightScale &&
-                uvTiling == other.uvTiling
+                uvTiling == other.uvTiling &&
+                projection == other.projection &&
+                fovDegrees == other.fovDegrees
         }
 
         override fun hashCode(): Int {
@@ -47,6 +52,8 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             result = 31 * result + distance.hashCode()
             result = 31 * result + heightScale.hashCode()
             result = 31 * result + uvTiling.hashCode()
+            result = 31 * result + projection.hashCode()
+            result = 31 * result + fovDegrees.hashCode()
             return result
         }
     }
@@ -174,7 +181,16 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, eyeZ, 0f, 0f, 0f, 0f, 1f, 0f)
 
         val aspect = viewportW.toFloat() / viewportH.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 42f, aspect, 0.1f, 40f)
+        when (state.projection) {
+            PbrProjectionMode.PERSPECTIVE -> Matrix.perspectiveM(
+                projMatrix, 0, state.fovDegrees.coerceIn(25f, 85f), aspect, 0.1f, 40f
+            )
+            PbrProjectionMode.ORTHOGRAPHIC -> {
+                val halfHeight = (eyeZ * 0.42f).coerceIn(0.55f, 5.0f)
+                val halfWidth = halfHeight * aspect
+                Matrix.orthoM(projMatrix, 0, -halfWidth, halfWidth, -halfHeight, halfHeight, 0.1f, 40f)
+            }
+        }
 
         Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)

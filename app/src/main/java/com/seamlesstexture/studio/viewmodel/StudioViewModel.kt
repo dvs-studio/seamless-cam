@@ -21,6 +21,7 @@ import com.seamlesstexture.studio.model.PbrAccordionSlot
 import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PbrMaterialSettings
 import com.seamlesstexture.studio.model.PreviewGeometry
+import com.seamlesstexture.studio.model.PbrProjectionMode
 import com.seamlesstexture.studio.model.RoughnessParams
 import com.seamlesstexture.studio.model.SavedProjectRecord
 import com.seamlesstexture.studio.model.SeamlessParams
@@ -97,6 +98,8 @@ data class StudioUiState(
     val currentProjectId: String = UUID.randomUUID().toString(),
     val materialTitle: String = "SurfaceMaterial",
     val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE,
+    val previewProjection: PbrProjectionMode = PbrProjectionMode.PERSPECTIVE,
+    val previewFovDegrees: Float = 50f,
     val pbrUvTiling: Float = 1.0f,
     val pbrSettings: PbrMaterialSettings = PbrMaterialSettings(),
     val expandedAccordion: PbrAccordionSlot? = null,
@@ -326,6 +329,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             seamlessParams = manifest.seamlessParams,
                             pbrSettings = manifest.pbrSettings,
                             previewGeometry = manifest.previewGeometry,
+                            previewProjection = manifest.previewProjection,
+                            previewFovDegrees = manifest.previewFovDegrees,
                             pbrUvTiling = manifest.pbrUvTiling,
                             cameraSettings = it.cameraSettings.copy(mirrorX = manifest.mirrorX, mirrorY = manifest.mirrorY),
                             mapThumbnails = thumbs,
@@ -1555,6 +1560,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(previewGeometry = geometry) }
     }
 
+    fun setPreviewProjection(mode: PbrProjectionMode) {
+        _uiState.update { it.copy(previewProjection = mode) }
+    }
+
+    fun setPreviewFovDegrees(value: Float) {
+        _uiState.update { it.copy(previewFovDegrees = value.coerceIn(25f, 85f)) }
+    }
+
     fun setPbrUvTiling(tiling: Float) {
         _uiState.update { it.copy(pbrUvTiling = tiling.coerceIn(1f, 4f)) }
     }
@@ -1871,7 +1884,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             seamlessParams = state.seamlessParams,
             pbrSettings = state.pbrSettings,
             previewGeometry = state.previewGeometry,
-            transformSpec = state.editTransformSpec
+            transformSpec = state.editTransformSpec,
+            previewProjection = state.previewProjection,
+            previewFovDegrees = state.previewFovDegrees
         )
         repository.saveProject(record, srcBmp, thumbBmp)
         srcBmp.recycle()
@@ -1951,6 +1966,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     seamlessParams = record.seamlessParams,
                     pbrSettings = record.pbrSettings,
                     previewGeometry = record.previewGeometry,
+                    previewProjection = record.previewProjection,
+                    previewFovDegrees = record.previewFovDegrees,
                     cameraSettings = st.cameraSettings.copy(mirrorX = false, mirrorY = false)
                 )
             )
@@ -1987,6 +2004,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         seamlessParams = record.seamlessParams,
                         pbrSettings = record.pbrSettings,
                         previewGeometry = record.previewGeometry,
+                        previewProjection = record.previewProjection,
+                        previewFovDegrees = record.previewFovDegrees,
                         mapThumbnails = thumbs,
                         qaReport = qa,
                         qaAtlasBitmaps = atlases,
@@ -2039,6 +2058,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             seamlessParams = state.seamlessParams,
             pbrSettings = state.pbrSettings,
             previewGeometry = state.previewGeometry,
+            previewProjection = state.previewProjection,
+            previewFovDegrees = state.previewFovDegrees,
             pbrUvTiling = state.pbrUvTiling,
             mirrorX = state.cameraSettings.mirrorX,
             mirrorY = state.cameraSettings.mirrorY,

@@ -259,6 +259,12 @@ enum class PreviewGeometry(val label: String) {
     PLANE("Plane")
 }
 
+@Serializable
+enum class PbrProjectionMode(val label: String) {
+    PERSPECTIVE("Perspective"),
+    ORTHOGRAPHIC("Orthographic")
+}
+
 enum class PbrMapType(val title: String, val fileBaseName: String) {
     ALBEDO("Albedo", "Albedo"),
     NORMAL("Normal", "Normal"),
@@ -398,7 +404,9 @@ data class SavedProjectRecord(
     val seamlessParams: SeamlessParams,
     val pbrSettings: PbrMaterialSettings,
     val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE,
-    val transformSpec: ImageTransformSpec = ImageTransformSpec()
+    val transformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val previewProjection: PbrProjectionMode = PbrProjectionMode.PERSPECTIVE,
+    val previewFovDegrees: Float = 50f
 )
 
 @Serializable
@@ -430,6 +438,8 @@ data class WipManifest(
     val seamlessParams: SeamlessParams = SeamlessParams(),
     val pbrSettings: PbrMaterialSettings = PbrMaterialSettings(),
     val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE,
+    val previewProjection: PbrProjectionMode = PbrProjectionMode.PERSPECTIVE,
+    val previewFovDegrees: Float = 50f,
     val pbrUvTiling: Float = 1.0f,
     val mirrorX: Boolean = false,
     val mirrorY: Boolean = false,
