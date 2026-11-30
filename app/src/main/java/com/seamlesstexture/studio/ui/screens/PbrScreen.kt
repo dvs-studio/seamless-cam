@@ -156,7 +156,7 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
         val landscape = maxWidth > maxHeight
-        val useSideDock = landscape && maxWidth >= 600.dp && maxHeight >= 340.dp
+        val useSideDock = landscape && maxWidth >= 600.dp && maxHeight >= 480.dp
         val dockWidth = minOf(380.dp, maxWidth * 0.46f)
         val bottomPanelHeight = maxHeight * 0.68f
 

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -120,7 +121,7 @@ object StudioColors {
         val prefs = context.getSharedPreferences("seamless_studio_appearance", Context.MODE_PRIVATE)
         prefs.edit()
             .putString("theme", selectedTheme.preferenceKey)
-            .putInt("accent_argb", customAccent?.value?.toLong()?.toInt() ?: 0)
+            .putInt("accent_argb", customAccent?.toArgb() ?: 0)
             .putBoolean("artwork_enabled", StudioAppearanceSettings.artworkEnabled)
             .putFloat("artwork_opacity", StudioAppearanceSettings.artworkOpacity)
             .apply()
