@@ -42,7 +42,7 @@
             <StackPanel><TextBlock Text="LIVE MATERIAL" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/><TextBlock Text="3D Preview" FontSize="18" FontWeight="SemiBold"/></StackPanel>
             <TextBlock x:Name="RendererStatus" DockPanel.Dock="Right" Text="Starting WebView2…" Foreground="{StaticResource StudioMuted}" VerticalAlignment="Center" FontSize="10"/>
           </DockPanel>
-          <wv2:WebView2 x:Name="PreviewWeb" Grid.Row="1" DefaultBackgroundColor="#151A20"/>
+          <wv2:WebView2 x:Name="PreviewWeb" Grid.Row="1"/>
         </Grid>
       </Border>
       <Border Grid.Column="1" Grid.Row="0" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,10">
