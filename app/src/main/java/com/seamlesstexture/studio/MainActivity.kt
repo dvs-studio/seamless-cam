@@ -207,6 +207,7 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
                 }
             }
         }
+    }
 
     if (showAbout) AboutDialog(onDismiss = { showAbout = false })
     if (showAppearance) AppearanceDialog(onDismiss = { showAppearance = false })

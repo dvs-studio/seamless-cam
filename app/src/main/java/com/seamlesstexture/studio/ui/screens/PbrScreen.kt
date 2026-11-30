@@ -158,6 +158,7 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
         val landscape = maxWidth > maxHeight
         val useSideDock = landscape && maxWidth >= 600.dp && maxHeight >= 340.dp
         val dockWidth = minOf(380.dp, maxWidth * 0.46f)
+        val bottomPanelHeight = maxHeight * 0.68f
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PbrHeaderBar(
@@ -253,7 +254,7 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
                                 createSinglePngLauncher.launch("${MaterialExporter.sanitizeFilename(state.materialTitle)}_${type.fileBaseName}.png")
                             },
                             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                .height(maxHeight * 0.68f)
+                                .height(bottomPanelHeight)
                                 .graphicsLayer {
                                     alpha = panelProgress
                                     translationY = (1f - panelProgress) * size.height
