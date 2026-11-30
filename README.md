@@ -1,26 +1,62 @@
-# Seamless Texture Studio
+# Seamless Studio
 
-**Seamless Texture Studio** is a native Android graphics-production application built with Kotlin, Jetpack Compose, CameraX, and OpenGL ES 2.0. It enables 3D artists and game developers to photograph physical surfaces or import photos, inspect repeating tile patterns, eliminate wrap seams, author five PBR material maps with an interactive 3D preview, persist projects locally, and export complete ZIP material packages.
+Seamless Studio is a native Android texture-capture, seamless-image editing and PBR material-authoring application. The Android product uses Kotlin, Jetpack Compose, CameraX and OpenGL ES 2.0. This repository also contains two intentionally independent PBR products: an offline single-file HTML editor and a native Windows WPF application.
 
-## Core workspaces
+The products share a documented feature contract and material interchange specification. They do not share executable application source, runtime dependencies or build pipelines.
 
-1. **Capture:** Live CameraX feed with 3×3 tiled preview, configurable border/tile controls, X/Y mirror, non-destructive scale/rotate/pan transform, aspect ratios, pause/resume, aspect-aware 3×3–13×13 inspection, and two-step full-resolution capture review.
-2. **Edit:** Unrestricted Photo Picker / SAF `*/*` multi-image import (single-open temp spooling + `ImageDecoder`/`BitmapFactory` + EXIF normalization regardless of filename/extension/MIME), shared non-destructive transform & crop, clear `Source → Crop → Seamless → PBR` status tracking, GLSL estimate vs. canonical CPU preview separation, and canonical CPU readiness gating.
-3. **PBR Studio:** OpenGL ES 2.0 Cube/Sphere/Plane viewer using GGX, Schlick Fresnel, studio lighting, horizon-attenuated Steep POM, 360° trackball orbit, 1×–4× UV tiling, lower-bottom-center Lightbox controls (`Fit`/`1:1` + pinch zoom), narrow-screen quick selector, Generating/Stale/Current revision indicators, five PBR map generators, interactive zoomable 3×3 pre-tile QA (`Adjust`/`Regenerate` per map), and ZIP/PNG export.
-4. **Projects:** Startup Resume/Discard WIP decision, atomic local WIP recovery (`WipManifest` + `AtomicFileStore`), searchable/sortable project library with confirmation dialogs, preserving source textures, transforms, crop geometry, random seeds, and PBR settings.
+## Android application features
 
-## Android build
+### Capture
+- CameraX capture with a tiled 3 × 3 live inspection view.
+- Capture pause/resume, aspect ratio, framing and orientation-aware review.
+- Non-destructive crop, transform, scale, rotate and position workflow.
+- Local image import and full-resolution source handling.
 
-- Minimum SDK: API 24
-- Compile / Target SDK: API 36
-- Toolchain: Java 17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10
-- CI: `.github/workflows/android.yml` runs JVM tests, lint, debug/release APK builds, release AAB packaging, APK signature checks, and artifact upload.
+### Seamless editing
+- CPU image-processing pipeline is the canonical source for final material pixels.
+- Seam blending, periodic deformation, tileable noise and image transform tools.
+- Source/revision tracking to identify stale generated maps.
+- Local WIP recovery.
 
-## Current CI status — 2026-11-30
+### PBR Material Studio
+- Five current generated maps: Albedo/Base Color, Normal, Displacement/Height, Roughness and Metallic.
+- Dedicated channel settings and regeneration controls.
+- Interactive GLES2 preview: Cube, Sphere and Plane; GGX microfacet shading, Schlick Fresnel, studio lighting, parallax occlusion mapping, orbit and 1×–4× UV tiling.
+- Perspective default; optional orthographic mode; adjustable and persisted FOV.
+- Responsive N-panel: portrait bottom sheet; landscape left/right dual triggers control one translucent panel.
+- Per-channel centred 2D preview with zoom/pan, fit-to-view, checkerboard and pixel dimensions.
+- QA inspection, individual map export and full material ZIP export.
 
-**CI status: Pending fresh GitHub Actions verification for the latest UI/WIP/QA source updates**
+### Projects and interface
+- Recoverable work-in-progress and saved material projects.
+- Five appearance presets: Graphite Studio, Midnight Blue, Emerald Material, Bronze Atelier and Porcelain Light.
+- Artwork skin toggle/opacity/accent settings.
+- About dialogue with creator and support contacts.
+- Device-adaptive phone/tablet layout.
 
-- **Latest verified CI baseline:** [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed on commit `a33ab4ffe022c72115ee5e5a823c7269a4822391` with 34 JVM tests (`test01`–`test34`), lint, debug/release APKs, release AAB, `apksigner verify`, and diagnostics artifact upload. That run verifies its exact commit only and does **not** verify subsequent source changes.
-- **New source updates (pending fresh Android CI):** Executed the UI/state audit upgrades across `PauseInspectState`/`StudioViewModel` (aspect-aware `resetView`, startup WIP `Resume WIP` / `Discard WIP` flow without starter clobbering, revision/stale/`generatingMaps` tracking), `EditScreen` (stage progression bar, `GLSL 3×3 ESTIMATE` vs `CANONICAL CPU` clarity, readiness gating), `PbrScreen` (`usableCenterWidth` workstation breakpoint, narrow portrait quick-map strip, Lightbox `Fit`/`1:1`, per-axis QA metrics, zoomable 3×3 QA atlas inspector & per-map `Adjust`/`Regenerate`), `ProjectsScreen` (Active WIP banner, search/sort, delete/discard confirmation), `MainActivity` (startup WIP dialog & scrollable tab bar), plus pure-JVM regression tests `test35`–`test36` (**36 tests total**).
-- Full chronological history of every user request and design decision is recorded in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md). For AI coding agents, see [AGENTS.md](AGENTS.md), [AI_STUDIO_HANDOFF.md](AI_STUDIO_HANDOFF.md), [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md), and [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md).
+MatCap, true equirectangular HDRI/roughness-prefiltered environment lighting, complete undo/redo, workspace presets and .ssmat interchange are shared roadmap items until implementation and tests are complete.
 
+## Independent PBR applications
+
+| Directory | Application | Build |
+|---|---|---|
+| PBR-WEB/ | Standalone offline HTML/CSS/JS PBR editor | Direct development; no GitHub Actions |
+| PBR-WINDOWS/ | Native C#/.NET WPF app with local WebView2/WebGL preview | Own manual workflow, disabled by default |
+
+The root src/, package.json and Vite setup are a separate AI Studio shell. Do not reuse it as PBR-WEB.
+
+## Build Android
+
+Requirements: JDK 17, Android SDK 36, Gradle wrapper 8.13, AGP 8.10.1, Kotlin 2.2.10. Run at the repository root:
+
+    ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+
+CI builds and tests the Android project only. CI does not prove camera behaviour, launcher visuals, touch ergonomics or GLES rendering on physical hardware.
+
+## Project documentation
+
+Read AGENTS.md and docs/PROJECT_BOUNDARIES.md first. Cross-platform behaviour is defined in docs/CROSS_PLATFORM_PBR_SPEC.md; portable material files are defined in docs/SHARED_MATERIAL_FORMAT.md. Each independent application has its own AGENTS.md, project map, architecture, feature index, code bookmarks and changelog.
+
+## Security and privacy
+
+The repository is currently in its existing visibility state; do not change it. The owner may choose private visibility later. Do not introduce advertising, analytics, telemetry, remote asset loading, external scripts or cloud uploads without explicit approval. Keep all local media on-device unless the user explicitly exports it. Do not commit production signing keys.

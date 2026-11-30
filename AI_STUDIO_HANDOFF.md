@@ -153,3 +153,23 @@ Before editing, inspect the actual source and current WIP/pipeline implementatio
 - **CI status for the new commit:** Pending fresh GitHub Actions verification (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` + `apksigner verify`), as local JDK/Gradle binaries are not present in this container.
 
 
+
+
+## 2026-11-30 — current PBR and three-product handover
+
+Before changing source, read docs/PROJECT_BOUNDARIES.md and the target product's own AGENTS.md. Never share executable code between Android, PBR-WEB and PBR-WINDOWS. The root Vite/AI Studio shell remains separate from PBR-WEB.
+
+Android feature extraction map:
+- PBR controls and per-map preview: app/src/main/java/com/seamlesstexture/studio/ui/screens/PbrScreen.kt
+- State, revisions, WIP save/restore and project save/load: app/src/main/java/com/seamlesstexture/studio/viewmodel/StudioViewModel.kt
+- Serialized settings: app/src/main/java/com/seamlesstexture/studio/model/StudioModels.kt
+- Generator dispatcher: app/src/main/java/com/seamlesstexture/studio/processing/pbr/PbrPipeline.kt
+- Map algorithms: AlbedoProcessor.kt, NormalMapGenerator.kt, HeightMapGenerator.kt, RoughnessMapGenerator.kt, MetallicMapGenerator.kt under processing/pbr/
+- GLES2 preview: app/src/main/java/com/seamlesstexture/studio/gl/PbrMaterialRenderer.kt
+- Geometry/UV/tangent basis: app/src/main/java/com/seamlesstexture/studio/gl/PbrMeshBuilder.kt
+- Current ZIP export: app/src/main/java/com/seamlesstexture/studio/export/MaterialExporter.kt
+- Project storage: app/src/main/java/com/seamlesstexture/studio/storage/ProjectRepository.kt
+
+The Android redesign source commits are b474a6eb51d6987b1c7ba667330b166c712b0be1, 5bab7b9cbf04c1e8c3ea09dbad1e48f5788ce9f9, 2049b0f5705de0f43c42a218998c7d6aa8a4fdbc, 55efb8b80a2362a92da7b4ccd99930fd49686bbe and 57bfdd649d2fd29c555123cb0704126e8c5beeb2. The first N-panel CI run reported AnimatedVisibility receiver and nested maxHeight scope errors; 55efb8b80a2362a92da7b4ccd99930fd49686bbe replaces those calls with progress-driven graphicsLayer motion. Verify the latest commit's CI head SHA and device testing before marking complete.
+
+MatCap and equirectangular HDRI, full undo/redo, shared .ssmat, workspace presets and before/after comparison are target work, not existing Android features. Read docs/CROSS_PLATFORM_PBR_SPEC.md for precise meaning and platform constraints.

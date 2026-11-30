@@ -443,3 +443,14 @@ Any change to source, orientation, transform, crop or seamless settings incremen
 - [ ] Pure JVM tests pass; device tests verify CameraX alignment and interaction.
 
 
+
+
+## 2026-11-30 — confirmed branding asset and adaptive PBR layout correction
+
+The in-app top bar already uses app/src/main/res/drawable-nodpi/app_logo.png. The user's supplied transparent launcher foreground was also present as ic_launcher_foreground.png. The reason the installed launcher differed was that adaptive launcher XML pointed to a generic vector with the same drawable resource name. The new launcher_foreground_art.png resource has a unique name and both adaptive launcher XML files now reference it. The app name resource is Seamless Studio. Confirm the installed icon on a real launcher because OEM masking and legacy density resources still require visual verification.
+
+The PBR screen has a responsive N-panel. Portrait expands upward from the bottom. Supported landscape has two edge triggers controlling one panel that can slide in from either side; the panel is translucent in landscape only. The selected channel preview is centred and aspect-fitted with checkerboard background.
+
+Projection settings default to Perspective with a 50-degree FOV, permit Orthographic and 25–85 degree FOV, and are saved to project/WIP records with defaults for older JSON.
+
+The Android generator still has five outputs: Albedo, Normal, Displacement/Height, Roughness and Metallic. MatCap/HDRI, full undo/redo and .ssmat interchange are planned until code and tests exist.

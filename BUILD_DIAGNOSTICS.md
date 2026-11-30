@@ -209,3 +209,16 @@ Because JDK 17 / Android Gradle are unavailable inside this container, this new 
 ```bash
 ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
 ```
+
+
+## 2026-11-30 — CI correction history for responsive PBR dock
+
+Android CI run #35 failed on the first N-panel implementation. Compiler diagnostics were:
+- PbrScreen.kt:207:25 and :246:21 — Compose resolved ColumnScope.AnimatedVisibility inside a Box overlay.
+- PbrScreen.kt:250:97 — maxHeight was accessed inside a nested animation scope.
+
+Run #35: https://github.com/dvs-studio/seamless-cam/actions/runs/46494751616
+
+Commit 55efb8b80a2362a92da7b4ccd99930fd49686bbe removes AnimatedVisibility from the two overlay branches and uses animateFloatAsState + a 225ms tween with alpha and directional graphicsLayer translation. This avoids the ColumnScope overload and keeps the side/bottom animation on one panel implementation.
+
+Do not claim build success based on an in-progress run or run for an older head. Check CI run head SHA against current main, compileDebug/Release, unit tests, lint, APK/AAB output and signing. Physical device testing is a separate requirement.

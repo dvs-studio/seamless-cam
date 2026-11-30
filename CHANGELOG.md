@@ -108,3 +108,20 @@
 - Reconciled opposite normal-map output boundary pairs using their channel-wise average to maintain equal wrap samples.
 - Verified [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143): all 34 JVM tests, lint, debug/release APK builds, release AAB, APK signing verification and artifact upload succeeded.
 - CI/test signing is not production signing. Physical-device CameraX/GLES/SAF validation remains outstanding.
+
+
+## 2026-11-30 — Android N-panel, appearance, About and desktop project foundations
+
+### Android
+- Added saved Perspective/Orthographic camera mode and adjustable FOV.
+- Replaced the four-corner PBR workspace with one responsive N-panel, dual edge triggers in supported landscape, and a bottom sheet in portrait.
+- Added per-map centred 2D preview with fit, zoom/pan, checkerboard and pixel dimensions.
+- Added five theme tokens, interface artwork setting, accent input and About contact actions.
+- Fixed adaptive launcher mapping to the supplied PNG with a unique drawable resource name.
+- These source changes require current CI verification and physical-device checks.
+
+### Cross-platform project layout
+- Added root project boundary and shared PBR/material-format documentation.
+- Added PBR-WEB as an independent direct-development project with a single-file offline HTML build.
+- Added PBR-WINDOWS as an independent WPF project with manual-only, disabled-by-default workflow.
+- No shared executable code is permitted between the three products.
