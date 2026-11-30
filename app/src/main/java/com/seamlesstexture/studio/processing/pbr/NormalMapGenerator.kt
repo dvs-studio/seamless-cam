@@ -79,7 +79,38 @@ object NormalMapGenerator {
                 out[y * w + x] = PixelBuffer.argb(255, r, g, b)
             }
         }
+
+        // Match opposite normal-map boundary values while preserving each pair's average vector.
+        // This prevents small source-gradient differences from becoming visible colour jumps at the tile wrap.
+        enforcePeriodicBoundaryEquality(out, w, h)
         return PixelBuffer(w, h, out)
+    }
+
+    private fun enforcePeriodicBoundaryEquality(pixels: IntArray, width: Int, height: Int) {
+        for (y in 0 until height) {
+            val left = y * width
+            val right = left + width - 1
+            val a = pixels[left]
+            val b = pixels[right]
+            val r = (PixelBuffer.red(a) + PixelBuffer.red(b)) / 2
+            val g = (PixelBuffer.green(a) + PixelBuffer.green(b)) / 2
+            val blue = (PixelBuffer.blue(a) + PixelBuffer.blue(b)) / 2
+            val matched = PixelBuffer.argb(255, r, g, blue)
+            pixels[left] = matched
+            pixels[right] = matched
+        }
+        for (x in 0 until width) {
+            val top = x
+            val bottom = (height - 1) * width + x
+            val a = pixels[top]
+            val b = pixels[bottom]
+            val r = (PixelBuffer.red(a) + PixelBuffer.red(b)) / 2
+            val g = (PixelBuffer.green(a) + PixelBuffer.green(b)) / 2
+            val blue = (PixelBuffer.blue(a) + PixelBuffer.blue(b)) / 2
+            val matched = PixelBuffer.argb(255, r, g, blue)
+            pixels[top] = matched
+            pixels[bottom] = matched
+        }
     }
 }
 
