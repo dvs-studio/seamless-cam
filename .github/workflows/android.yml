@@ -90,10 +90,33 @@ jobs:
             assembleRelease \
             bundleRelease 2>&1 | tee "$RUNNER_TEMP/android-build.log"
 
+      - name: Verify APK signing certificates
+        id: signing_verify
+        run: |
+          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            echo "Verifying signature for $apk"
+            "$APKSIGNER" verify --verbose "$apk"
+          done
+
+      - name: Upload Android artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seamless-texture-studio-android-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            app/build/reports/lint-results-debug.html
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14
       - name: Generate CI failure report
         if: always()
         env:
           BUILD_OUTCOME: ${{ steps.android_build.outcome }}
+          SIGNING_OUTCOME: ${{ steps.signing_verify.outcome }}
         run: |
           mkdir -p ci-diagnostics
           {
@@ -103,6 +126,7 @@ jobs:
             echo "- Branch: $GITHUB_REF_NAME"
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "- Build/test outcome: **$BUILD_OUTCOME**"
+            echo "- APK signing verification: **$SIGNING_OUTCOME**"
             echo
             echo "## Failed unit tests"
             if [ -d app/build/test-results/testDebugUnitTest ]; then
@@ -132,24 +156,3 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Verify APK signing certificates
-        run: |
-          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
-          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
-            echo "Verifying signature for $apk"
-            "$APKSIGNER" verify --verbose "$apk"
-          done
-
-      - name: Upload Android artifacts
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: seamless-texture-studio-android-${{ github.run_number }}
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/bundle/release/*.aab
-            app/build/reports/lint-results-debug.html
-            app/build/test-results/testDebugUnitTest/**
-          if-no-files-found: warn
-          retention-days: 14
