@@ -1,0 +1,24 @@
+# PBR-WEB project map
+
+- AGENTS.md — independent project rules.
+- README.md — startup and capability summary.
+- PROJECT_MAP.md — source ownership and navigation.
+- ARCHITECTURE.md — runtime pipeline and module ownership.
+- FEATURE_INDEX.md — implementation status and entry points.
+- CODE_BOOKMARKS.md — symbol-oriented code navigation.
+- PBR_ENGINE.md — map semantics and pixel processing.
+- UI_UX_GUIDE.md — responsive web workbench design.
+- FILE_FORMATS.md — image/project formats.
+- TESTING.md — local browser and algorithm verification.
+- SECURITY.md — offline and imported-file boundaries.
+- CHANGELOG.md — product changes.
+- OFFLINE_COMPATIBILITY.md — file:// constraints.
+- SINGLE_FILE_BUILD.md — packaging rules.
+- index.html — editable page structure.
+- src/app.css — design tokens and responsive layout.
+- src/app.js — controls, state, import/export and event wiring.
+- src/pbr-core.js — pixel sampling and map generation.
+- src/gl-preview.js — WebGL2 renderer, meshes and GPU textures.
+- assets/icons/ — local SVG icons consumed by the build.
+- tools/build-single-file.mjs — CSS, JavaScript and icon inliner.
+- dist/Seamless-Studio-PBR.html — generated one-file application; do not hand-edit.
