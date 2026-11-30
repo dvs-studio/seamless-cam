@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +24,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,11 +52,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.seamlesstexture.studio.model.WipManifest
+import com.seamlesstexture.studio.model.WipStage
 import com.seamlesstexture.studio.model.WorkspaceTab
 import com.seamlesstexture.studio.ui.screens.CaptureScreen
 import com.seamlesstexture.studio.ui.screens.EditScreen
@@ -84,6 +94,11 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
         }
     }
 
+    val hasUnsavedWip = state.hasImportedSource &&
+        state.wipStage != WipStage.NONE &&
+        state.wipStage != WipStage.SAVED
+    val isProcessingActive = state.isBusy || state.generatingMaps.isNotEmpty() || state.isEditCanonicalStale
+
     Scaffold(
         containerColor = StudioColors.BgCharcoal,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -101,6 +116,9 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
                 // Compact Top Workstation Navigation
                 TopWorkspaceBar(
                     activeTab = state.activeTab,
+                    hasUnsavedWip = hasUnsavedWip,
+                    hasRecoverableWip = state.recoverableWipPrompt != null,
+                    isProcessing = isProcessingActive,
                     onSelectTab = { viewModel.selectTab(it) }
                 )
 
@@ -153,11 +171,97 @@ fun SeamlessTextureStudioApp(viewModel: StudioViewModel = viewModel()) {
             }
         }
     }
+
+    val pendingWip = state.recoverableWipPrompt
+    if (pendingWip != null && !state.isBusy) {
+        RecoverableWipStartupDialog(
+            manifest = pendingWip,
+            onResume = { viewModel.resumeRecoverableWip() },
+            onDiscard = { viewModel.discardRecoverableWip() }
+        )
+    }
+}
+
+@Composable
+private fun RecoverableWipStartupDialog(
+    manifest: WipManifest,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onResume,
+        containerColor = StudioColors.SurfaceGraphite,
+        title = {
+            Text(
+                text = "Resume Unfinished Session?",
+                color = StudioColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "A recoverable local session was found on disk:",
+                    color = StudioColors.TextMuted,
+                    fontSize = 12.sp
+                )
+                Surface(
+                    color = StudioColors.SurfaceElevated,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = manifest.materialTitle,
+                            color = StudioColors.AccentCyan,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${manifest.originalFilename} (${manifest.detectedFormat})",
+                            color = StudioColors.TextPrimary,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "${manifest.sourceWidth}×${manifest.sourceHeight} • Stage: ${manifest.stage.name} • rev ${manifest.sourceRevision}",
+                            color = StudioColors.TextMuted,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onResume,
+                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan)
+            ) {
+                Text("Resume WIP", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDiscard,
+                border = BorderStroke(1.dp, StudioColors.AccentAmber)
+            ) {
+                Text("Discard WIP", color = StudioColors.AccentAmber, fontSize = 12.sp)
+            }
+        }
+    )
 }
 
 @Composable
 private fun TopWorkspaceBar(
     activeTab: WorkspaceTab,
+    hasUnsavedWip: Boolean,
+    hasRecoverableWip: Boolean,
+    isProcessing: Boolean,
     onSelectTab: (WorkspaceTab) -> Unit
 ) {
     val context = LocalContext.current
@@ -215,11 +319,18 @@ private fun TopWorkspaceBar(
             }
             Spacer(Modifier.width(6.dp))
             Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WorkspaceTab.entries.forEach { tab ->
                     val selected = tab == activeTab
+                    val showDot = when (tab) {
+                        WorkspaceTab.EDIT -> hasUnsavedWip
+                        WorkspaceTab.PBR -> isProcessing
+                        WorkspaceTab.PROJECTS -> hasRecoverableWip
+                        else -> false
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -228,14 +339,28 @@ private fun TopWorkspaceBar(
                                 else StudioColors.SurfaceElevated
                             )
                             .clickable { onSelectTab(tab) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
-                        Text(
-                            text = tab.label,
-                            color = if (selected) StudioColors.AccentCyan else StudioColors.TextMuted,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = tab.label,
+                                color = if (selected) StudioColors.AccentCyan else StudioColors.TextMuted,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                            if (showDot) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(StudioColors.AccentAmber)
+                                )
+                            }
+                        }
                     }
                 }
             }

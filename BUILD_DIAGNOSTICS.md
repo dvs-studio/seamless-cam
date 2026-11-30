@@ -199,3 +199,13 @@ Preserved invariants:
 ### Remaining validation boundary
 
 CI-green does not mean device-validated or production-signed. Still check CameraX full-resolution alignment, gallery/SAF decoders across devices, transform gestures, WIP restoration, GLES context recreation and visual periodicity of all five maps on representative devices. Any later source commit requires a fresh successful run.
+
+## Pending Android CI verification — 2026-11-30 UI, WIP Recovery & QA Audit Upgrades (36 tests)
+
+Following Run #32 (`a33ab4f...`), the remaining UI, WIP recovery, Pause/Inspect reset, Edit stage clarity, and PBR QA interaction items documented in `AGENTS.md` / `AI_STUDIO_HANDOFF.md` were implemented in `StudioModels.kt`, `StudioViewModel.kt`, `CommonControls.kt`, `EditScreen.kt`, `PbrScreen.kt`, `ProjectsScreen.kt`, and `MainActivity.kt`, and `SeamlessStudioTestSuite.kt` was extended with `test35`–`test36` (**36 pure-JVM tests total**).
+
+Because JDK 17 / Android Gradle are unavailable inside this container, this new commit is **not yet CI-green** until a fresh GitHub Actions run passes:
+
+```bash
+./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+```

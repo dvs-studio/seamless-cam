@@ -100,6 +100,7 @@ import com.seamlesstexture.studio.ui.components.PrecisionSliderRow
 import com.seamlesstexture.studio.ui.theme.StudioColors
 import com.seamlesstexture.studio.viewmodel.StudioUiState
 import com.seamlesstexture.studio.viewmodel.StudioViewModel
+import java.util.Locale
 
 @Composable
 fun PbrScreen(
@@ -150,9 +151,11 @@ fun PbrScreen(
             .fillMaxSize()
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        // Explicit tablet 4-corner threshold (>=840dp && >=520dp) vs medium landscape split vs portrait
-        val isFullWorkstation = maxWidth >= 840.dp && maxHeight >= 520.dp
+        // Measured usable center width after two 204dp side columns + padding
+        val usableCenterWidth = maxWidth - 424.dp
+        val isFullWorkstation = usableCenterWidth >= 360.dp && maxHeight >= 520.dp
         val isMediumLandscape = !isFullWorkstation && maxWidth > maxHeight && maxWidth >= 560.dp
+        val isNarrowPortrait = !isFullWorkstation && !isMediumLandscape && maxWidth < 400.dp
         val activeLightboxSlot = state.expandedAccordion
 
         Column(
@@ -164,6 +167,9 @@ fun PbrScreen(
                 previewGeometry = state.previewGeometry,
                 uvTiling = state.pbrUvTiling,
                 qaReport = state.qaReport,
+                isGenerating = state.generatingMaps.isNotEmpty(),
+                isStale = state.isPbrStaleForSource,
+                activePbrRevision = state.activePbrRevision,
                 onSelectGeometry = { viewModel.setPreviewGeometry(it) },
                 onSelectTiling = { viewModel.setPbrUvTiling(it) },
                 onOpenQaModal = { viewModel.togglePreTilingQaDialog(true) },
@@ -373,10 +379,10 @@ fun PbrScreen(
                         }
                     }
                 } else {
-                    // Mobile Portrait Layout: Central 3D Viewer + Compact 2x2 Accordion Grid
+                    // Mobile Portrait Layout: Central 3D Viewer + Optional Compact Strip + 2x2 Accordion Grid
                     Column(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Interactive3dStage(
                             renderer = pbrRenderer,
@@ -385,13 +391,42 @@ fun PbrScreen(
                             onResetOrbit = { pbrRenderer.resetOrbit() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(0.56f)
+                                .weight(if (isNarrowPortrait) 0.50f else 0.56f)
                         )
+
+                        if (isNarrowPortrait) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PbrMapType.entries.forEach { type ->
+                                    val isGen = type in state.generatingMaps
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { viewModel.openLightboxForMap(type) },
+                                        label = {
+                                            Text(
+                                                text = if (isGen) "${type.title}…" else type.title,
+                                                fontSize = 11.sp
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = StudioColors.SurfaceElevated,
+                                            labelColor = if (isGen) StudioColors.AccentAmber else StudioColors.AccentCyan
+                                        ),
+                                        modifier = Modifier.height(30.dp)
+                                    )
+                                }
+                            }
+                        }
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(0.44f),
+                                .weight(if (isNarrowPortrait) 0.50f else 0.44f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
@@ -449,6 +484,11 @@ fun PbrScreen(
             qaAtlases = state.qaAtlasBitmaps,
             canReturnToEdit = state.hasImportedSource,
             onRegenerateAll = { viewModel.regenerateAllPbrWithQa() },
+            onRegenerateMap = { mapType -> viewModel.regenerateMap(mapType) },
+            onOpenMapLightbox = { mapType ->
+                viewModel.togglePreTilingQaDialog(false)
+                viewModel.openLightboxForMap(mapType)
+            },
             onBackToEdit = {
                 viewModel.togglePreTilingQaDialog(false)
                 viewModel.selectTab(WorkspaceTab.EDIT)
@@ -477,6 +517,9 @@ private fun PbrHeaderBar(
     previewGeometry: PreviewGeometry,
     uvTiling: Float,
     qaReport: PbrQaReport?,
+    isGenerating: Boolean,
+    isStale: Boolean,
+    activePbrRevision: Long,
     onSelectGeometry: (PreviewGeometry) -> Unit,
     onSelectTiling: (Float) -> Unit,
     onOpenQaModal: () -> Unit,
@@ -493,15 +536,30 @@ private fun PbrHeaderBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = materialTitle,
-                color = StudioColors.TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = materialTitle,
+                    color = StudioColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val statusTag = when {
+                    isGenerating -> "Generating maps…"
+                    isStale -> "Stale (source changed)"
+                    activePbrRevision > 0L -> "Current • r$activePbrRevision"
+                    else -> "Starter Material"
+                }
+                Text(
+                    text = statusTag,
+                    color = if (isGenerating || isStale) StudioColors.AccentAmber else StudioColors.TextMuted,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -724,10 +782,18 @@ private fun PbrAccordionCard(
         PbrAccordionSlot.BOTTOM_RIGHT_SURFACE -> Icons.Default.AutoAwesome
     }
 
+    val slotGenerating = when (slot) {
+        PbrAccordionSlot.BOTTOM_RIGHT_SURFACE ->
+            PbrMapType.ROUGHNESS in state.generatingMaps || PbrMapType.METALLIC in state.generatingMaps
+        else -> primaryMap in state.generatingMaps
+    }
     Surface(
         color = StudioColors.SurfaceGraphite,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+        border = BorderStroke(
+            1.dp,
+            if (slotGenerating || state.isPbrStaleForSource) StudioColors.AccentAmber.copy(alpha = 0.7f) else StudioColors.BorderSubtle
+        ),
         modifier = Modifier
             .fillMaxSize()
             .clickable { viewModel.toggleAccordion(slot) }
@@ -752,6 +818,16 @@ private fun PbrAccordionCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (slotGenerating || state.isPbrStaleForSource) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (slotGenerating) "…" else "!",
+                            color = StudioColors.AccentAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
 
                 IconButton(
@@ -879,6 +955,29 @@ private fun PbrBottomCenterLightbox(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val mapStatus = when {
+                        activeMap in state.generatingMaps -> "Generating…"
+                        state.isPbrStaleForSource -> "Stale"
+                        state.activePbrRevision > 0L -> "r${state.activePbrRevision}"
+                        else -> "Starter"
+                    }
+                    Surface(
+                        color = StudioColors.SurfaceElevated,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (activeMap in state.generatingMaps || state.isPbrStaleForSource) StudioColors.AccentAmber
+                            else StudioColors.BorderSubtle
+                        )
+                    ) {
+                        Text(
+                            text = mapStatus,
+                            color = if (activeMap in state.generatingMaps || state.isPbrStaleForSource) StudioColors.AccentAmber else StudioColors.TextMuted,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
                 }
 
                 Row(
@@ -993,7 +1092,10 @@ private fun PbrBottomCenterLightbox(
                         color = StudioColors.TextMuted,
                         fontSize = 11.sp
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         OutlinedButton(
                             onClick = { viewModel.resetMapParams(activeMap) },
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -1012,18 +1114,30 @@ private fun PbrBottomCenterLightbox(
                             Spacer(Modifier.width(3.dp))
                             Text("Refresh", fontSize = 10.sp)
                         }
-                        if (previewScale > 1.05f) {
-                            OutlinedButton(
-                                onClick = {
-                                    previewScale = 1f
-                                    previewOffsetX = 0f
-                                    previewOffsetY = 0f
-                                },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text("Fit", fontSize = 10.sp)
-                            }
+                        val isFitActive = previewScale <= 1.05f
+                        OutlinedButton(
+                            onClick = {
+                                previewScale = 1f
+                                previewOffsetX = 0f
+                                previewOffsetY = 0f
+                            },
+                            border = BorderStroke(1.dp, if (isFitActive) StudioColors.AccentCyan else StudioColors.BorderSubtle),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("Fit", fontSize = 10.sp, color = if (isFitActive) StudioColors.AccentCyan else StudioColors.TextPrimary)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                previewScale = 2.5f
+                                previewOffsetX = 0f
+                                previewOffsetY = 0f
+                            },
+                            border = BorderStroke(1.dp, if (!isFitActive) StudioColors.AccentCyan else StudioColors.BorderSubtle),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("1:1", fontSize = 10.sp, color = if (!isFitActive) StudioColors.AccentCyan else StudioColors.TextPrimary)
                         }
                     }
                 }
@@ -1054,10 +1168,14 @@ private fun PreTilingQaDialog(
     qaAtlases: Map<String, Bitmap>,
     canReturnToEdit: Boolean,
     onRegenerateAll: () -> Unit,
+    onRegenerateMap: (PbrMapType) -> Unit,
+    onOpenMapLightbox: (PbrMapType) -> Unit,
     onBackToEdit: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val allPassed = qaReport?.allPassed ?: true
+    var expandedQaItem by remember { mutableStateOf<MapSeamQaResult?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StudioColors.SurfaceGraphite,
@@ -1085,7 +1203,7 @@ private fun PreTilingQaDialog(
             ) {
                 if (qaReport != null) {
                     Text(
-                        text = "Inspect 3×3 wrap continuity across all 6 buffers (${qaReport.canonicalWidth}×${qaReport.canonicalHeight}). PBR maps are generated from the canonical 1×1 tile, never from the 3×3 QA atlas.",
+                        text = "Tap any 3×3 thumbnail to inspect seams (${qaReport.canonicalWidth}×${qaReport.canonicalHeight}, rev ${qaReport.sourceRevision}). PBR maps use the canonical 1×1 tile, never the 3×3 atlas.",
                         color = StudioColors.TextMuted,
                         fontSize = 11.sp
                     )
@@ -1117,30 +1235,61 @@ private fun PreTilingQaDialog(
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                MapThumbnailBox(
-                                    bitmap = atlasBmp,
-                                    contentDescription = "${item.label} 3×3 QA Atlas",
-                                    onClick = {},
-                                    modifier = Modifier.size(64.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${item.label} ${if (item.passed) "✓" else "⚠"}",
-                                        color = if (item.passed) StudioColors.AccentCyan else StudioColors.AccentAmber,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    MapThumbnailBox(
+                                        bitmap = atlasBmp,
+                                        contentDescription = "Inspect ${item.label} 3×3 QA Atlas",
+                                        onClick = { expandedQaItem = item },
+                                        modifier = Modifier.size(64.dp)
                                     )
-                                    Text(
-                                        text = "H maxΔ ${item.horizontal.maxValueDelta} • gradΔ ${item.horizontal.maxGradientDelta.toInt()} | V maxΔ ${item.vertical.maxValueDelta} • gradΔ ${item.vertical.maxGradientDelta.toInt()}",
-                                        color = StudioColors.TextMuted,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "${item.label} ${if (item.passed) "✓" else "⚠"}",
+                                            color = if (item.passed) StudioColors.AccentCyan else StudioColors.AccentAmber,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "H ${if (item.horizontal.passed) "✓" else "⚠"} max ${item.horizontal.maxValueDelta} • mean ${String.format(Locale.US, "%.2f", item.horizontal.meanValueDelta)} • grad ${String.format(Locale.US, "%.1f", item.horizontal.maxGradientDelta)}",
+                                            color = if (item.horizontal.passed) StudioColors.TextMuted else StudioColors.AccentAmber,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                        Text(
+                                            text = "V ${if (item.vertical.passed) "✓" else "⚠"} max ${item.vertical.maxValueDelta} • mean ${String.format(Locale.US, "%.2f", item.vertical.meanValueDelta)} • grad ${String.format(Locale.US, "%.1f", item.vertical.maxGradientDelta)}",
+                                            color = if (item.vertical.passed) StudioColors.TextMuted else StudioColors.AccentAmber,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                                item.mapType?.let { mapType ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { onOpenMapLightbox(mapType) },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.weight(1f).height(26.dp)
+                                        ) {
+                                            Text("Adjust", fontSize = 10.sp, color = StudioColors.AccentCyan)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onRegenerateMap(mapType) },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.weight(1f).height(26.dp)
+                                        ) {
+                                            Text("Regenerate", fontSize = 10.sp, color = StudioColors.TextPrimary)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1169,6 +1318,99 @@ private fun PreTilingQaDialog(
             }
         }
     )
+
+    expandedQaItem?.let { item ->
+        val bmp = qaAtlases[item.label]
+        var scale by remember(item.label) { mutableFloatStateOf(1f) }
+        var offX by remember(item.label) { mutableFloatStateOf(0f) }
+        var offY by remember(item.label) { mutableFloatStateOf(0f) }
+        AlertDialog(
+            onDismissRequest = { expandedQaItem = null },
+            containerColor = StudioColors.SurfaceGraphite,
+            title = {
+                Text(
+                    text = "${item.label} — 3×3 Seam Inspector",
+                    color = if (item.passed) StudioColors.AccentCyan else StudioColors.AccentAmber,
+                    fontSize = 15.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(StudioColors.BgCharcoal)
+                            .border(1.dp, StudioColors.BorderSubtle, RoundedCornerShape(8.dp))
+                            .clipToBounds()
+                            .pointerInput(item.label) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val nextScale = (scale * zoom).coerceIn(1f, 6f)
+                                    scale = nextScale
+                                    val maxOff = (nextScale - 1f) * 140f
+                                    offX = (offX + pan.x).coerceIn(-maxOff, maxOff)
+                                    offY = (offY + pan.y).coerceIn(-maxOff, maxOff)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (bmp != null && !bmp.isRecycled) {
+                            val img = remember(bmp) { bmp.asImageBitmap() }
+                            Image(
+                                bitmap = img,
+                                contentDescription = "${item.label} zoomed 3×3 atlas",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationX = offX
+                                        translationY = offY
+                                    }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { scale = 1f; offX = 0f; offY = 0f },
+                            modifier = Modifier.weight(1f).height(28.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                        ) {
+                            Text("Fit", fontSize = 10.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { scale = 2f; offX = 0f; offY = 0f },
+                            modifier = Modifier.weight(1f).height(28.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                        ) {
+                            Text("2×", fontSize = 10.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { scale = 4f; offX = 0f; offY = 0f },
+                            modifier = Modifier.weight(1f).height(28.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                        ) {
+                            Text("4×", fontSize = 10.sp)
+                        }
+                    }
+                    Text(
+                        text = "H: maxΔ=${item.horizontal.maxValueDelta}, mean=${String.format(Locale.US, "%.2f", item.horizontal.meanValueDelta)}, gradΔ=${String.format(Locale.US, "%.1f", item.horizontal.maxGradientDelta)}\n" +
+                            "V: maxΔ=${item.vertical.maxValueDelta}, mean=${String.format(Locale.US, "%.2f", item.vertical.meanValueDelta)}, gradΔ=${String.format(Locale.US, "%.1f", item.vertical.maxGradientDelta)}",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { expandedQaItem = null }) {
+                    Text("Close", color = StudioColors.AccentCyan)
+                }
+            }
+        )
+    }
 }
 
 @Composable

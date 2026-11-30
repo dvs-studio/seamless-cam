@@ -226,6 +226,22 @@ data class PauseInspectState(
         // Note: isCameraPaused intentionally preserved so exiting inspection never auto-resumes camera
     )
 
+    fun resetView(viewportAspect: Float = 1.0f, tileAspect: Float = 1.0f): PauseInspectState {
+        val targetZoom = if (isInspectionEnabled) 0.65f else 1.0f
+        val minReps = if (isInspectionEnabled) 5 else 3
+        return applyZoomAndPan(
+            zoom = targetZoom,
+            panX = 0.0f,
+            panY = 0.0f,
+            viewportAspect = viewportAspect,
+            tileAspect = tileAspect,
+            minRepetitions = minReps
+        ).copy(
+            isCameraPaused = isCameraPaused,
+            isInspectionEnabled = isInspectionEnabled
+        )
+    }
+
     fun resumeLiveCamera(): PauseInspectState = copy(
         isCameraPaused = false,
         isInspectionEnabled = false,

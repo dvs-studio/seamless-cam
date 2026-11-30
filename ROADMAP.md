@@ -16,7 +16,7 @@
 - Android CI run #10 exposed the Level 5 regression: iterative relaxation independently changed opposite boundary pixels after cross-fading.
 - Commit [`ca9d1a1`](https://github.com/dvs-studio/seamless-cam/commit/ca9d1a18a2c8f40af0b4a9f4e2e21c9a7584ced2) restores pairwise edge equality after each relaxation pass while preserving each pair's average colour.
 - Commit [`0fd4a10`](https://github.com/dvs-studio/seamless-cam/commit/0fd4a10ecfc6b7c1803454ecabc897b988f5811b) adds test20 and updates the handover documentation.
-- **Verified:** Android CI run #12 passed the full 20-test, lint, APK, AAB, signature-verification, and artifact-upload pipeline. This is CI verification, not a substitute for physical-device testing or production signing.
+- **Verified commit `a33ab4f`:** [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed the 34-test suite, lint, debug/release APKs, release AAB, signature verification, and diagnostics upload. That run does not verify later source commits.
 
 See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact run IDs and verification checklist.
 
@@ -26,30 +26,14 @@ See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact run IDs and verif
 - **Device verification:** Physical CameraX/GLES behaviour still requires testing on representative API 24 and API 34+ hardware.
 - **Future work:** Instrumented Espresso/CameraX benchmark tests, optional GLES 3.0 hardware path, and custom HDRI environment presets.
 
+## Implemented UI, WIP Recovery & QA Audit Upgrades (2026-11-30, pending Android CI)
 
-## High-priority recovery work
-
-The next implementation task is documented in [RECOVERY_AND_REPAIR_PLAN.md](docs/RECOVERY_AND_REPAIR_PLAN.md):
-1. Replace the generic launcher artwork with the exact supplied logo; use the same image in the top bar.
-2. Repair phone-gallery image format handling and multi-select import; persist active source and crop as WIP.
-3. Make committed Edit preview and PBR use the same canonical CPU-processed source.
-4. Fix Pause/Inspect zoom-out and repetition coverage for gesture and button paths.
-5. Repair responsive 3D layout, non-cropped 2D thumbnails, non-square GL texture upload and GL lifecycle/context restoration.
-6. Add 3×3 pre-tile QA for the source and all five maps before PBR map editing.
-7. Add JVM regression coverage for map periodicity, edge gradients, 3×3 atlas, state/revision handling and layout math.
-
-Preserve minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and OpenGL ES 2.0. Keep existing Android workflow unchanged for these changes.
-
-## Added required Capture/Edit capability — manual image adjustment before PBR
-
-- [x] Support manual scale, rotation (quarter-turn and arbitrary angle) and X/Y repositioning in Capture and Edit before PBR handoff.
-- [x] Keep the app usable with supported imported images as well as camera captures; do not make transform controls camera-dependent.
-- [x] Support unrestricted Android-viewable multi-format image import in Edit (`OpenMultipleDocuments(arrayOf("*/*"))`, single-open temp spooling, `ImageDecoder` + `BitmapFactory` + single-pass `ExifInterface` fallback, and magic-byte probing regardless of filename/extension/MIME).
-- [x] Apply Capture adjustments to the full-resolution captured pixels, not only the live preview.
-- [x] Use a shared non-destructive transform model/engine, explicit rotation bounds and fit/cover policy, immutable original source, WIP persistence and revision invalidation.
-- [x] Ensure the confirmed transformed canonical CPU tile is the exact common source for all five PBR maps and 3D preview.
-- [x] Add pure JVM regression tests (`test21`–`test34`, 34 tests total, covering `test22`/`test27`–`test28` signed-gradient QA, `test29`–`test33` transforms, and `test34` unrestricted format inspection) plus [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
-- [ ] Run fresh Android CI (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`) and physical-device checks for CameraX alignment, Photo Picker/SAF formats, gestures, and orientation.
+- [x] **Pause & Inspection Consistency (`StudioModels.kt`, `StudioViewModel.kt`, `CommonControls.kt`):** Aspect-aware `PauseInspectState.resetView(viewportAspect, tileAspect)` so wide viewports never expose blank edges on reset; `InspectionControlsBar` gates `Create PBR` on canonical readiness.
+- [x] **Edit Source/Crop/Canonical Clarity (`EditScreen.kt`):** Added `EditWorkflowStageHeader` (`Source → Crop/Xform → Seamless → PBR` + dimensions + revision), labeled crop-mode 3×3 preview explicitly as `GLSL 3×3 ESTIMATE`, showed `PROCESSING CPU SEAMLESS…` vs `CANONICAL CPU 3×3 • rev N`, and disabled `To PBR` until canonical output is ready.
+- [x] **PBR Responsive Workstation & Interactive QA (`PbrScreen.kt`):** Computed `usableCenterWidth` for the 4-corner layout, added a narrow-portrait horizontal quick-map strip, showed `Generating…` / `Stale` / `Current • rN` badges, added Lightbox `Fit` & `1:1` toggles, and upgraded `PreTilingQaDialog` with per-axis pass/fail metrics, tap-to-inspect zoomable 3×3 atlases, and direct per-map `Adjust` / `Regenerate` actions.
+- [x] **Projects & Startup WIP Recovery (`ProjectsScreen.kt`, `MainActivity.kt`, `StudioViewModel.kt`):** Added startup `Resume WIP` / `Discard WIP` dialog + active WIP card, search/sort (`Newest` / `Name A–Z`), delete/discard confirmation dialogs, and scrollable `TopWorkspaceBar` tabs with WIP/processing dots.
+- [x] **Pure-JVM Verification Expansion (`SeamlessStudioTestSuite.kt`):** Added `test35_pauseInspectResetAndWideLandscapeZeroBlankCoverage` and `test36_wipStageTransitionsAndStaleRevisionRejection` (**36 tests total**).
+- [ ] Run fresh Android CI (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`) and physical-device checks for CameraX alignment, Photo Picker/SAF formats, gestures, GLES context restoration, and orientation.
 
 
 

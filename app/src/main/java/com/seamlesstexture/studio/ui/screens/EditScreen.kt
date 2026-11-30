@@ -198,6 +198,12 @@ fun EditScreen(
         }
 
         val sourceBmp = state.editSourcePreviewBitmap
+        val canonicalReady = state.editProcessedPreviewBitmap != null && !state.isEditCanonicalStale
+
+        EditWorkflowStageHeader(
+            state = state,
+            canonicalReady = canonicalReady
+        )
 
         if (state.isEditingCrop) {
             Row(
@@ -219,7 +225,7 @@ fun EditScreen(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.GridOn, contentDescription = null, tint = StudioColors.AccentCyan, modifier = Modifier.size(16.dp))
-                    Text("3×3 Preview", color = StudioColors.TextMuted, fontSize = 11.sp)
+                    Text("3×3 Est.", color = StudioColors.TextMuted, fontSize = 11.sp)
                     Switch(
                         checked = showTiledCropPreview,
                         onCheckedChange = { showTiledCropPreview = it }
@@ -253,6 +259,22 @@ fun EditScreen(
                         touchToCaptureEnabled = false,
                         modifier = Modifier.fillMaxSize()
                     )
+                    Surface(
+                        color = StudioColors.BgCharcoal.copy(alpha = 0.82f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "GLSL 3×3 ESTIMATE • Confirm for Canonical CPU",
+                            color = StudioColors.AccentAmber,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 } else {
                     CropOverlayStage(
                         bitmap = state.editTransformedPreviewBitmap ?: sourceBmp,
@@ -456,6 +478,7 @@ fun EditScreen(
 
                 Button(
                     onClick = { viewModel.sendEditTextureToPbrStudio() },
+                    enabled = canonicalReady && !state.isBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp)
@@ -471,7 +494,6 @@ fun EditScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                val canonicalReady = state.editProcessedPreviewBitmap != null
                 val stageBitmap = state.editProcessedPreviewBitmap ?: state.editRawCroppedBitmap ?: sourceBmp
                 val stageBeforeBitmap = state.editRawCroppedBitmap
                 val renderConfig = SeamlessPreviewRenderer.RenderConfig(
@@ -506,7 +528,7 @@ fun EditScreen(
                 )
 
                 Surface(
-                    color = StudioColors.BgCharcoal.copy(alpha = 0.8f),
+                    color = StudioColors.BgCharcoal.copy(alpha = 0.82f),
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, StudioColors.BorderSubtle),
                     modifier = Modifier
@@ -514,13 +536,17 @@ fun EditScreen(
                         .padding(8.dp)
                 ) {
                     val xformSuffix = if (state.committedEditTransformSpec.isIdentity) "" else " • Xform"
-                    Text(
-                        text = if (state.pauseInspect.isInspectionEnabled || state.pauseInspect.zoom < 0.99f) {
+                    val badgeText = when {
+                        !canonicalReady || state.editProcessedPreviewBitmap == null ->
+                            "PROCESSING CPU SEAMLESS… • ${state.editCropSpec.aspectRatio.label}"
+                        state.pauseInspect.isInspectionEnabled || state.pauseInspect.zoom < 0.99f ->
                             "CANONICAL INSPECT ${state.pauseInspect.repetitionCount}×${state.pauseInspect.repetitionCount}$xformSuffix"
-                        } else {
-                            "CANONICAL CPU 3×3 • ${state.editCropSpec.aspectRatio.label}$xformSuffix"
-                        },
-                        color = if (state.pauseInspect.isInspectionEnabled) StudioColors.AccentAmber else StudioColors.AccentCyan,
+                        else ->
+                            "CANONICAL CPU 3×3 • ${state.editCropSpec.aspectRatio.label}$xformSuffix • rev ${state.activeCanonicalRevision}"
+                    }
+                    Text(
+                        text = badgeText,
+                        color = if (!canonicalReady || state.pauseInspect.isInspectionEnabled) StudioColors.AccentAmber else StudioColors.AccentCyan,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -538,7 +564,8 @@ fun EditScreen(
                 onFitGrid = { viewModel.fitInspectionGrid() },
                 onResetView = { viewModel.resetInspectionView() },
                 onUseFrozenFrame = { viewModel.sendEditTextureToPbrStudio() },
-                useFrameLabel = "Create PBR"
+                useFrameLabel = "Create PBR",
+                useFrameEnabled = canonicalReady && !state.isBusy
             )
 
             Column(
@@ -571,6 +598,58 @@ fun EditScreen(
             reports = state.importBatchReports,
             onDismiss = { viewModel.dismissImportBatchDialog() }
         )
+    }
+}
+
+@Composable
+private fun EditWorkflowStageHeader(
+    state: StudioUiState,
+    canonicalReady: Boolean
+) {
+    val srcDim = state.editSourceDimensions?.let { "${it.first}×${it.second}" } ?: ""
+    val canonDim = state.editCanonicalDimensions?.let { " → ${it.first}×${it.second}" } ?: ""
+    val fmt = state.activeDetectedFormat.takeIf { it.isNotBlank() } ?: "Image"
+    val fileLabel = state.activeOriginalFilename.ifBlank { state.materialTitle }
+    val stepText = when {
+        state.isEditingCrop -> "Source → [Crop/Xform] → Seamless → PBR"
+        !canonicalReady -> "Source → Crop → [CPU Seamless…] → PBR"
+        state.wipStage == com.seamlesstexture.studio.model.WipStage.PBR_READY ||
+            state.wipStage == com.seamlesstexture.studio.model.WipStage.SAVED ->
+            "Source → Crop → Seamless → [Ready for PBR]"
+        else -> "Source → Crop → [CPU Seamless Ready] → PBR"
+    }
+    Surface(
+        color = StudioColors.SurfaceGraphite,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stepText,
+                color = if (state.isEditingCrop || !canonicalReady) StudioColors.AccentAmber else StudioColors.AccentCyan,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "$fileLabel • $fmt $srcDim$canonDim • r${state.activeSourceRevision}",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

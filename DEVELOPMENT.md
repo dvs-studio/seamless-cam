@@ -77,3 +77,9 @@ Implement the transform engine in pure processing/core Kotlin and test it withou
 ## Current Android CI status — 2026-11-30
 
 [Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed on `a33ab4ffe022c72115ee5e5a823c7269a4822391`: 34 JVM tests, lint, debug/release APK builds, release AAB, APK signature verification and artifact upload. This is CI verification, not physical-device validation or production signing. Re-run the canonical Gradle workflow after every later source change.
+
+### Post-Run #32 UI, WIP Recovery & QA State Updates (pending fresh Android CI)
+
+- `StudioUiState` now tracks `activeSourceRevision`, `activeCanonicalRevision`, `activePbrRevision`, `generatingMaps`, `isEditCanonicalStale`, `isPbrStaleForSource`, `editSourceDimensions`, `editCanonicalDimensions`, and `recoverableWipPrompt` (`resumeRecoverableWip()` / `discardRecoverableWip()` / `discardActiveWip()`).
+- `PauseInspectState.resetView(viewportAspect, tileAspect)` keeps paused/inspect view resets aspect-covered on wide and portrait screens (`test35`).
+- `EditScreen`, `PbrScreen`, `ProjectsScreen`, and `MainActivity` implement the full MD audit checklist (stage progression, `GLSL 3×3 ESTIMATE` vs canonical CPU readiness gating, `usableCenterWidth` PBR breakpoint, narrow-portrait map strip, Lightbox `Fit`/`1:1`, zoomable 3×3 QA inspector + per-map `Adjust`/`Regenerate`, project search/sort, and delete/WIP confirmations; **36 pure-JVM tests total**).

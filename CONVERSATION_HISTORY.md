@@ -65,6 +65,22 @@ This log preserves every user request, clarifying decision, architecture milesto
 
 ---
 
+## Conversation 12 — Run #32 Verification & Full MD Audit Fixes Execution (`2026-11-30`)
+- **CI Milestone (External User Commit `a33ab4ffe022c72115ee5e5a823c7269a4822391`):**
+  - [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) **PASSED** across all 34 JVM tests (`test01`–`test34`), `lintDebug`, `assembleDebug`, `assembleRelease`, `bundleRelease`, `apksigner verify`, and diagnostics artifact upload (incorporating `NormalMapGenerator` wrap edge-pair averaging, `ImageFormatSupport` WBMP-before-BMP detection, and calibrated synthetic QA test bounds).
+- **User Request:**
+  - *"read all the md files and execute the fixes"*
+- **Executed Audit Fixes & Upgrades:**
+  1. **Pause / Inspect & Reset Aspect Coverage (`StudioModels.kt`, `StudioViewModel.kt`, `CommonControls.kt`):** Added `PauseInspectState.resetView(viewportAspect, tileAspect)` so `resetInspectionView()` recomputes repetition counts for wide landscape and portrait ratios without exposing blank edges; added `useFrameEnabled` readiness gating to `InspectionControlsBar`.
+  2. **Edit Stage Clarity & Canonical Readiness (`EditScreen.kt`, `StudioViewModel.kt`):** Added `EditWorkflowStageHeader` (`Source → Crop/Xform → Seamless → PBR`, original filename, detected format, dimensions, source revision), explicitly labeled crop-mode 3×3 preview as `GLSL 3×3 ESTIMATE`, surfaced `PROCESSING CPU SEAMLESS…` vs `CANONICAL CPU 3×3 • rev N`, and gated `To PBR` / `Create PBR` while CPU canonical output is stale/computing.
+  3. **PBR Responsive Breakpoint, Revision Telemetry & Interactive 3×3 QA (`PbrScreen.kt`, `StudioViewModel.kt`):** Measured `usableCenterWidth` for the 4-corner layout, added a compact horizontal quick-map strip on narrow portrait widths (`< 400.dp`), tracked `generatingMaps`, `activePbrRevision`, and `isPbrStaleForSource` badges, added Lightbox `Fit` & `1:1` quick-zoom toggles, and upgraded `PreTilingQaDialog` with per-axis H/V `✓`/`⚠` numeric stats, tap-to-inspect zoomable 3×3 QA atlases (`Fit` / `2×` / `4×` + pinch/pan), and per-map `Adjust` & `Regenerate` buttons.
+  4. **Startup WIP Decision & Project Library Safety (`MainActivity.kt`, `ProjectsScreen.kt`, `StudioViewModel.kt`):** Replaced silent auto-restore with a non-destructive `RecoverableWipStartupDialog` (`Resume WIP` vs `Discard WIP`) while never letting the background starter clobber saved WIP on disk; added Active WIP banner, Search + Sort (`Newest` / `Name A–Z`), and explicit Delete / Discard WIP confirmation dialogs in `ProjectsScreen`; made `TopWorkspaceBar` horizontally scrollable with WIP/processing dots.
+  5. **Regression Tests (`SeamlessStudioTestSuite.kt`):** Added `test35_pauseInspectResetAndWideLandscapeZeroBlankCoverage` and `test36_wipStageTransitionsAndStaleRevisionRejection` (**36 pure-JVM tests total**).
+  6. **Documentation Sync:** Updated `README.md`, `ROADMAP.md`, `AI_STUDIO_HANDOFF.md`, `BUILD_DIAGNOSTICS.md`, `CHANGELOG.md`, `DEVELOPMENT.md`, and this `CONVERSATION_HISTORY.md`.
+
+---
+
 ## Current Build Verification Status
-- **Local Container Verification:** All 34 Kotlin files passed Python static syntax/brace/pure-JVM-boundary/symbol checks; `compile_applet` and `lint_applet` succeeded for the web preview workspace.
-- **Android CI Pending:** JDK 17 and Android SDK/Gradle are not installed inside this container, so `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` has **not** executed locally on the latest commit. Report the Android build as **pending fresh GitHub Actions CI verification** until the workflow succeeds on GitHub.
+- **Verified CI Baseline (`a33ab4f`):** [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed with 34 pure-JVM tests, lint, debug/release APKs, AAB, and APK signature verification.
+- **Latest Local Changes (36 tests):** Verified locally via static Kotlin/brace/pure-JVM/symbol checks and web `compile_applet` + `lint_applet`. Because JDK 17 and Android SDK/Gradle are not installed in this container, `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` has **not** run locally on the latest UI/WIP/QA changes; report the latest commit as **pending fresh GitHub Actions Android CI verification**.
+

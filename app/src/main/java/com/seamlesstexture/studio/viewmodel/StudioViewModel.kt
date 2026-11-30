@@ -103,6 +103,17 @@ data class StudioUiState(
     val activeSurfaceSubTab: PbrMapType = PbrMapType.ROUGHNESS,
     val active2dMapEditor: PbrMapType? = null,
     val mapThumbnails: Map<PbrMapType, Bitmap> = emptyMap(),
+    val generatingMaps: Set<PbrMapType> = emptySet(),
+    val activeSourceRevision: Long = 0L,
+    val activeCanonicalRevision: Long = 0L,
+    val activePbrRevision: Long = 0L,
+    val isEditCanonicalStale: Boolean = false,
+    val isPbrStaleForSource: Boolean = false,
+    val editSourceDimensions: Pair<Int, Int>? = null,
+    val editCanonicalDimensions: Pair<Int, Int>? = null,
+    val activeOriginalFilename: String = "",
+    val activeDetectedFormat: String = "",
+    val recoverableWipPrompt: WipManifest? = null,
     val qaReport: PbrQaReport? = null,
     val qaAtlasBitmaps: Map<String, Bitmap> = emptyMap(),
     val showPreTilingQaDialog: Boolean = false,
@@ -181,117 +192,227 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private fun restoreWipOrSeedStarter() {
         viewModelScope.launch(Dispatchers.IO) {
             val manifest = repository.loadWipManifest()
-            if (manifest != null && manifest.stage != WipStage.NONE) {
-                val origFile = repository.loadWipFile(manifest.originalSourceFileName)
-                val decoded = origFile?.let { BitmapBridge.decodeFileWithExif(it, maxLongSide = 3072) }
-                if (decoded != null && !userActiveOrRestored.get()) {
-                    try {
-                        val rawBuf = BitmapBridge.fromBitmap(decoded).mirrored(manifest.mirrorX, manifest.mirrorY)
-                        val previewBmp = downscaleForPreview(decoded, 1200)
-                        if (userActiveOrRestored.get()) {
-                            if (previewBmp !== decoded) previewBmp.recycle()
-                            decoded.recycle()
-                            return@launch
-                        }
-                        if (previewBmp !== decoded) decoded.recycle()
-
-                        userActiveOrRestored.set(true)
-                        val restoredGuard = synchronized(guardLock) {
-                            revisionGuard = RevisionGuard(
-                                sourceRevision = manifest.sourceRevision.coerceAtLeast(1L),
-                                cropRevision = manifest.cropRevision.coerceAtLeast(1L),
-                                seamlessRevision = manifest.seamlessRevision.coerceAtLeast(1L),
-                                pbrRevision = manifest.pbrRevision.coerceAtLeast(1L)
-                            )
-                            revisionGuard
-                        }
-
-                        activeWipOriginalFileName = manifest.originalSourceFileName
-                        activeOriginalFilename = manifest.originalFilename
-                        activeDetectedFormat = manifest.detectedFormat
-                        editFullResSource = rawBuf
-                        val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(rawBuf), 512)
-                        editPreviewBuffer = BitmapBridge.fromBitmap(previewBufBmp).also { previewBufBmp.recycle() }
-                        activePbrSource = rawBuf
-
-                        val srcAspect = rawBuf.width.toFloat() / rawBuf.height.toFloat().coerceAtLeast(1f)
-                        val (prevW, prevH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 768)
-                        val rawCropped = ImageTransformEngine.applyTransformAndCrop(rawBuf, manifest.editTransformSpec, manifest.cropSpec, prevW, prevH)
-                        val rawCroppedBmp = BitmapBridge.toBitmap(rawCropped)
-
-                        val (canonW, canonH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024)
-                        val canonicalWork = SeamlessProcessor.process(
-                            source = rawBuf,
-                            cropSpec = manifest.cropSpec,
-                            params = manifest.seamlessParams,
-                            targetWidth = canonW,
-                            targetHeight = canonH,
-                            transformSpec = manifest.editTransformSpec
-                        )
-                        activeSeamlessPreviewBuffer = canonicalWork
-                        val processedBmp = BitmapBridge.toBitmap(canonicalWork)
-                        val xformedPreviewBmp = if (manifest.editTransformSpec.isIdentity) {
-                            null
-                        } else {
-                            editPreviewBuffer?.let { BitmapBridge.toBitmap(ImageTransformEngine.applyTransform(it, manifest.editTransformSpec)) }
-                        }
-
-                        val pbr = PbrPipeline.generateAll(canonicalWork, manifest.pbrSettings, manifest.seamlessParams.seed)
-                        activePbrSet = pbr
-                        val thumbs = buildBitmapMap(pbr)
-                        val qa = PbrPreTilingQa.evaluatePbrSet(restoredGuard.sourceRevision, canonicalWork, pbr)
-                        val atlases = buildQaAtlasMap(canonicalWork, pbr)
-
-                        val restoreTab = when (manifest.stage) {
-                            WipStage.IMPORTED, WipStage.CROPPING -> WorkspaceTab.EDIT
-                            else -> WorkspaceTab.PBR
-                        }
-
-                        withContext(Dispatchers.Main) {
-                            _uiState.update {
-                                it.copy(
-                                    activeTab = restoreTab,
-                                    currentProjectId = manifest.projectId,
-                                    materialTitle = manifest.materialTitle,
-                                    exportConfig = it.exportConfig.copy(materialName = manifest.materialTitle),
-                                    hasImportedSource = true,
-                                    isEditingCrop = manifest.stage == WipStage.CROPPING,
-                                    editCropSpec = manifest.cropSpec,
-                                    editTransformSpec = manifest.editTransformSpec,
-                                    committedEditCropSpec = manifest.cropSpec,
-                                    committedEditTransformSpec = manifest.editTransformSpec,
-                                    canCancelEditTransform = manifest.stage != WipStage.CROPPING,
-                                    captureTransformSpec = manifest.captureTransformSpec,
-                                    editSourcePreviewBitmap = previewBmp,
-                                    editTransformedPreviewBitmap = xformedPreviewBmp,
-                                    editRawCroppedBitmap = rawCroppedBmp,
-                                    editProcessedPreviewBitmap = processedBmp,
-                                    editSourceAspectRatio = srcAspect,
-                                    seamlessParams = manifest.seamlessParams,
-                                    pbrSettings = manifest.pbrSettings,
-                                    previewGeometry = manifest.previewGeometry,
-                                    pbrUvTiling = manifest.pbrUvTiling,
-                                    cameraSettings = it.cameraSettings.copy(mirrorX = manifest.mirrorX, mirrorY = manifest.mirrorY),
-                                    mapThumbnails = thumbs,
-                                    qaReport = qa,
-                                    qaAtlasBitmaps = atlases,
-                                    wipStage = manifest.stage,
-                                    pauseInspect = if (restoreTab == WorkspaceTab.EDIT) {
-                                        PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
-                                    } else {
-                                        it.pauseInspect
-                                    },
-                                    statusMessage = "Restored active WIP \"${manifest.materialTitle}\"."
-                                )
-                            }
-                        }
-                        return@launch
-                    } catch (_: Throwable) {
-                        // Fall through to clean procedural starter if WIP restore failed
+            val origFile = if (manifest != null && manifest.stage != WipStage.NONE) {
+                repository.loadWipFile(manifest.originalSourceFileName)
+            } else {
+                null
+            }
+            if (manifest != null && origFile != null && !userActiveOrRestored.get()) {
+                withContext(Dispatchers.Main) {
+                    if (!userActiveOrRestored.get()) {
+                        _uiState.update { it.copy(recoverableWipPrompt = manifest) }
                     }
                 }
             }
             seedInitialProceduralTexture()
+        }
+    }
+
+    fun resumeRecoverableWip() {
+        val manifest = _uiState.value.recoverableWipPrompt ?: repository.loadWipManifest() ?: return
+        userActiveOrRestored.set(true)
+        editPreviewJob?.cancel()
+        pbrRegenJob?.cancel()
+        _uiState.update {
+            it.copy(
+                recoverableWipPrompt = null,
+                isBusy = true,
+                busyLabel = "Restoring \"${manifest.materialTitle}\"…",
+                busyProgress = 0.25f
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val origFile = repository.loadWipFile(manifest.originalSourceFileName)
+            val decoded = origFile?.let { BitmapBridge.decodeFileWithExif(it, maxLongSide = 3072) }
+            if (decoded == null) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = "Recoverable WIP source file was missing."
+                        )
+                    }
+                }
+                return@launch
+            }
+            try {
+                val rawBuf = BitmapBridge.fromBitmap(decoded).mirrored(manifest.mirrorX, manifest.mirrorY)
+                val previewBmp = downscaleForPreview(decoded, 1200)
+                if (previewBmp !== decoded) decoded.recycle()
+
+                val restoredGuard = synchronized(guardLock) {
+                    revisionGuard = RevisionGuard(
+                        sourceRevision = manifest.sourceRevision.coerceAtLeast(1L),
+                        cropRevision = manifest.cropRevision.coerceAtLeast(1L),
+                        seamlessRevision = manifest.seamlessRevision.coerceAtLeast(1L),
+                        pbrRevision = manifest.pbrRevision.coerceAtLeast(1L)
+                    )
+                    revisionGuard
+                }
+
+                activeWipOriginalFileName = manifest.originalSourceFileName
+                activeOriginalFilename = manifest.originalFilename
+                activeDetectedFormat = manifest.detectedFormat
+                editFullResSource = rawBuf
+                val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(rawBuf), 512)
+                editPreviewBuffer = BitmapBridge.fromBitmap(previewBufBmp).also { previewBufBmp.recycle() }
+                activePbrSource = rawBuf
+
+                val srcAspect = rawBuf.width.toFloat() / rawBuf.height.toFloat().coerceAtLeast(1f)
+                val (prevW, prevH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 768)
+                val rawCropped = ImageTransformEngine.applyTransformAndCrop(rawBuf, manifest.editTransformSpec, manifest.cropSpec, prevW, prevH)
+                val rawCroppedBmp = BitmapBridge.toBitmap(rawCropped)
+
+                val (canonW, canonH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024)
+                val canonicalWork = SeamlessProcessor.process(
+                    source = rawBuf,
+                    cropSpec = manifest.cropSpec,
+                    params = manifest.seamlessParams,
+                    targetWidth = canonW,
+                    targetHeight = canonH,
+                    transformSpec = manifest.editTransformSpec
+                )
+                activeSeamlessPreviewBuffer = canonicalWork
+                val processedBmp = BitmapBridge.toBitmap(canonicalWork)
+                val xformedPreviewBmp = if (manifest.editTransformSpec.isIdentity) {
+                    null
+                } else {
+                    editPreviewBuffer?.let { BitmapBridge.toBitmap(ImageTransformEngine.applyTransform(it, manifest.editTransformSpec)) }
+                }
+
+                val pbr = PbrPipeline.generateAll(canonicalWork, manifest.pbrSettings, manifest.seamlessParams.seed)
+                activePbrSet = pbr
+                val thumbs = buildBitmapMap(pbr)
+                val qa = PbrPreTilingQa.evaluatePbrSet(restoredGuard.sourceRevision, canonicalWork, pbr)
+                val atlases = buildQaAtlasMap(canonicalWork, pbr)
+
+                val restoreTab = when (manifest.stage) {
+                    WipStage.IMPORTED, WipStage.CROPPING, WipStage.SEAMLESS_PREPARED -> WorkspaceTab.EDIT
+                    else -> WorkspaceTab.PBR
+                }
+
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            activeTab = restoreTab,
+                            currentProjectId = manifest.projectId,
+                            materialTitle = manifest.materialTitle,
+                            exportConfig = it.exportConfig.copy(materialName = manifest.materialTitle),
+                            hasImportedSource = true,
+                            isEditingCrop = manifest.stage == WipStage.CROPPING || manifest.stage == WipStage.IMPORTED,
+                            editCropSpec = manifest.cropSpec,
+                            editTransformSpec = manifest.editTransformSpec,
+                            committedEditCropSpec = manifest.cropSpec,
+                            committedEditTransformSpec = manifest.editTransformSpec,
+                            canCancelEditTransform = manifest.stage != WipStage.CROPPING && manifest.stage != WipStage.IMPORTED,
+                            captureTransformSpec = manifest.captureTransformSpec,
+                            editSourcePreviewBitmap = previewBmp,
+                            editTransformedPreviewBitmap = xformedPreviewBmp,
+                            editRawCroppedBitmap = rawCroppedBmp,
+                            editProcessedPreviewBitmap = processedBmp,
+                            editSourceAspectRatio = srcAspect,
+                            editSourceDimensions = rawBuf.width to rawBuf.height,
+                            editCanonicalDimensions = canonicalWork.width to canonicalWork.height,
+                            activeOriginalFilename = manifest.originalFilename,
+                            activeDetectedFormat = manifest.detectedFormat,
+                            activeSourceRevision = restoredGuard.sourceRevision,
+                            activeCanonicalRevision = restoredGuard.seamlessRevision,
+                            activePbrRevision = restoredGuard.pbrRevision,
+                            isEditCanonicalStale = false,
+                            isPbrStaleForSource = false,
+                            generatingMaps = emptySet(),
+                            seamlessParams = manifest.seamlessParams,
+                            pbrSettings = manifest.pbrSettings,
+                            previewGeometry = manifest.previewGeometry,
+                            pbrUvTiling = manifest.pbrUvTiling,
+                            cameraSettings = it.cameraSettings.copy(mirrorX = manifest.mirrorX, mirrorY = manifest.mirrorY),
+                            mapThumbnails = thumbs,
+                            qaReport = qa,
+                            qaAtlasBitmaps = atlases,
+                            wipStage = manifest.stage,
+                            pauseInspect = if (restoreTab == WorkspaceTab.EDIT) {
+                                PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
+                            } else {
+                                it.pauseInspect
+                            },
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = "Restored active WIP \"${manifest.materialTitle}\"."
+                        )
+                    }
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = e.message ?: "Could not restore WIP session."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun discardRecoverableWip() {
+        _uiState.update { it.copy(recoverableWipPrompt = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.clearWip()
+        }
+    }
+
+    fun discardActiveWip() {
+        importJob?.cancel()
+        transformPreviewJob?.cancel()
+        editPreviewJob?.cancel()
+        pbrRegenJob?.cancel()
+        userActiveOrRestored.set(false)
+        synchronized(guardLock) {
+            revisionGuard = RevisionGuard()
+        }
+        activeWipOriginalFileName = ""
+        activeOriginalFilename = "SurfaceMaterial"
+        activeDetectedFormat = "PNG"
+        editFullResSource = null
+        editPreviewBuffer = null
+        activePbrSource = null
+        activeSeamlessPreviewBuffer = null
+        activePbrSet = null
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.clearWip()
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        recoverableWipPrompt = null,
+                        hasImportedSource = false,
+                        isEditingCrop = false,
+                        editSourcePreviewBitmap = null,
+                        editTransformedPreviewBitmap = null,
+                        editRawCroppedBitmap = null,
+                        editProcessedPreviewBitmap = null,
+                        editSourceDimensions = null,
+                        editCanonicalDimensions = null,
+                        activeOriginalFilename = "",
+                        activeDetectedFormat = "",
+                        activeSourceRevision = 0L,
+                        activeCanonicalRevision = 0L,
+                        activePbrRevision = 0L,
+                        isEditCanonicalStale = false,
+                        isPbrStaleForSource = false,
+                        generatingMaps = emptySet(),
+                        wipStage = WipStage.NONE,
+                        materialTitle = "SurfaceMaterial",
+                        exportConfig = it.exportConfig.copy(materialName = "SurfaceMaterial"),
+                        statusMessage = "Discarded active WIP session."
+                    )
+                }
+                seedInitialProceduralTexture()
+            }
         }
     }
 
@@ -396,7 +517,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun updateSeamlessParams(transform: (SeamlessParams) -> SeamlessParams) {
         _uiState.update { state ->
             val next = transform(state.seamlessParams).clamped()
-            state.copy(seamlessParams = next)
+            val markEditStale = state.activeTab == WorkspaceTab.EDIT && !state.isEditingCrop && state.hasImportedSource
+            state.copy(
+                seamlessParams = next,
+                isEditCanonicalStale = if (markEditStale) true else state.isEditCanonicalStale,
+                isPbrStaleForSource = if (markEditStale && (state.wipStage == WipStage.PBR_READY || state.wipStage == WipStage.SAVED)) true else state.isPbrStaleForSource
+            )
         }
         val st = _uiState.value
         if (st.activeTab == WorkspaceTab.EDIT && !st.isEditingCrop && st.hasImportedSource) {
@@ -416,9 +542,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun resetSeamlessParams() {
         _uiState.update { state ->
             val preservedSeed = if (state.seamlessParams.seedLocked) state.seamlessParams.seed else 1337L
+            val markEditStale = state.activeTab == WorkspaceTab.EDIT && !state.isEditingCrop && state.hasImportedSource
             state.copy(
                 seamlessParams = SeamlessParams(seed = preservedSeed, seedLocked = state.seamlessParams.seedLocked),
-                beforeAfterSplit = 1.0f
+                beforeAfterSplit = 1.0f,
+                isEditCanonicalStale = if (markEditStale) true else state.isEditCanonicalStale,
+                isPbrStaleForSource = if (markEditStale && (state.wipStage == WipStage.PBR_READY || state.wipStage == WipStage.SAVED)) true else state.isPbrStaleForSource
             )
         }
         val st = _uiState.value
@@ -547,12 +676,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun resetInspectionView() {
         _uiState.update { state ->
+            val tileAspect = currentTileAspect(state)
             state.copy(
-                pauseInspect = state.pauseInspect.copy(
-                    zoom = if (state.pauseInspect.isInspectionEnabled) 0.65f else 1.0f,
-                    panX = 0f,
-                    panY = 0f,
-                    repetitionCount = if (state.pauseInspect.isInspectionEnabled) 5 else 3
+                pauseInspect = state.pauseInspect.resetView(
+                    viewportAspect = currentViewportAspect,
+                    tileAspect = tileAspect
                 )
             )
         }
@@ -631,6 +759,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             withContext(Dispatchers.Main) {
                 _uiState.update {
                     it.copy(
+                        recoverableWipPrompt = null,
                         isBusy = true,
                         busyLabel = "Processing full-resolution capture…",
                         busyProgress = 0.05f,
@@ -736,6 +865,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             editSourceAspectRatio = fullBuffer.width.toFloat() / fullBuffer.height.toFloat().coerceAtLeast(1f),
                             editRawCroppedBitmap = rawCroppedBmp,
                             editProcessedPreviewBitmap = processedBmp,
+                            editSourceDimensions = fullBuffer.width to fullBuffer.height,
+                            editCanonicalDimensions = processed.width to processed.height,
+                            activeOriginalFilename = file.name,
+                            activeDetectedFormat = "JPEG",
+                            activeSourceRevision = rev.sourceRevision,
+                            activeCanonicalRevision = rev.seamlessRevision,
+                            activePbrRevision = rev.pbrRevision,
+                            isEditCanonicalStale = false,
+                            isPbrStaleForSource = false,
+                            generatingMaps = emptySet(),
                             hasImportedSource = true,
                             isEditingCrop = false,
                             mapThumbnails = thumbs,
@@ -933,6 +1072,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 withContext(Dispatchers.Main) {
                     _uiState.update { cur ->
                         cur.copy(
+                            recoverableWipPrompt = null,
                             activeTab = WorkspaceTab.EDIT,
                             currentProjectId = projectId,
                             materialTitle = cleanBaseName,
@@ -949,6 +1089,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             editRawCroppedBitmap = null,
                             editProcessedPreviewBitmap = null,
                             editSourceAspectRatio = aspect,
+                            editSourceDimensions = finalRaw.width to finalRaw.height,
+                            editCanonicalDimensions = null,
+                            activeOriginalFilename = finalResult.displayName,
+                            activeDetectedFormat = finalResult.format.label,
+                            activeSourceRevision = rev.sourceRevision,
+                            activeCanonicalRevision = 0L,
+                            isEditCanonicalStale = true,
+                            isPbrStaleForSource = true,
                             wipStage = WipStage.CROPPING,
                             pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
                         )
@@ -997,14 +1145,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     panY = it.panY.coerceIn(-1.0f, 1.0f)
                 )
             }
-            state.copy(editCropSpec = next)
+            state.copy(
+                editCropSpec = next,
+                isEditCanonicalStale = true,
+                isPbrStaleForSource = if (state.wipStage == WipStage.PBR_READY || state.wipStage == WipStage.SAVED) true else state.isPbrStaleForSource
+            )
         }
     }
 
     fun updateEditTransform(transform: (ImageTransformSpec) -> ImageTransformSpec) {
         val rev = nextCropRevLocked()
         _uiState.update { state ->
-            state.copy(editTransformSpec = transform(state.editTransformSpec).clamped())
+            state.copy(
+                editTransformSpec = transform(state.editTransformSpec).clamped(),
+                isEditCanonicalStale = true,
+                isPbrStaleForSource = if (state.wipStage == WipStage.PBR_READY || state.wipStage == WipStage.SAVED) true else state.isPbrStaleForSource
+            )
         }
         refreshEditTransformOverlayPreview(rev.cropRevision)
     }
@@ -1111,6 +1267,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 committedEditCropSpec = it.editCropSpec,
                 committedEditTransformSpec = it.editTransformSpec,
                 canCancelEditTransform = true,
+                isEditCanonicalStale = true,
                 wipStage = WipStage.SEAMLESS_PREPARED,
                 pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
             )
@@ -1191,6 +1348,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             editRawCroppedBitmap = rawBmp,
                             editProcessedPreviewBitmap = processedBmp,
+                            editCanonicalDimensions = processed.width to processed.height,
+                            activeCanonicalRevision = rev.seamlessRevision,
+                            isEditCanonicalStale = false,
                             wipStage = WipStage.SEAMLESS_PREPARED
                         )
                     }
@@ -1277,6 +1437,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             exportConfig = it.exportConfig.copy(materialName = title),
                             editRawCroppedBitmap = rawBmp,
                             editProcessedPreviewBitmap = processedBmp,
+                            editCanonicalDimensions = processed.width to processed.height,
+                            activeSourceRevision = rev.sourceRevision,
+                            activeCanonicalRevision = rev.seamlessRevision,
+                            activePbrRevision = rev.pbrRevision,
+                            isEditCanonicalStale = false,
+                            isPbrStaleForSource = false,
+                            generatingMaps = emptySet(),
                             mapThumbnails = thumbs,
                             qaReport = qa,
                             qaAtlasBitmaps = atlases,
@@ -1323,7 +1490,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val rev = nextPbrRevLocked()
         pbrRegenJob = viewModelScope.launch(Dispatchers.Default) {
             withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(isBusy = true, busyLabel = "Regenerating PBR & 3×3 QA…", busyProgress = 0.25f) }
+                _uiState.update {
+                    it.copy(
+                        isBusy = true,
+                        busyLabel = "Regenerating PBR & 3×3 QA…",
+                        busyProgress = 0.25f,
+                        generatingMaps = PbrMapType.entries.toSet()
+                    )
+                }
             }
             try {
                 val state = _uiState.value
@@ -1339,6 +1513,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             mapThumbnails = thumbs,
                             qaReport = qa,
                             qaAtlasBitmaps = atlases,
+                            activePbrRevision = rev.pbrRevision,
+                            isPbrStaleForSource = false,
+                            generatingMaps = emptySet(),
                             isBusy = false,
                             busyLabel = "",
                             busyProgress = 0f
@@ -1346,10 +1523,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             } catch (ce: CancellationException) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(generatingMaps = emptySet()) }
+                }
                 throw ce
             } catch (e: Throwable) {
                 withContext(Dispatchers.Main) {
-                    _uiState.update { it.copy(isBusy = false, busyLabel = "", statusMessage = e.message ?: "Regeneration failed.") }
+                    _uiState.update {
+                        it.copy(
+                            generatingMaps = emptySet(),
+                            isBusy = false,
+                            busyLabel = "",
+                            statusMessage = e.message ?: "Regeneration failed."
+                        )
+                    }
                 }
             }
         }
@@ -1460,9 +1647,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         val rev = nextPbrRevLocked()
         _uiState.update { state ->
-            state.copy(pbrSettings = transform(state.pbrSettings))
+            state.copy(
+                pbrSettings = transform(state.pbrSettings),
+                generatingMaps = state.generatingMaps + mapType
+            )
         }
-        val base = activeSeamlessPreviewBuffer ?: return
+        val base = activeSeamlessPreviewBuffer ?: run {
+            _uiState.update { it.copy(generatingMaps = it.generatingMaps - mapType) }
+            return
+        }
         pbrRegenJob?.cancel()
         pbrRegenJob = viewModelScope.launch(Dispatchers.Default) {
             try {
@@ -1490,13 +1683,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         st.copy(
                             mapThumbnails = nextMap,
                             qaReport = qa,
-                            qaAtlasBitmaps = nextAtlases
+                            qaAtlasBitmaps = nextAtlases,
+                            activePbrRevision = rev.pbrRevision,
+                            generatingMaps = emptySet()
                         )
                     }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(generatingMaps = it.generatingMaps - mapType) }
+                }
             }
         }
     }
@@ -1760,6 +1958,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             withContext(Dispatchers.Main) {
                 _uiState.update {
                     it.copy(
+                        recoverableWipPrompt = null,
                         currentProjectId = record.id,
                         materialTitle = record.name,
                         exportConfig = it.exportConfig.copy(materialName = record.name),
@@ -1770,6 +1969,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         editRawCroppedBitmap = rawBmp,
                         editProcessedPreviewBitmap = processedBmp,
                         editSourceAspectRatio = srcAspect,
+                        editSourceDimensions = buf.width to buf.height,
+                        editCanonicalDimensions = processed.width to processed.height,
+                        activeOriginalFilename = record.name,
+                        activeDetectedFormat = "PNG",
+                        activeSourceRevision = rev.sourceRevision,
+                        activeCanonicalRevision = rev.seamlessRevision,
+                        activePbrRevision = rev.pbrRevision,
+                        isEditCanonicalStale = false,
+                        isPbrStaleForSource = false,
+                        generatingMaps = emptySet(),
                         editCropSpec = record.cropSpec,
                         editTransformSpec = record.transformSpec,
                         committedEditCropSpec = record.cropSpec,

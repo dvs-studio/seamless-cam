@@ -320,6 +320,7 @@ fun InspectionControlsBar(
     onResetView: () -> Unit,
     onUseFrozenFrame: () -> Unit,
     useFrameLabel: String = "Use Frame",
+    useFrameEnabled: Boolean = true,
     showPauseButton: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -400,6 +401,7 @@ fun InspectionControlsBar(
                 if (pauseInspect.isCameraPaused || pauseInspect.isInspectionEnabled) {
                     Button(
                         onClick = onUseFrozenFrame,
+                        enabled = useFrameEnabled,
                         colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)

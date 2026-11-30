@@ -1009,6 +1009,88 @@ class SeamlessStudioTestSuite {
         }
     }
 
+    @Test
+    fun test35_pauseInspectResetAndWideLandscapeZeroBlankCoverage() {
+        val pausedOnly = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false)
+        // Wide landscape viewport with tall portrait tile at default zoom=1.0 still needs >= 5x5 or 7x7 coverage
+        val wideReset = pausedOnly.resetView(viewportAspect = 2.2f, tileAspect = 9f / 16f)
+        assertTrue(wideReset.isCameraPaused)
+        assertFalse("Paused non-inspect reset must preserve isInspectionEnabled=false", wideReset.isInspectionEnabled)
+        assertEquals(0.0f, wideReset.panX, 1e-4f)
+        assertEquals(0.0f, wideReset.panY, 1e-4f)
+        assertTrue("Wide landscape viewport must increase repetitionCount on reset (${wideReset.repetitionCount})", wideReset.repetitionCount >= 5)
+
+        val inspected = PauseInspectState().enableInspection(viewportAspect = 16f / 9f, tileAspect = 1f)
+        assertTrue(inspected.isCameraPaused && inspected.isInspectionEnabled)
+        assertTrue(inspected.repetitionCount >= 5)
+
+        val fitted = inspected.fitGrid(viewportAspect = 16f / 9f, tileAspect = 1f)
+        assertTrue(fitted.repetitionCount >= inspected.repetitionCount)
+
+        val inspectReset = fitted.resetView(viewportAspect = 16f / 9f, tileAspect = 1f)
+        assertEquals(0.65f, inspectReset.zoom, 1e-4f)
+        assertTrue(inspectReset.isInspectionEnabled && inspectReset.isCameraPaused)
+        assertTrue(inspectReset.repetitionCount >= 5)
+
+        val exited = inspectReset.exitInspectionInstantRestore()
+        assertFalse("Exiting inspection must leave Inspect off", exited.isInspectionEnabled)
+        assertTrue("Exiting inspection must keep camera paused (never auto-resume)", exited.isCameraPaused)
+        assertEquals(3, exited.repetitionCount)
+        assertEquals(1.0f, exited.zoom, 1e-4f)
+    }
+
+    @Test
+    fun test36_wipStageTransitionsAndStaleRevisionRejection() {
+        val tempDir = Files.createTempDirectory("seamless_wip_stage_test").toFile()
+        try {
+            val g0 = RevisionGuard()
+            val gImported = g0.nextSource()
+            val gCropped = gImported.nextCrop()
+            val gSeamless = gCropped.nextSeamless()
+            val gPbr1 = gSeamless.nextPbr()
+            val gPbr2 = gPbr1.nextPbr()
+
+            assertTrue(gPbr1.matchesPbr(gImported.sourceRevision, gPbr1.pbrRevision))
+            assertFalse(
+                "Older PBR worker revision must be rejected after newer parameter tweak",
+                gPbr2.matchesPbr(gImported.sourceRevision, gPbr1.pbrRevision)
+            )
+
+            val gNewCrop = gPbr2.nextCrop()
+            assertFalse(
+                "Crop/transform edits invalidate earlier canonical & PBR revisions",
+                gNewCrop.matchesCanonical(gImported.sourceRevision, gSeamless.seamlessRevision)
+            )
+            assertFalse(
+                "Source replacement invalidates all prior PBR & canonical jobs",
+                gNewCrop.nextSource().matchesPbr(gImported.sourceRevision, gPbr2.pbrRevision)
+            )
+
+            val manifest = WipManifest(
+                projectId = "wip-stage-test",
+                sourceRevision = gImported.sourceRevision,
+                cropRevision = gCropped.cropRevision,
+                seamlessRevision = gSeamless.seamlessRevision,
+                pbrRevision = gPbr2.pbrRevision,
+                stage = WipStage.SEAMLESS_PREPARED,
+                materialTitle = "GraniteTile",
+                originalFilename = "granite.webp",
+                detectedFormat = "WebP",
+                originalSourceFileName = "wip_import_1.webp",
+                sourceWidth = 1600,
+                sourceHeight = 1200
+            )
+            AtomicFileStore.saveWipManifest(tempDir, manifest)
+            val restored = AtomicFileStore.loadWipManifest(tempDir)
+            assertNotNull(restored)
+            assertEquals(WipStage.SEAMLESS_PREPARED, restored?.stage)
+            assertEquals(gPbr2.pbrRevision, restored?.pbrRevision)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
 }
+
 
 

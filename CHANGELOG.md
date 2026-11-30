@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] — 2026-11-30 UI, WIP Recovery & QA Audit Upgrades (pending Android CI after Run #32)
+
+- **Pause / Inspect & Reset Coverage (`StudioModels.kt`, `StudioViewModel.kt`, `CommonControls.kt`):** Added `PauseInspectState.resetView(viewportAspect, tileAspect)` so resetting inspection/paused views recomputes required repetition counts across wide/tall screen aspect ratios without exposing blank edges; added `useFrameEnabled` gating to `InspectionControlsBar`.
+- **Edit Stage Clarity & Readiness Gating (`EditScreen.kt`, `StudioViewModel.kt`):** Added `EditWorkflowStageHeader` (`Source → Crop/Xform → Seamless → PBR`, original filename, format, dimensions, and revisions), labeled crop-mode 3×3 preview explicitly as `GLSL 3×3 ESTIMATE`, showed `PROCESSING CPU SEAMLESS…` vs `CANONICAL CPU 3×3 • rev N`, and gated `To PBR` / `Create PBR` on canonical CPU completion.
+- **PBR Workstation, Revision States & Interactive QA (`PbrScreen.kt`, `StudioViewModel.kt`):** Computed `usableCenterWidth` for the 4-corner workstation layout, added a narrow-portrait horizontal quick-map strip, tracked `generatingMaps` / `activePbrRevision` / `isPbrStaleForSource`, added Lightbox `Fit` & `1:1` quick toggles, and upgraded `PreTilingQaDialog` with per-axis H/V `✓`/`⚠` numeric stats, tap-to-inspect zoomable 3×3 QA atlases, and direct per-map `Adjust` & `Regenerate` buttons.
+- **Startup WIP Decision & Project Library Safety (`MainActivity.kt`, `ProjectsScreen.kt`, `StudioViewModel.kt`):** Added startup `RecoverableWipStartupDialog` (`Resume WIP` / `Discard WIP`) without letting background starter generation overwrite saved WIP files, added Active WIP card + Search + Sort (`Newest` / `Name A–Z`) + explicit delete/discard confirmation dialogs in `ProjectsScreen`, and made `TopWorkspaceBar` tabs horizontally scrollable with WIP/processing indicator dots.
+- **Tests (`SeamlessStudioTestSuite.kt`):** Added `test35_pauseInspectResetAndWideLandscapeZeroBlankCoverage` and `test36_wipStageTransitionsAndStaleRevisionRejection` (**36 pure-JVM tests total**, pending fresh GitHub Actions verification following Run #32 on `a33ab4f`).
+
 ## [Unreleased] — 2026-11-30 test22 QA repair, Capture/Edit transform & unrestricted multi-format import (pending Android CI)
 
 ### Unrestricted Multi-Format Image Editing & Conversation Log
