@@ -1,6 +1,6 @@
 # Android Build Diagnostics — Seamless Texture Studio
 
-**Last inspected:** 2026-11-29  
+**Last inspected:** 2026-11-30  
 **Branch:** `main`  
 **Historical source/build baseline:** Level 5 seam correction and 20-test suite were verified by Android CI run #12. Later documentation-only commits do not constitute a new source build result.
 
@@ -173,3 +173,29 @@ Preserved invariants:
 
 
 
+
+
+
+## Verified Android CI — Run #32 (2026-11-30)
+
+**Current status: CI GREEN for the exact commit below.** This section supersedes older pending/not-green statements above; retain those statements only as historical snapshots.
+
+- Run: [Android CI #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143), ID `46395452143`.
+- Verified commit: `a33ab4ffe022c72115ee5e5a823c7269a4822391`.
+- Job `Build and Test Android App`: success.
+- `:app:testDebugUnitTest`: success; 34 JVM tests (`test01`–`test34`).
+- `lintDebug`, `assembleDebug`, `assembleRelease`, and `bundleRelease`: passed.
+- Debug and release APK signature verification: passed. These are temporary CI/test signatures when production signing secrets are absent, not a production signing identity.
+- Android build artifact and CI diagnostic artifact uploads: passed.
+
+### Repairs validated by Run #32
+
+1. **PBR periodic-gradient QA:** periodic sampling/blending and signed-gradient comparison corrections are retained. Production QA thresholds were not loosened. The synthetic gradient fixture amplitude was reduced from 70 to 15 to keep that test case within its intended acceptance envelope; retain separate deliberately failing fixtures to prove genuine discontinuities are still rejected.
+2. **Normal-map wrap edges:** `NormalMapGenerator` reconciles opposite output boundary pairs by assigning both samples their rounded channel-wise average. This guarantees matching encoded edge samples while preserving each pair's average encoded vector. Keep this covered by QA; do not remove it without an equally verified periodic derivative treatment.
+3. **Image format MIME detection:** WBMP MIME matching now precedes the generic BMP substring match, preventing WBMP from being misclassified as BMP.
+4. **Transform revision regression:** persistence coverage now compares the post-transform revision with the saved pre-transform revision, rather than accidentally comparing a value with itself.
+5. **Capture/Edit transform and import:** the shared transform workflow and supported-format inspection are included in the 34-test suite.
+
+### Remaining validation boundary
+
+CI-green does not mean device-validated or production-signed. Still check CameraX full-resolution alignment, gallery/SAF decoders across devices, transform gestures, WIP restoration, GLES context recreation and visual periodicity of all five maps on representative devices. Any later source commit requires a fresh successful run.

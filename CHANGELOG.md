@@ -91,3 +91,12 @@
 - Specified full-resolution Capture alignment, imported-image support, EXIF/sensor orientation handling, explicit fit/cover/fill bounds, immutable originals, WIP persistence, revision invalidation and a single transformed canonical source for all five PBR maps.
 - Added implementation sequence and JVM/device acceptance tests. **No Kotlin source or UI implementation is claimed by this documentation update.** The existing test22 PBR QA failure remains an active blocker.
 
+
+## 2026-11-30 — Android CI Run #32 green; 34-test Capture/Edit and PBR suite
+
+- Fixed WBMP MIME classification ordering so WBMP is not caught by the generic BMP substring check.
+- Corrected the transform revision regression test to compare pre-transform and post-transform revisions.
+- Corrected the synthetic periodic-gradient QA fixture amplitude without relaxing production QA thresholds.
+- Reconciled opposite normal-map output boundary pairs using their channel-wise average to maintain equal wrap samples.
+- Verified [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143): all 34 JVM tests, lint, debug/release APK builds, release AAB, APK signing verification and artifact upload succeeded.
+- CI/test signing is not production signing. Physical-device CameraX/GLES/SAF validation remains outstanding.

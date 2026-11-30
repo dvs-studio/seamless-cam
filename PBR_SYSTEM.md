@@ -65,9 +65,15 @@ The PBR engine must never read a transient UI preview or an uncommitted transfor
 
 All five generators must consume that same canonical single-tile buffer/revision. A transform or crop change invalidates the old maps and QA results. Preserve source dimensions/aspect and periodicity; do not stretch. The 3×3 atlas remains a QA/display derivative only. PBR controls must not mutate the original or transform state implicitly.
 
-**Implemented status (2026-11-30, pending Android CI verification):**
+**Implemented and Android-CI-verified status (2026-11-30, Run #32):**
 - `StudioViewModel` generates all five maps solely from the single canonical CPU `SeamlessProcessor` buffer and matching source revision (`test28`, `test32`).
 - `GlTextureLayout` computes GLES2-safe aspect-preserving allocations (POT periodic gutters + UV scale/bias or runtime-verified NPOT repeat), and `PbrMaterialRenderer` re-uploads cached CPU maps automatically across GL context recreation (`test21`).
 - `PbrPreTilingQa` builds display/QA-only 3×3 atlases and evaluates true signed per-channel edge slope continuity (`maxChannelSignedSlopeDiff`) plus value continuity across all six buffers (`test22`, `test27`–`test28`). See [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
 
 
+
+## Normal-map edge reconciliation — verified in Run #32
+
+After normal-map encoding, `NormalMapGenerator` reconciles left/right and top/bottom boundary pairs. For each opposite pair it computes the rounded channel-wise average and writes that same encoded RGB value to both boundary pixels. This preserves the pair's average encoded vector while making wrap samples equal. Run #32 passed the 34-test JVM suite with this implementation.
+
+This output-boundary safeguard does not replace periodic wrapped derivatives in the Scharr/Sobel kernel. Preserve both. Keep value/gradient QA active; do not widen thresholds to hide a regression. Confirm tangent-space appearance on a real device/material before production release.

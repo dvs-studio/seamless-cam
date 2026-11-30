@@ -73,3 +73,7 @@ Implement the transform engine in pure processing/core Kotlin and test it withou
 **2026-11-30 implementation status (pending Android CI):** Both the shared `ImageTransformEngine` workflow (`test29`–`test33`), the `test22` / signed-slope PBR QA repair (`test27`–`test28`), and unrestricted `*/*` + magic-byte-probed multi-format Edit image importing (`test34`, 34 JVM tests total) are now implemented in Kotlin/Compose. Full chronological context is logged in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
 
 
+
+## Current Android CI status — 2026-11-30
+
+[Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed on `a33ab4ffe022c72115ee5e5a823c7269a4822391`: 34 JVM tests, lint, debug/release APK builds, release AAB, APK signature verification and artifact upload. This is CI verification, not physical-device validation or production signing. Re-run the canonical Gradle workflow after every later source change.

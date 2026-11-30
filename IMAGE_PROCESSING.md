@@ -50,3 +50,15 @@ Required order: original decode → orientation normalization → confirmed user
 
 
 
+
+## Android CI verification — 2026-11-30
+
+The Capture/Edit transform, import, canonical processing and PBR QA changes are verified by [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143), commit `a33ab4ffe022c72115ee5e5a823c7269a4822391`. The 34-test JVM suite, lint, debug/release APK assembly, release bundle, APK signature checks and artifact upload passed.
+
+Regression fixes included:
+- WBMP MIME detection precedes generic BMP substring matching.
+- Transform persistence coverage compares pre-transform and post-transform revisions.
+- The synthetic periodic-gradient QA fixture amplitude is within its intended test envelope; production QA thresholds were not relaxed.
+- Opposite normal-map boundary samples are reconciled to their channel-wise pair average, while periodic derivative generation remains active.
+
+This does not replace device validation of CameraX capture alignment, gallery/SAF decoders, gestures, WIP restoration or GLES context recovery.
