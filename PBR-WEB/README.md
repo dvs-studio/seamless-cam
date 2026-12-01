@@ -34,3 +34,8 @@ The committed standalone HTML copies are byte-identical, but a repository inspec
 
 ## Image picker repair (2026-12-02)
 The native image input is kept off-screen rather than marked `hidden`, improving programmatic picker activation on mobile browsers. Open image / Choose image use `showPicker()` where supported and fall back to `click()`. The file input resets after each selection, and decoding has a `createImageBitmap()` fallback. Desktop and Android device acceptance tests are still required; source-level verification is not a substitute for testing on those devices.
+
+
+## Preview renderer fix (2026-12-02)
+
+The latest PBR-WEB build corrects the sphere's outward triangle winding, restores Studio 3-point lighting when MatCap or HDRI assets are absent, and adds explicit local Load MatCap / Load HDRI controls. MatCap and HDRI images load locally from PNG, JPEG, WebP or AVIF files; HDRI input should be a 2:1 equirectangular panorama. Radiance `.hdr` decoding and prefiltered environment lighting are not claimed. Download the latest repository ZIP for the updated standalone app. Browser/GPU acceptance testing remains pending.
