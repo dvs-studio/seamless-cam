@@ -32,7 +32,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -82,14 +81,31 @@ jobs:
         id: android_build
         shell: bash
         run: |
-          set -o pipefail
-          ./gradlew --no-daemon --stacktrace --continue clean \
-            testDebugUnitTest \
-            lintDebug \
-            assembleDebug \
-            assembleRelease \
-            bundleRelease 2>&1 | tee "$RUNNER_TEMP/android-build.log"
-
+          set -uo pipefail
+          LOG="$RUNNER_TEMP/android-build.log"
+          MAX_ATTEMPTS=3
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/$MAX_ATTEMPTS"
+            set +e
+            ./gradlew --no-daemon --stacktrace --continue clean \
+              testDebugUnitTest \
+              lintDebug \
+              assembleDebug \
+              assembleRelease \
+              bundleRelease 2>&1 | tee "$LOG"
+            gradle_status=${PIPESTATUS[0]}
+            set -e
+            if [ "$gradle_status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ] &&
+               grep -Eqi '429|502|503|504|Could not GET|Could not HEAD|temporarily unavailable|Read timed out|Connection reset|UnknownHostException|Temporary failure in name resolution' "$LOG"; then
+              delay=$((attempt * 30))
+              echo "Transient dependency/network failure detected; retrying after ${delay}s."
+              sleep "$delay"
+              continue
+            fi
+            exit "$gradle_status"
+          done
+          exit 1
       - name: Verify APK signing certificates
         id: signing_verify
         run: |

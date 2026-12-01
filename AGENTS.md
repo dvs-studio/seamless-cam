@@ -12,3 +12,11 @@
 - Keep the logo, rotation, Appearance and About controls inside the same inner `Row`; close each IconButton, Row, Surface and function exactly once.
 - Do not attempt to fix this parser error by upgrading Gradle/JDK/AGP/Kotlin or changing signing. Runs #56 and #57 completed environment setup successfully and failed only at Kotlin compilation.
 - After source repair, compile debug and release variants, then run the complete Android CI task list. Confirm a new run on the corrected commit before recording CI as green. See `BUILD_DIAGNOSTICS.md`.
+
+
+## Current Android CI diagnosis — 2026-12-01
+
+- Latest main run #59 on commit 258cace6cf0e2bb73cd74c8672d131d9a1ba5862 failed before Kotlin compilation: Maven Central returned HTTP 429 while Gradle downloaded Kotlin classpath artifacts, including kotlin-stdlib-jdk8 2.1.0 and kotlin-reflect 2.0.21. This is a dependency-resolution/network failure, not evidence of a new source compile error.
+- Runs #56–#58 reported the historical TopWorkspaceBar parser error at MainActivity.kt:425. Current source was re-inspected: nested composable scopes close correctly at lines 418–424 and line 425 is blank. Do not reintroduce the extra brace or change toolchain versions to address the old parser error.
+- Android CI now retries the Gradle task group up to three times only for transient HTTP 429/502/503/504 or common DNS/timeout/reset diagnostics, with 30s then 60s backoff. Deterministic compiler/test/lint failures exit immediately. gradle/actions/setup-gradle is the single cache owner.
+- See docs/BUILD_DIAGNOSTICS.md. A retry policy is not proof of a successful build; verify a fresh full CI run before claiming green.
