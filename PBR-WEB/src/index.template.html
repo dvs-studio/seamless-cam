@@ -28,9 +28,9 @@
       </nav>
 
       <div class="toolbar">
-        <input id="sourceFile" type="file" accept="image/*" hidden>
+        <input id="sourceFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" hidden>
         <input id="projectFile" type="file" accept=".ssmat,.zip,.json" hidden>
-        <label class="button primary" for="sourceFile" title="Open local PNG, JPEG, WebP, GIF, BMP, or AVIF image"><span data-icon-slot="open"></span> Open image</label>
+        <button type="button" class="button primary" title="Open local PNG, JPEG, WebP, GIF, BMP, or AVIF image" data-open-image><span data-icon-slot="open"></span> Open image</button>
         <label class="button" for="projectFile" title="Open saved .ssmat archive or recovery JSON"><span data-icon-slot="folder"></span> Load .ssmat</label>
         <button class="icon-button" id="undoButton" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><span data-icon-slot="undo"></span></button>
         <button class="icon-button" id="redoButton" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><span data-icon-slot="redo"></span></button>
@@ -84,8 +84,8 @@
           <div class="drop-hint" id="editEmptyHint">
             <span class="empty-mark">SS</span>
             <strong>Open a texture to edit or rectify perspective</strong>
-            <span>PNG (with alpha), JPEG, or WebP · processed locally</span>
-            <label class="button primary" for="sourceFile">Choose image</label>
+            <span>Choose an image on phone/tablet, or drag one here on desktop · processed locally</span>
+            <button type="button" class="button primary" data-open-image>Choose image</button>
           </div>
         </div>
 
@@ -228,8 +228,8 @@
           <div class="drop-hint" id="emptyHint">
             <span class="empty-mark">SS</span>
             <strong>Open a texture to begin</strong>
-            <span>PNG (alpha supported) · JPEG · WebP · local files only</span>
-            <label class="button primary" for="sourceFile">Choose image</label>
+            <span>PNG (alpha) · JPEG · WebP · GIF · BMP · AVIF · local files only</span>
+            <button type="button" class="button primary" data-open-image>Choose image</button>
           </div>
         </div>
 
