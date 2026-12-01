@@ -55,6 +55,7 @@
 
   uniform int uMode;            // 0 = studio, 1 = matcap, 2 = hdri (unprefiltered preview)
   uniform int uHasEnvironment;
+  uniform int uHasMatcap;
   uniform vec3 uCameraPos;
   uniform vec2 uUvTiling;
   uniform float uReliefDepth;   // Calibrated depth [0.0 .. 0.22], 0 disables POM
@@ -167,7 +168,7 @@
     }
     vec3 N = normalize(TBN * mapN);
 
-    if (uMode == 1) {
+    if (uMode == 1 && uHasMatcap == 1) {
       vec3 viewN = normalize(vViewNormal + (N - geomN) * 0.65);
       vec2 matUv = clamp(viewN.xy * 0.49 + 0.5, vec2(0.002), vec2(0.998));
       vec3 matcap = pow(texture(uMatcap, matUv).rgb, vec3(2.2));
@@ -315,7 +316,8 @@
       for (let x = 0; x < segments; x += 1) {
         const a = y * (segments + 1) + x;
         const b = a + segments + 1;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);
+        // Correct outward-facing winding for the sphere surface.
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
     return {
@@ -422,6 +424,8 @@
       this.disposed = false;
       this.contextLost = false;
       this.cachedSources = { matcap: null, env: null, maps: null };
+      this.hasMatcap = false;
+      this.hasEnvironment = false;
 
       this.geometry = "sphere";
       this.projection = "perspective";
@@ -492,7 +496,7 @@
       const names = [
         "uMvp", "uModel", "uView", "uNormalMatrix",
         "uBaseColor", "uNormalMap", "uHeightMap", "uRoughness", "uMetallic",
-        "uMatcap", "uEnvironment", "uMode", "uHasEnvironment", "uCameraPos",
+        "uMatcap", "uEnvironment", "uMode", "uHasEnvironment", "uHasMatcap", "uCameraPos",
         "uUvTiling", "uReliefDepth", "uReliefMidpoint",
         "uReliefSamplesMin", "uReliefSamplesMax", "uNormalConvention",
         "uEnvExposure", "uEnvRotation", "uEnvIntensity", "uLightKeyIntensity", "uAlphaCutoff"
@@ -686,6 +690,9 @@
     }
     setPreviewMode(mode) {
       this.mode = ["studio", "matcap", "hdri"].includes(mode) ? mode : "studio";
+      if (this.mode === "matcap" && !this.hasMatcap) this.setStatus("No custom MatCap loaded · using Studio 3-point lighting fallback");
+      else if (this.mode === "hdri" && !this.hasEnvironment) this.setStatus("No HDRI loaded · using Studio 3-point lighting fallback");
+      else if (this.mode === "studio") this.setStatus("Studio 3-point lighting active");
       this.draw();
     }
     setFov(fov) {
@@ -715,6 +722,7 @@
     }
     setMatcap(image) {
       this.cachedSources.matcap = image;
+      this.hasMatcap = Boolean(image);
       if (!this.gl || this.contextLost) return;
       const next = this.makeCanvasOrImageTexture(image, true);
       if (this.textures.matcap) this.gl.deleteTexture(this.textures.matcap);
@@ -723,6 +731,7 @@
     }
     setEnvironment(image) {
       this.cachedSources.env = image;
+      this.hasEnvironment = Boolean(image);
       this.hasEnvironment = true;
       if (!this.gl || this.contextLost) return;
       const next = this.makeCanvasOrImageTexture(image, false);
@@ -787,6 +796,7 @@
       gl.uniform1i(this.uniforms.uNormalConvention, this.normalConvention === "directx" ? 1 : 0);
       gl.uniform1i(this.uniforms.uMode, this.mode === "matcap" ? 1 : this.mode === "hdri" ? 2 : 0);
       gl.uniform1i(this.uniforms.uHasEnvironment, this.hasEnvironment ? 1 : 0);
+      gl.uniform1i(this.uniforms.uHasMatcap, this.hasMatcap ? 1 : 0);
       gl.uniform1f(this.uniforms.uEnvExposure, this.envExposure);
       gl.uniform1f(this.uniforms.uEnvRotation, (this.envRotation * Math.PI) / 180);
       gl.uniform1f(this.uniforms.uEnvIntensity, this.envIntensity);
