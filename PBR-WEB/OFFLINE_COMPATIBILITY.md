@@ -12,3 +12,7 @@ The distributed file must be a self-contained HTML document. CSS, JavaScript, ic
 
 ## Packaging test
 Build from a clean checkout, copy only dist/Seamless-Studio-PBR.html to another local folder, disconnect network and open it directly. No other project folder or source asset may be required.
+
+## Root index delivery requirement
+
+The root PBR-WEB/index.html must be the generated, fully self-contained application, not a template. The editable template belongs at src/index.template.html. The build helper injects CSS into a style element, JavaScript into classic inline scripts and generated icon PNGs as data-URI masks, then writes root index.html and an identical dist copy. Both files must open by file:// when copied alone to a clean folder with networking disabled.

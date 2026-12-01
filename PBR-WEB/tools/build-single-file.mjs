@@ -1,36 +1,77 @@
-import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const output = path.join(root, "dist", "Seamless-Studio-PBR.html");
+const templatePath = path.join(root, "src", "index.template.html");
+const rootOutput = path.join(root, "index.html");
+const distOutput = path.join(root, "dist", "Seamless-Studio-PBR.html");
+
 const [htmlSource, css, core, preview, app] = await Promise.all([
-  readFile(path.join(root, "index.html"), "utf8"),
+  readFile(templatePath, "utf8"),
   readFile(path.join(root, "src", "app.css"), "utf8"),
   readFile(path.join(root, "src", "pbr-core.js"), "utf8"),
   readFile(path.join(root, "src", "gl-preview.js"), "utf8"),
   readFile(path.join(root, "src", "app.js"), "utf8")
 ]);
 
-let html = htmlSource.replace("<!-- SINGLE_FILE_STYLES -->", "<style>\n" + css + "\n</style>");
-const iconsDir = path.join(root, "assets", "icons");
-const iconFiles = await readdir(iconsDir);
-for (const file of iconFiles.filter(name => name.endsWith(".svg"))) {
-  const name = path.basename(file, ".svg");
-  const svg = await readFile(path.join(iconsDir, file), "utf8");
-  if (/<script\b|on\w+\s*=|foreignObject|javascript:/i.test(svg)) {
-    throw new Error("Unsafe SVG content in " + file);
+for (const marker of ["<!-- SINGLE_FILE_STYLES -->", "<!-- SINGLE_FILE_SCRIPT -->"]) {
+  if (htmlSource.split(marker).length !== 2) {
+    throw new Error("Expected exactly one build marker: " + marker);
   }
-  html = html.replaceAll('<span data-icon-slot="' + name + '"></span>', svg.trim());
 }
+
+let html = htmlSource.replace("<!-- SINGLE_FILE_STYLES -->", "<style>\n" + css + "\n</style>");
+const slots = [...html.matchAll(/<span data-icon-slot="([a-z0-9-]+)"><\/span>/g)];
+const requiredIcons = [...new Set(slots.map(match => match[1]))];
+const iconsDir = path.join(root, "assets", "icons");
+
+for (const name of requiredIcons) {
+  const iconPath = path.join(iconsDir, name + ".png");
+  let png;
+  try {
+    png = await readFile(iconPath);
+  } catch {
+    throw new Error("Missing generated icon PNG for slot: " + name);
+  }
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (png.length < 26 || !png.subarray(0, 8).equals(signature)) {
+    throw new Error("Invalid PNG signature for icon: " + name);
+  }
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  const colourType = png[25];
+  if (width !== height || width < 64 || width > 512 || height < 64 || height > 512) {
+    throw new Error("Icon must be a square PNG between 64 and 512 pixels: " + name);
+  }
+  if (colourType !== 4 && colourType !== 6) {
+    throw new Error("Icon PNG must contain an alpha channel (grayscale-alpha or RGBA): " + name);
+  }
+  if (png.length > 256 * 1024) {
+    throw new Error("Icon PNG exceeds 256 KiB production limit: " + name);
+  }
+  const dataUri = "data:image/png;base64," + png.toString("base64");
+  const markup = '<span class="icon-mask" aria-hidden="true" style="--icon-mask: url(' + dataUri + ')"></span>';
+  html = html.replaceAll('<span data-icon-slot="' + name + '"></span>', markup);
+}
+
 const script = [core, preview, app].join("\n;\n");
 html = html.replace("<!-- SINGLE_FILE_SCRIPT -->", "<script>\n" + script + "\n</script>");
+
 if (html.includes("SINGLE_FILE_STYLES") || html.includes("SINGLE_FILE_SCRIPT") || html.includes("data-icon-slot=")) {
-  throw new Error("Unresolved one-file build marker remains.");
+  throw new Error("Unresolved one-file build marker or icon slot remains.");
 }
-if (/https?:\/\/|src\s*=\s*["']https?:/i.test(html)) {
-  throw new Error("The offline HTML output contains an external HTTP(S) reference.");
+if (/<script[^>]+src\s*=|<link[^>]+stylesheet|@import\s+url|https?:\/\//i.test(html)) {
+  throw new Error("The standalone HTML contains an external or sibling-file dependency.");
 }
-await mkdir(path.dirname(output), { recursive: true });
-await writeFile(output, html, "utf8");
-console.log("Built " + output);
+if (/url\(\s*['"]?(?!data:|#)/i.test(html)) {
+  throw new Error("The standalone HTML contains a non-inline CSS URL reference.");
+}
+
+await mkdir(path.dirname(distOutput), { recursive: true });
+await Promise.all([
+  writeFile(rootOutput, html, "utf8"),
+  writeFile(distOutput, html, "utf8")
+]);
+console.log("Built self-contained " + rootOutput);
+console.log("Built self-contained " + distOutput);
