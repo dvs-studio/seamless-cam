@@ -359,7 +359,6 @@ private fun TopWorkspaceBar(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                }
                 IconButton(
                     onClick = onAppearance,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(StudioColors.SurfaceElevated)

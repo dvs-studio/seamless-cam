@@ -62,3 +62,9 @@ Regression fixes included:
 - Opposite normal-map boundary samples are reconciled to their channel-wise pair average, while periodic derivative generation remains active.
 
 This does not replace device validation of CameraX capture alignment, gallery/SAF decoders, gestures, WIP restoration or GLES context recovery.
+
+## 6. PNG Alpha Preservation, Perspective Pins & Independent Edit Repeat (`2026-12-01`)
+
+- **End-to-end RGBA preservation (`PixelBuffer`, `ImageTransformEngine`, `CropEngine`, `SeamBlender`, `AlbedoProcessor`, `PbrPreTilingQa`):** Mixed-transparency resampling now converts to premultiplied linear RGB before bilinear or 4×4 Catmull-Rom bicubic filtering and un-premultiplies cleanly (`bilerpArgb`, `sampleClampedBilinearPremul`, `sampleClampedBicubicPremul`), eliminating black/white edge halos while preserving opaque pixels via an exact fast path. `SeamBlender` enforces pairwise periodic boundary equality across all four RGBA channels, and `PbrPreTilingQa` checks alpha jumps alongside R/G/B (`test39`).
+- **Four-corner planar homography (`PerspectivePinEngine`, `SeamlessProcessor`):** Validates quad bounds, minimum edge span, segment non-intersection, strict convexity, Shoelace area, and projective denominator stability (`validateQuad`), solves a closed-form 3×3 planar homography (`solveHomographyOrNull`), and inverse-resamples before transform/crop (`rectify`) without triggering silent seam blending when `seamBlendLevel == 0` (`test40`–`test42`).
+- **Edit-only H/V repeat (`SeamlessPreviewRenderer`, `EditTilePreviewSettings`):** Disabled axes clamp cleanly to `[0, 1)` without sampling neighbor tiles, composite over configurable Checkerboard / Grey / Dark / Light backdrops, and never alter `pbrUvTiling` or canonical pixels (`test38`).

@@ -5,8 +5,9 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.seamlesstexture.studio.model.PbrMapType
-import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.PbrProjectionMode
+import com.seamlesstexture.studio.model.PreviewGeometry
+import com.seamlesstexture.studio.model.ReliefPreviewQuality
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -23,13 +24,18 @@ import kotlin.math.max
  * - Procedural dual-hemisphere studio IBL + key & rim studio directional lights
  * - Aspect-preserving GLES2 UV transform + automatic texture re-upload on GL context recreation
  */
-class PbrMaterialRenderer : GLSurfaceView.Renderer {
+class PbrMaterialRenderer(
+    private val onPreviewTextureUploaded: (PbrMapType, Int, Int) -> Unit = { _, _, _ -> }
+) : GLSurfaceView.Renderer {
 
     data class ViewerState(
         val geometry: PreviewGeometry = PreviewGeometry.SPHERE,
         val rotationMatrix: FloatArray = initialRotationMatrix(),
         val distance: Float = 3.2f,
-        val heightScale: Float = 0.04f,
+        val reliefEnabled: Boolean = true,
+        val heightScale: Float = 0.065f,
+        val heightMidpoint: Float = 0.5f,
+        val reliefQuality: ReliefPreviewQuality = ReliefPreviewQuality.MEDIUM,
         val uvTiling: Float = 1.0f,
         val projection: PbrProjectionMode = PbrProjectionMode.PERSPECTIVE,
         val fovDegrees: Float = 50f
@@ -40,7 +46,10 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             return geometry == other.geometry &&
                 rotationMatrix.contentEquals(other.rotationMatrix) &&
                 distance == other.distance &&
+                reliefEnabled == other.reliefEnabled &&
                 heightScale == other.heightScale &&
+                heightMidpoint == other.heightMidpoint &&
+                reliefQuality == other.reliefQuality &&
                 uvTiling == other.uvTiling &&
                 projection == other.projection &&
                 fovDegrees == other.fovDegrees
@@ -50,7 +59,10 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             var result = geometry.hashCode()
             result = 31 * result + rotationMatrix.contentHashCode()
             result = 31 * result + distance.hashCode()
+            result = 31 * result + reliefEnabled.hashCode()
             result = 31 * result + heightScale.hashCode()
+            result = 31 * result + heightMidpoint.hashCode()
+            result = 31 * result + reliefQuality.hashCode()
             result = 31 * result + uvTiling.hashCode()
             result = 31 * result + projection.hashCode()
             result = 31 * result + fovDegrees.hashCode()
@@ -135,10 +147,14 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             mapTexIds[type] = texId
             val retained = retainedMaps[type]?.takeIf { !it.isRecycled }
             if (retained != null) {
-                mapUploadSpecs[type] = GlShaderUtils.uploadBitmapPreservingAspect(texId, retained, maxTextureDim = 512)
+                val spec = GlShaderUtils.uploadBitmapPreservingAspect(texId, retained, maxTextureDim = 512)
+                mapUploadSpecs[type] = spec
+                onPreviewTextureUploaded(type, spec.contentWidth, spec.contentHeight)
             } else {
                 val defaultBmp = createDefaultBitmapFor(type)
-                mapUploadSpecs[type] = GlShaderUtils.uploadBitmapPreservingAspect(texId, defaultBmp, maxTextureDim = 64)
+                val spec = GlShaderUtils.uploadBitmapPreservingAspect(texId, defaultBmp, maxTextureDim = 64)
+                mapUploadSpecs[type] = spec
+                onPreviewTextureUploaded(type, spec.contentWidth, spec.contentHeight)
                 defaultBmp.recycle()
             }
         }
@@ -167,7 +183,9 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             pendingMaps.remove(type)?.let { bmp ->
                 val texId = mapTexIds[type] ?: return@let
                 if (!bmp.isRecycled) {
-                    mapUploadSpecs[type] = GlShaderUtils.uploadBitmapPreservingAspect(texId, bmp, maxTextureDim = 512)
+                    val spec = GlShaderUtils.uploadBitmapPreservingAspect(texId, bmp, maxTextureDim = 512)
+                    mapUploadSpecs[type] = spec
+                    onPreviewTextureUploaded(type, spec.contentWidth, spec.contentHeight)
                 }
             }
         }
@@ -199,7 +217,11 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uModel"), 1, false, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uMvp"), 1, false, mvpMatrix, 0)
         GLES20.glUniform3f(GLES20.glGetUniformLocation(program, "uCameraPos"), 0f, 0f, eyeZ)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHeightScale"), state.heightScale)
+        val reliefActive = state.reliefEnabled && state.heightScale > 0.0005f
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uReliefEnabled"), if (reliefActive) 1.0f else 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHeightScale"), if (reliefActive) state.heightScale else 0.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHeightMidpoint"), state.heightMidpoint.coerceIn(0.1f, 0.9f))
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uReliefQuality"), state.reliefQuality.shaderIndex)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uUvTiling"), state.uvTiling.coerceIn(1f, 6f))
 
         bindMapUnit(PbrMapType.ALBEDO, 0, "uAlbedoMap", "uAlbedoUvXform")
@@ -357,7 +379,10 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             uniform vec4 uMetallicUvXform;
 
             uniform vec3 uCameraPos;
+            uniform float uReliefEnabled;
             uniform float uHeightScale;
+            uniform float uHeightMidpoint;
+            uniform float uReliefQuality;
             uniform float uUvTiling;
 
             varying vec3 vWorldPos;
@@ -374,27 +399,36 @@ class PbrMaterialRenderer : GLSurfaceView.Renderer {
             }
 
             vec2 parallaxOcclusionMap(vec2 uv, vec3 viewDirTangent) {
-                if (uHeightScale <= 0.001) return fract(uv);
-                const float numLayers = 8.0;
-                float layerDepth = 1.0 / numLayers;
-                float currentLayerDepth = 0.0;
+                if (uReliefEnabled < 0.5 || uHeightScale <= 0.0005) {
+                    return fract(uv);
+                }
                 float ndotv = clamp(viewDirTangent.z, 0.0, 1.0);
-                float horizonAtten = smoothstep(0.05, 0.45, ndotv);
-                vec2 p = (viewDirTangent.xy / (ndotv + 0.55)) * uHeightScale * horizonAtten;
+                float minLayers = (uReliefQuality > 1.5) ? 16.0 : ((uReliefQuality > 0.5) ? 10.0 : 6.0);
+                float maxLayers = (uReliefQuality > 1.5) ? 32.0 : ((uReliefQuality > 0.5) ? 20.0 : 12.0);
+                float numLayers = floor(mix(maxLayers, minLayers, ndotv) + 0.5);
+                float layerDepth = 1.0 / max(1.0, numLayers);
+
+                float horizonAtten = smoothstep(0.06, 0.42, ndotv);
+                vec2 viewDirProj = viewDirTangent.xy / max(0.28, ndotv + 0.32);
+                vec2 p = clamp(viewDirProj * uHeightScale * horizonAtten, vec2(-0.22), vec2(0.22));
                 vec2 deltaUv = p / numLayers;
-                vec2 currentUv = uv;
+
+                float midShift = clamp(uHeightMidpoint, 0.1, 0.9);
+                vec2 currentUv = uv + p * (1.0 - midShift);
+                float currentLayerDepth = 0.0;
                 float currentDepth = 1.0 - samplePeriodicMap(uHeightMap, currentUv, uHeightUvXform).r;
 
-                for (int i = 0; i < 8; i++) {
-                    if (currentLayerDepth >= currentDepth) break;
+                for (int i = 0; i < 32; i++) {
+                    if (float(i) >= numLayers || currentLayerDepth >= currentDepth) break;
                     currentUv -= deltaUv;
                     currentDepth = 1.0 - samplePeriodicMap(uHeightMap, currentUv, uHeightUvXform).r;
                     currentLayerDepth += layerDepth;
                 }
                 vec2 prevUv = currentUv + deltaUv;
                 float afterDepth = currentDepth - currentLayerDepth;
-                float beforeDepth = (1.0 - samplePeriodicMap(uHeightMap, prevUv, uHeightUvXform).r) - currentLayerDepth + layerDepth;
-                float weight = clamp(afterDepth / max(0.0001, afterDepth - beforeDepth), 0.0, 1.0);
+                float beforeDepth = (1.0 - samplePeriodicMap(uHeightMap, prevUv, uHeightUvXform).r) - (currentLayerDepth - layerDepth);
+                float denom = afterDepth - beforeDepth;
+                float weight = (abs(denom) > 0.0001) ? clamp(afterDepth / denom, 0.0, 1.0) : 0.0;
                 return fract(mix(currentUv, prevUv, weight));
             }
 

@@ -7,9 +7,11 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.EditTilePreviewSettings
 import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.TilePreviewBackground
 import com.seamlesstexture.studio.model.TransformFillPolicy
 import com.seamlesstexture.studio.processing.core.ImageTransformEngine
 import java.util.concurrent.atomic.AtomicBoolean
@@ -47,7 +49,9 @@ class SeamlessPreviewRenderer(
         val mirrorY: Boolean = false,
         val transformSpec: ImageTransformSpec = ImageTransformSpec(),
         val beforeAfterSplit: Float = 1.0f,
-        val sourceAspectRatio: Float = 1.0f
+        val sourceAspectRatio: Float = 1.0f,
+        val editTilePreview: EditTilePreviewSettings = EditTilePreviewSettings(),
+        val enforceEditAxisBounds: Boolean = false
     )
 
     private val configRef = AtomicReference(RenderConfig())
@@ -309,6 +313,33 @@ class SeamlessPreviewRenderer(
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uCompareSplit"), cfg.beforeAfterSplit)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uBypassSeamless"), if (cfg.bypassSeamless) 1.0f else 0.0f)
 
+        val tilePreview = cfg.editTilePreview.clamped()
+        val repeatX = if (!cfg.enforceEditAxisBounds) 1.0f else if (tilePreview.repeatHorizontal) 1.0f else 0.0f
+        val repeatY = if (!cfg.enforceEditAxisBounds) 1.0f else if (tilePreview.repeatVertical) 1.0f else 0.0f
+        val spanX = if (!cfg.enforceEditAxisBounds) {
+            if (cfg.pauseInspect.isInspectionEnabled) repCount * 0.5f else 64.0f
+        } else if (!tilePreview.repeatHorizontal) {
+            0.5f
+        } else {
+            maxOf(tilePreview.tileCountX.toFloat(), if (cfg.pauseInspect.isInspectionEnabled || zoom < 0.99f) repCount else 0f) * 0.5f
+        }
+        val spanY = if (!cfg.enforceEditAxisBounds) {
+            if (cfg.pauseInspect.isInspectionEnabled) repCount * 0.5f else 64.0f
+        } else if (!tilePreview.repeatVertical) {
+            0.5f
+        } else {
+            maxOf(tilePreview.tileCountY.toFloat(), if (cfg.pauseInspect.isInspectionEnabled || zoom < 0.99f) repCount else 0f) * 0.5f
+        }
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uRepeatX"), repeatX)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uRepeatY"), repeatY)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uHalfSpan"), spanX, spanY)
+        GLES20.glUniform1f(
+            GLES20.glGetUniformLocation(program, "uBgMode"),
+            if (cfg.enforceEditAxisBounds) tilePreview.background.shaderIndex else TilePreviewBackground.DARK.shaderIndex
+        )
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uCheckerScale"), tilePreview.checkerScale)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uEnforceEditBounds"), if (cfg.enforceEditAxisBounds) 1.0f else 0.0f)
+
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
@@ -346,6 +377,12 @@ class SeamlessPreviewRenderer(
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uBorderOpacity"), 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uBypassSeamless"), 1.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uCompareSplit"), 1.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uRepeatX"), 1.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uRepeatY"), 1.0f)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(cameraProgram, "uHalfSpan"), 64.0f, 64.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uBgMode"), TilePreviewBackground.DARK.shaderIndex)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uCheckerScale"), 1.0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(cameraProgram, "uEnforceEditBounds"), 0.0f)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -532,6 +569,12 @@ class SeamlessPreviewRenderer(
                 uniform float uBlendSoftness;
                 uniform float uCompareSplit;
                 uniform float uBypassSeamless;
+                uniform float uRepeatX;
+                uniform float uRepeatY;
+                uniform vec2 uHalfSpan;
+                uniform float uBgMode;
+                uniform float uCheckerScale;
+                uniform float uEnforceEditBounds;
 
                 float hash21(vec2 p, float seed) {
                     vec3 p3 = fract(vec3(p.xyx) * 0.1031 + seed * 0.37);
@@ -655,13 +698,36 @@ class SeamlessPreviewRenderer(
                     return blendedXY;
                 }
 
+                vec3 evalPreviewBackground(vec2 fragCoordPx) {
+                    if (uBgMode < 0.5) {
+                        float cellSize = max(6.0, 16.0 * clamp(uCheckerScale, 0.4, 3.0));
+                        vec2 cid = floor(fragCoordPx / cellSize);
+                        float parity = mod(cid.x + cid.y, 2.0);
+                        return (parity < 0.5) ? vec3(0.145, 0.165, 0.195) : vec3(0.245, 0.275, 0.320);
+                    } else if (uBgMode < 1.5) {
+                        return vec3(0.45, 0.45, 0.45);
+                    } else if (uBgMode < 2.5) {
+                        return vec3(0.07, 0.08, 0.095);
+                    } else {
+                        return vec3(0.88, 0.89, 0.91);
+                    }
+                }
+
                 void main() {
                     vec2 centered = vScreenUv - 0.5;
                     vec2 tileCoord = (centered / (uTileSize * uZoom)) - uPan + 0.5;
+                    vec2 distFromCenter = abs(tileCoord - 0.5);
+                    vec3 bgRgb = evalPreviewBackground(gl_FragCoord.xy);
 
-                    float halfSpan = uRepCount * 0.5;
-                    if (uIsInspection > 0.5) {
-                        vec2 distFromCenter = abs(tileCoord - 0.5);
+                    if (uEnforceEditBounds > 0.5) {
+                        bool outX = (uRepeatX < 0.5) ? (tileCoord.x < 0.0 || tileCoord.x >= 1.0) : (distFromCenter.x > uHalfSpan.x);
+                        bool outY = (uRepeatY < 0.5) ? (tileCoord.y < 0.0 || tileCoord.y >= 1.0) : (distFromCenter.y > uHalfSpan.y);
+                        if (outX || outY) {
+                            gl_FragColor = vec4(bgRgb, 1.0);
+                            return;
+                        }
+                    } else if (uIsInspection > 0.5) {
+                        float halfSpan = uRepCount * 0.5;
                         if (distFromCenter.x > halfSpan || distFromCenter.y > halfSpan) {
                             gl_FragColor = vec4(0.055, 0.062, 0.075, 1.0);
                             return;
@@ -676,17 +742,21 @@ class SeamlessPreviewRenderer(
                     vec4 col = (vScreenUv.x <= uCompareSplit) ? processed : raw;
 
                     float isCenterTile = (abs(cell.x) < 0.1 && abs(cell.y) < 0.1) ? 1.0 : 0.0;
-                    float tileAlpha = mix(uOuterOpacity, 1.0, isCenterTile);
-                    vec3 finalRgb = mix(vec3(0.07, 0.08, 0.09), col.rgb, tileAlpha);
+                    float tileOpacity = mix(uOuterOpacity, 1.0, isCenterTile);
+                    float srcAlpha = (uEnforceEditBounds > 0.5) ? clamp(col.a, 0.0, 1.0) : 1.0;
+                    float effectiveAlpha = srcAlpha * tileOpacity;
+                    vec3 finalRgb = mix(bgRgb, col.rgb, effectiveAlpha);
 
-                    if (uShowBorders > 0.5 && uBorderWidthPx > 0.05) {
+                    if ((uShowBorders > 0.5 && uBorderWidthPx > 0.05) || (uEnforceEditBounds > 0.5 && isCenterTile > 0.5)) {
+                        float bwPx = (uBorderWidthPx > 0.05) ? uBorderWidthPx : 1.5;
                         vec2 tileSizePx = uTileSize * uZoom * uViewportSize;
                         vec2 distPx = min(localUv, 1.0 - localUv) * tileSizePx;
                         float edgeDistPx = min(distPx.x, distPx.y);
-                        if (edgeDistPx < uBorderWidthPx) {
-                            float aa = 1.0 - smoothstep(max(0.0, uBorderWidthPx - 1.0), uBorderWidthPx, edgeDistPx);
+                        if (edgeDistPx < bwPx) {
+                            float aa = 1.0 - smoothstep(max(0.0, bwPx - 1.0), bwPx, edgeDistPx);
                             vec3 borderColor = (isCenterTile > 0.5) ? vec3(0.22, 0.74, 0.97) : vec3(0.38, 0.43, 0.50);
-                            float bAlpha = uBorderOpacity * aa * ((isCenterTile > 0.5) ? 1.0 : 0.75);
+                            float bBaseOpacity = (uShowBorders > 0.5 && uBorderWidthPx > 0.05) ? uBorderOpacity : 0.65;
+                            float bAlpha = bBaseOpacity * aa * ((isCenterTile > 0.5) ? 1.0 : 0.75);
                             finalRgb = mix(finalRgb, borderColor, clamp(bAlpha, 0.0, 1.0));
                         }
                     }

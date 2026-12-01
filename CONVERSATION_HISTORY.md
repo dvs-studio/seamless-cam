@@ -80,7 +80,19 @@ This log preserves every user request, clarifying decision, architecture milesto
 
 ---
 
+## Conversation 13 — CI #56/#57 Compile Repair, POM Relief Restoration, Edit H/V Repeat, PNG Alpha & Perspective Pins (`2026-12-01`)
+- **User Requests & Spec Context:**
+  - Read all `.md` files (including `AGENTS.md`, `BUILD_DIAGNOSTICS.md`, `docs/PROJECT_BOUNDARIES.md`, and `docs/DISPLACEMENT_AND_TILE_EDITING_SPEC.md`) and execute the Android-targeted bug fixes and feature upgrades cleanly without modifying `PBR-WEB/` or `PBR-WINDOWS/`.
+- **Fixes & Features Implemented (Android Project):**
+  1. **`MainActivity.kt` CI Compile Repair (#56/#57):** Removed the stray `}` after the screen-rotation `IconButton` in `TopWorkspaceBar()` so Appearance and About remain inside the inner toolbar `Row`, leaving JDK 17 / Gradle 8.13 / AGP 8.10.1 / Kotlin 2.2.10 / signing unchanged.
+  2. **PBR Displacement / POM Restoration (`PbrMaterialRenderer.kt`, `PbrScreen.kt`, `StudioModels.kt`, `StudioViewModel.kt`):** Removed hidden `heightScale * 0.08f` attenuation; retained GLES2 `parallaxOcclusionMap()`; added calibrated `PbrReliefSettings`, On/Off toggle, live Depth Amount & Midpoint sliders isolated from `HeightMapGenerator` regeneration, `Low`/`Med`/`High` adaptive constant-bound GLES2 ray-march samples, exact zero-relief bypass, grazing clamp, shared `fract(uv)` across all 5 channels, preview height resolution indicator, and persistent POM-vs-geometry disclaimer.
+  3. **Edit-Mode Independent H/V Repeat & PNG Alpha Preservation (`PixelBuffer.kt`, `SeamBlender.kt`, `AlbedoProcessor.kt`, `PbrPreTilingQa.kt`, `SeamlessPreviewRenderer.kt`, `EditScreen.kt`, `PbrScreen.kt`):** Added independent `Repeat H` / `Repeat V` switches (`tileCountX`/`tileCountY` 1–5) clamped on disabled axes and isolated from `pbrUvTiling`; fixed alpha-wiping across resampling (premultiplied-alpha bilinear + Catmull-Rom bicubic), `SeamBlender`, `AlbedoProcessor`, and `PbrPreTilingQa`; added configurable `Checkerboard` / `Grey` / `Dark` / `Light` backdrop + checker scale and JPEG Albedo transparency warning.
+  4. **Four-Corner Perspective Pins (`PerspectivePinEngine.kt`, `SeamlessProcessor.kt`, `MaterialExporter.kt`, `EditScreen.kt`, `StudioViewModel.kt`):** Implemented pure-JVM homography validation, 3×3 solver, and inverse bicubic rectifier with interactive `48.dp` corner handles, quad/grid overlay, zoom/pan, Undo/Redo, Before/After, Fit, Reset, Lock Aspect + numeric W×H, transparent-outside fill toggle, planar caveat tooltip, and no silent seam blending.
+  5. **Tests & Doc Cleanup (`SeamlessStudioTestSuite.kt`, root/`docs/` `.md`):** Extended pure-JVM suite to **42 tests** (`test37`–`test42`); removed stray `undefined` line-1 prefixes from `.md` files and synced Android docs/changelogs.
+
+---
+
 ## Current Build Verification Status
 - **Verified CI Baseline (`a33ab4f`):** [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed with 34 pure-JVM tests, lint, debug/release APKs, AAB, and APK signature verification.
-- **Latest Local Changes (36 tests):** Verified locally via static Kotlin/brace/pure-JVM/symbol checks and web `compile_applet` + `lint_applet`. Because JDK 17 and Android SDK/Gradle are not installed in this container, `./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` has **not** run locally on the latest UI/WIP/QA changes; report the latest commit as **pending fresh GitHub Actions Android CI verification**.
+- **Latest Local Changes (42 tests):** Verified locally via static Kotlin brace/structure/GLES2/pure-JVM checks and web `compile_applet` + `lint_applet`. Because JDK 17 and Android SDK/Gradle are not installed in this container, `./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` has **not** run locally; Android CI remains **pending a fresh GitHub Actions run**.
 

@@ -1,4 +1,3 @@
-undefined
 ## Displacement and Edit tile preview invariants
 
 - Read `docs/DISPLACEMENT_AND_TILE_EDITING_SPEC.md` before changing PBR height/displacement, Edit repeat, perspective/crop or transparent image handling.

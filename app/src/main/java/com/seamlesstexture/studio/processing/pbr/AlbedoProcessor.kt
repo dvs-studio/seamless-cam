@@ -26,6 +26,7 @@ object AlbedoProcessor {
         val hsl = FloatArray(3)
         for (i in 0 until w * h) {
             val c = baseTexture.pixels[i]
+            val srcAlpha = PixelBuffer.alpha(c)
             var r = PixelBuffer.red(c) / 255f
             var g = PixelBuffer.green(c) / 255f
             var b = PixelBuffer.blue(c) / 255f
@@ -43,7 +44,7 @@ object AlbedoProcessor {
             val rgb = hslToRgb(hsl[0], hsl[1], hsl[2])
 
             out[i] = PixelBuffer.argb(
-                255,
+                srcAlpha,
                 (rgb[0] * 255f).roundToInt().coerceIn(0, 255),
                 (rgb[1] * 255f).roundToInt().coerceIn(0, 255),
                 (rgb[2] * 255f).roundToInt().coerceIn(0, 255)

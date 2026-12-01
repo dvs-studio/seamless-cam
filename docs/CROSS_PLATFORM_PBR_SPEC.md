@@ -1,4 +1,3 @@
-undefined
 ## Displacement preview and edit tile repeat
 
 See `docs/DISPLACEMENT_AND_TILE_EDITING_SPEC.md` for the detailed renderer and Edit-mode contract. Key separation rules:

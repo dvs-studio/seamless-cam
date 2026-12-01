@@ -164,21 +164,25 @@ object PbrPreTilingQa {
         )
     }
 
+    fun hasTransparency(buffer: PixelBuffer): Boolean = buffer.hasTransparency()
+
     private fun maxChannelDiff(a: Int, b: Int): Int {
+        val da = abs(PixelBuffer.alpha(a) - PixelBuffer.alpha(b))
         val dr = abs(PixelBuffer.red(a) - PixelBuffer.red(b))
         val dg = abs(PixelBuffer.green(a) - PixelBuffer.green(b))
         val db = abs(PixelBuffer.blue(a) - PixelBuffer.blue(b))
-        return max(dr, max(dg, db))
+        return max(da, max(dr, max(dg, db)))
     }
 
     /**
-     * Compares signed directional slopes on each RGB channel separately:
+     * Compares signed directional slopes on each RGBA channel separately:
      * enteringSlope = innerA - edgeA, exitingSlope = edgeB - innerB.
      */
     private fun maxChannelSignedSlopeDiff(innerA: Int, edgeA: Int, edgeB: Int, innerB: Int): Float {
+        val diffA = abs((PixelBuffer.alpha(innerA) - PixelBuffer.alpha(edgeA)) - (PixelBuffer.alpha(edgeB) - PixelBuffer.alpha(innerB))).toFloat()
         val diffR = abs((PixelBuffer.red(innerA) - PixelBuffer.red(edgeA)) - (PixelBuffer.red(edgeB) - PixelBuffer.red(innerB))).toFloat()
         val diffG = abs((PixelBuffer.green(innerA) - PixelBuffer.green(edgeA)) - (PixelBuffer.green(edgeB) - PixelBuffer.green(innerB))).toFloat()
         val diffB = abs((PixelBuffer.blue(innerA) - PixelBuffer.blue(edgeA)) - (PixelBuffer.blue(edgeB) - PixelBuffer.blue(innerB))).toFloat()
-        return max(diffR, max(diffG, diffB))
+        return max(diffA, max(diffR, max(diffG, diffB)))
     }
 }

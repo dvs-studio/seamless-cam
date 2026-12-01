@@ -50,6 +50,13 @@ class PixelBuffer(
         return pixels[cy * width + cx]
     }
 
+    fun hasTransparency(): Boolean {
+        for (px in pixels) {
+            if (alpha(px) < 255) return true
+        }
+        return false
+    }
+
     /**
      * Bilinear sample using strictly periodic UV coordinates in [0, 1).
      */
@@ -72,7 +79,8 @@ class PixelBuffer(
     }
 
     /**
-     * Bilinear sample with clamped boundary coordinates for cropping from raw photos.
+     * Bilinear sample with clamped boundary coordinates for cropping and planar warps.
+     * Uses premultiplied-alpha blending automatically when any corner pixel has alpha < 255.
      */
     fun sampleClampedBilinear(u: Float, v: Float): Int {
         val px = (u.coerceIn(0f, 1f) * (width - 1))
@@ -86,6 +94,83 @@ class PixelBuffer(
         val c01 = getClamped(x0, y0 + 1)
         val c11 = getClamped(x0 + 1, y0 + 1)
         return bilerpArgb(c00, c10, c01, c11, fx, fy)
+    }
+
+    fun sampleClampedBilinearPremul(u: Float, v: Float): Int = sampleClampedBilinear(u, v)
+
+    /**
+     * High-quality Catmull-Rom bicubic sampling in premultiplied-alpha space with clamped overshoot
+     * so sharp perspective corners stay crisp without halo ringing or dark alpha fringes.
+     */
+    fun sampleClampedBicubicPremul(u: Float, v: Float): Int {
+        val px = u.coerceIn(0f, 1f) * (width - 1)
+        val py = v.coerceIn(0f, 1f) * (height - 1)
+        val ix = floor(px).toInt()
+        val iy = floor(py).toInt()
+        val fx = px - ix
+        val fy = py - iy
+
+        var allOpaque = true
+        var allZeroAlpha = true
+        var sumA = 0.0f
+        var sumPr = 0.0f
+        var sumPg = 0.0f
+        var sumPb = 0.0f
+        var sumRawR = 0.0f
+        var sumRawG = 0.0f
+        var sumRawB = 0.0f
+
+        for (j in -1..2) {
+            val wy = cubicWeightCatmullRom(fy - j)
+            val sy = (iy + j).coerceIn(0, height - 1)
+            for (i in -1..2) {
+                val wx = cubicWeightCatmullRom(fx - i)
+                val w = wx * wy
+                val sx = (ix + i).coerceIn(0, width - 1)
+                val c = pixels[sy * width + sx]
+                val a = alpha(c)
+                if (a < 255) allOpaque = false
+                if (a > 0) allZeroAlpha = false
+                val aNorm = a / 255f
+                val r = red(c).toFloat()
+                val g = green(c).toFloat()
+                val b = blue(c).toFloat()
+                sumA += a * w
+                sumPr += (r * aNorm) * w
+                sumPg += (g * aNorm) * w
+                sumPb += (b * aNorm) * w
+                sumRawR += r * w
+                sumRawG += g * w
+                sumRawB += b * w
+            }
+        }
+
+        if (allOpaque) {
+            return argb(
+                255,
+                sumRawR.roundToInt().coerceIn(0, 255),
+                sumRawG.roundToInt().coerceIn(0, 255),
+                sumRawB.roundToInt().coerceIn(0, 255)
+            )
+        }
+        if (allZeroAlpha) {
+            return argb(
+                0,
+                sumRawR.roundToInt().coerceIn(0, 255),
+                sumRawG.roundToInt().coerceIn(0, 255),
+                sumRawB.roundToInt().coerceIn(0, 255)
+            )
+        }
+        val clampedA = sumA.coerceIn(0f, 255f)
+        val outA = clampedA.roundToInt().coerceIn(0, 255)
+        if (outA == 0 || clampedA <= 1e-4f) {
+            return argb(0, 0, 0, 0)
+        }
+        val invANorm = 255f / clampedA
+        val outR = (sumPr * invANorm).roundToInt().coerceIn(0, 255)
+        val outG = (sumPg * invANorm).roundToInt().coerceIn(0, 255)
+        val outB = (sumPb * invANorm).roundToInt().coerceIn(0, 255)
+        return argb(outA, outR, outG, outB)
     }
 
     fun resizeBilinear(targetWidth: Int, targetHeight: Int): PixelBuffer {
@@ -131,17 +216,54 @@ class PixelBuffer(
             return 0.2126f * r + 0.7152f * g + 0.0722f * b
         }
 
+        private fun cubicWeightCatmullRom(t: Float): Float {
+            val x = kotlin.math.abs(t)
+            return when {
+                x < 1f -> (1.5f * x - 2.5f) * x * x + 1f
+                x < 2f -> ((-0.5f * x + 2.5f) * x - 4f) * x + 2f
+                else -> 0f
+            }
+        }
+
         fun bilerpArgb(c00: Int, c10: Int, c01: Int, c11: Int, fx: Float, fy: Float): Int {
+            val a00 = alpha(c00)
+            val a10 = alpha(c10)
+            val a01 = alpha(c01)
+            val a11 = alpha(c11)
+
             val w00 = (1f - fx) * (1f - fy)
             val w10 = fx * (1f - fy)
             val w01 = (1f - fx) * fy
             val w11 = fx * fy
 
-            val a = (alpha(c00) * w00 + alpha(c10) * w10 + alpha(c01) * w01 + alpha(c11) * w11).roundToInt()
-            val r = (red(c00) * w00 + red(c10) * w10 + red(c01) * w01 + red(c11) * w11).roundToInt()
-            val g = (green(c00) * w00 + green(c10) * w10 + green(c01) * w01 + green(c11) * w11).roundToInt()
-            val b = (blue(c00) * w00 + blue(c10) * w10 + blue(c01) * w01 + blue(c11) * w11).roundToInt()
-            return argb(a, r, g, b)
+            if (a00 == 255 && a10 == 255 && a01 == 255 && a11 == 255) {
+                val r = (red(c00) * w00 + red(c10) * w10 + red(c01) * w01 + red(c11) * w11).roundToInt()
+                val g = (green(c00) * w00 + green(c10) * w10 + green(c01) * w01 + green(c11) * w11).roundToInt()
+                val b = (blue(c00) * w00 + blue(c10) * w10 + blue(c01) * w01 + blue(c11) * w11).roundToInt()
+                return argb(255, r, g, b)
+            }
+            if (a00 == 0 && a10 == 0 && a01 == 0 && a11 == 0) {
+                val r = (red(c00) * w00 + red(c10) * w10 + red(c01) * w01 + red(c11) * w11).roundToInt()
+                val g = (green(c00) * w00 + green(c10) * w10 + green(c01) * w01 + green(c11) * w11).roundToInt()
+                val b = (blue(c00) * w00 + blue(c10) * w10 + blue(c01) * w01 + blue(c11) * w11).roundToInt()
+                return argb(0, r, g, b)
+            }
+
+            // Premultiplied-alpha interpolation avoids bleeding hidden RGB from fully transparent pixels
+            val aFloat = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
+            val outA = aFloat.roundToInt().coerceIn(0, 255)
+            if (outA == 0 || aFloat <= 1e-4f) {
+                return argb(0, 0, 0, 0)
+            }
+            val wa00 = (a00 / 255f) * w00
+            val wa10 = (a10 / 255f) * w10
+            val wa01 = (a01 / 255f) * w01
+            val wa11 = (a11 / 255f) * w11
+            val invA = 255f / aFloat
+            val r = ((red(c00) * wa00 + red(c10) * wa10 + red(c01) * wa01 + red(c11) * wa11) * invA).roundToInt()
+            val g = ((green(c00) * wa00 + green(c10) * wa10 + green(c01) * wa01 + green(c11) * wa11) * invA).roundToInt()
+            val b = ((blue(c00) * wa00 + blue(c10) * wa10 + blue(c01) * wa01 + blue(c11) * wa11) * invA).roundToInt()
+            return argb(outA, r, g, b)
         }
     }
 }

@@ -1,4 +1,3 @@
-undefined
 ## Edit preview and displacement notes
 
-The Edit workspace is planned to gain independent horizontal/vertical repeat preview switches, transparent PNG checkerboard inspection and a four-corner Perspective Pins rectification tool. These are documented development requirements, not yet advertised as implemented features. The Android GLES2 PBR renderer currently contains a parallax-occlusion path; visible relief restoration and tuning are tracked in `docs/DISPLACEMENT_AND_TILE_EDITING_SPEC.md`.
+The Android app now implements independent Edit-mode horizontal/vertical repeat preview switches (`tileCountX`/`tileCountY` 1–5 + clamp on disabled axes), transparent PNG alpha preservation + configurable checkerboard/solid backdrops, the four-corner planar homography **Perspective Pins** tool, and restored calibrated GLES2 Parallax Occlusion Mapping (`PbrReliefSettings`) per `docs/DISPLACEMENT_AND_TILE_EDITING_SPEC.md`. Android compilation and all 42 JVM tests await a fresh GitHub Actions CI run (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`).

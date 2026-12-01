@@ -272,4 +272,14 @@ Then require a fresh GitHub Actions run on the corrected commit to confirm:
 
 A green run must point to the corrected source commit, not an older commit. Physical-device CameraX/GLES checks and production signing remain separate from this CI compile fix.
 
-**Status:** two consecutive failing runs investigated; exact extra-brace source cause identified; documentation updated; Kotlin source not changed in this documentation-only update. Do not mark CI green until the source correction is committed and a new run passes.
+**Historical diagnosis note:** Runs #56 and #57 exposed that stray brace error (`7fc5109`).
+
+## Source repair & displacement / tile-editing implementation applied — 2026-12-01 (Pending Android CI)
+
+1. **`MainActivity.kt` CI compile repair:** Removed the single redundant closing brace inside `TopWorkspaceBar()` after the screen-rotation `IconButton`, restoring exact scope alignment for the Appearance and About actions inside the inner toolbar `Row` without altering JDK 17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10, or signing.
+2. **PBR Displacement / POM Restoration (`PbrMaterialRenderer.kt`, `PbrScreen.kt`, `StudioModels.kt`, `StudioViewModel.kt`):** Removed hidden `heightScale * 0.08f` attenuation; preserved GLES2 `parallaxOcclusionMap()`; added calibrated `PbrReliefSettings`, On/Off switch, live Relief Amount & Midpoint sliders isolated from `HeightMapGenerator`, adaptive constant-bound GLES2 ray-march quality (`Low` 6–12, `Med` 10–20, `High` 16–32), exact zero-relief bypass, grazing clamp, shared `fract(uv)` across all 5 channels, preview height resolution indicator, and persistent POM-vs-geometry tooltip.
+3. **Edit-Mode Independent H/V Repeat & PNG Alpha Preservation (`PixelBuffer.kt`, `SeamBlender.kt`, `AlbedoProcessor.kt`, `PbrPreTilingQa.kt`, `SeamlessPreviewRenderer.kt`, `EditScreen.kt`):** Added independent `Repeat H` / `Repeat V` switches + per-axis tile counts (1–5) decoupled from `pbrUvTiling`; fixed alpha-wiping across resampling (premultiplied-alpha bilinear + Catmull-Rom bicubic), `SeamBlender`, `AlbedoProcessor`, and `PbrPreTilingQa`; added configurable checkerboard/grey/dark/light preview backdrop and JPEG Albedo alpha warning.
+4. **4-Corner Planar Perspective Pins (`PerspectivePinEngine.kt`, `SeamlessProcessor.kt`, `EditScreen.kt`, `StudioViewModel.kt`):** Added convex/non-crossing homography validator, closed-form 3×3 solver, inverse premultiplied bicubic rectifier, interactive 48.dp corner handles with zoom/pan/Undo/Redo/Before-After/Fit/Reset/Lock-Aspect/transparent-outside options, and zero silent seamless blending.
+5. **Tests:** Extended `SeamlessStudioTestSuite.kt` to **42 pure-JVM tests** (`test37`–`test42`).
+
+**Current CI status:** Pending fresh GitHub Actions Android CI run (`./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` + `apksigner verify`), because JDK 17 and Android Gradle are unavailable inside this container.

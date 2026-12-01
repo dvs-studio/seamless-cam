@@ -96,8 +96,9 @@ PBR-WINDOWS uses C#/.NET WPF. WPF owns native menus, file access, controls, acce
 Shared material format and PBR behaviour are documentation contracts only. See docs/PROJECT_BOUNDARIES.md, docs/CROSS_PLATFORM_PBR_SPEC.md and docs/SHARED_MATERIAL_FORMAT.md.
 
 
-## Android CI compile regression — 2026-12-01
+## Android CI compile repair & displacement / tile-editing implementation — 2026-12-01 (Pending Android CI)
 
-Runs #56 and #57 both identify the same Kotlin parser error in `MainActivity.kt:425:1`. The actual structural defect is an extra `}` after the screen-rotation `IconButton` inside `TopWorkspaceBar()`. Remove that brace so the Appearance and About actions remain children of the logo/action inner `Row`. The extra brace originated in commit `5bab7b9`; later UI layout commits did not remove it.
-
-This is a source-level brace/scope error, not a Kotlin/Compose compatibility or Gradle environment issue. Preserve the current toolchain. Compile both variants first, then run the complete CI Gradle task list. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for exact run links, the failure signature and acceptance checks. The docs update does not itself repair Kotlin source or make CI green.
+- **MainActivity.kt compile fix:** Removed the extra closing brace after the screen-rotation `IconButton` in `TopWorkspaceBar()` so Appearance and About remain inside the inner toolbar `Row`. Toolchain (`JDK 17`, `Gradle 8.13`, `AGP 8.10.1`, `Kotlin 2.2.10`) and signing configuration remain unchanged.
+- **Pure-JVM pipeline additions (`processing/core/`):** Added `PerspectivePinEngine` (convex/non-crossing quad validation, closed-form 3×3 planar homography solver, inverse premultiplied-alpha Catmull-Rom bicubic / bilinear rectification) and upgraded `PixelBuffer` / `SeamBlender` / `AlbedoProcessor` / `PbrPreTilingQa` for fringe-free premultiplied RGBA preservation and opposite-edge alpha QA.
+- **Preview & PBR state (`StudioModels.kt`, `StudioViewModel.kt`, GLES2 renderers):** Added `PbrReliefSettings` (`enabled`, `depthAmount`, `midpoint`, `Low`/`Med`/`High` adaptive POM shader quality, isolated from `HeightMapGenerator` map regeneration) and `EditTilePreviewSettings` (`repeatHorizontal`, `repeatVertical`, `tileCountX`/`tileCountY` 1–5, `background`, `checkerScale`, isolated from `pbrUvTiling`).
+- **Verification:** `SeamlessStudioTestSuite.kt` now covers **42 pure-JVM tests** (`test01`–`test42`). Fresh GitHub Actions Android CI verification (`./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` + `apksigner verify`) is required after pushing. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).

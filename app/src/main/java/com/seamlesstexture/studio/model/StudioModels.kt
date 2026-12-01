@@ -382,6 +382,151 @@ data class ExportConfig(
 )
 
 @Serializable
+enum class ReliefPreviewQuality(
+    val label: String,
+    val minSamples: Int,
+    val maxSamples: Int,
+    val shaderIndex: Float
+) {
+    LOW("Low", 6, 12, 0.0f),
+    MEDIUM("Med", 10, 20, 1.0f),
+    HIGH("High", 16, 32, 2.0f)
+}
+
+/**
+ * Live 3D Parallax Occlusion Mapping (POM) preview settings.
+ * Strictly decoupled from HeightMapGenerator pixels: tweaking relief depth/midpoint/quality
+ * updates only the GLES2 preview uniform state and never regenerates the 5 PBR maps.
+ */
+@Serializable
+data class PbrReliefSettings(
+    val enabled: Boolean = true,
+    val depthAmount: Float = 0.65f,
+    val midpoint: Float = 0.5f,
+    val quality: ReliefPreviewQuality = ReliefPreviewQuality.MEDIUM
+) {
+    fun clamped(): PbrReliefSettings = copy(
+        depthAmount = depthAmount.coerceIn(0.0f, 2.0f),
+        midpoint = midpoint.coerceIn(0.1f, 0.9f)
+    )
+
+    /**
+     * Documented calibration from UI relief amount [0.0, 2.0] to normalized UV depth [0.0, 0.20].
+     * Zero or disabled strictly returns 0.0f so the shader matches the non-POM baseline identically.
+     */
+    fun toShaderDepth(): Float {
+        if (!enabled || depthAmount <= 0.001f) return 0.0f
+        return (depthAmount.coerceIn(0.0f, 2.0f) * SHADER_DEPTH_PER_UNIT).coerceIn(0.0f, 0.22f)
+    }
+
+    fun adaptiveSampleBudget(ndotv: Float): Int {
+        if (!enabled || depthAmount <= 0.001f) return 0
+        val clampedN = ndotv.coerceIn(0f, 1f)
+        return kotlin.math.round(
+            quality.maxSamples - (quality.maxSamples - quality.minSamples) * clampedN
+        ).toInt().coerceIn(quality.minSamples, quality.maxSamples)
+    }
+
+    companion object {
+        const val SHADER_DEPTH_PER_UNIT: Float = 0.10f
+    }
+}
+
+@Serializable
+enum class TilePreviewBackground(val label: String, val shaderIndex: Float) {
+    CHECKERBOARD("Checker", 0.0f),
+    NEUTRAL_GREY("Grey", 1.0f),
+    DARK("Dark", 2.0f),
+    LIGHT("Light", 3.0f)
+}
+
+/**
+ * Edit-workspace-only tile preview controls. Never bound to pbrUvTiling and never mutates
+ * source, canonical, PBR, or exported pixels.
+ */
+@Serializable
+data class EditTilePreviewSettings(
+    val repeatHorizontal: Boolean = true,
+    val repeatVertical: Boolean = true,
+    val tileCountX: Int = 3,
+    val tileCountY: Int = 3,
+    val background: TilePreviewBackground = TilePreviewBackground.CHECKERBOARD,
+    val checkerScale: Float = 1.0f
+) {
+    fun clamped(): EditTilePreviewSettings = copy(
+        tileCountX = tileCountX.coerceIn(1, 5),
+        tileCountY = tileCountY.coerceIn(1, 5),
+        checkerScale = checkerScale.coerceIn(0.4f, 3.0f)
+    )
+
+    val axisSummary: String
+        get() = when {
+            repeatHorizontal && repeatVertical -> "${tileCountX}×${tileCountY} Grid"
+            repeatHorizontal && !repeatVertical -> "${tileCountX}×1 H-Strip"
+            !repeatHorizontal && repeatVertical -> "1×${tileCountY} V-Strip"
+            else -> "1×1 Single"
+        }
+}
+
+enum class PerspectivePinCorner(val label: String) {
+    TOP_LEFT("TL"),
+    TOP_RIGHT("TR"),
+    BOTTOM_RIGHT("BR"),
+    BOTTOM_LEFT("BL")
+}
+
+@Serializable
+data class NormalizedPoint2D(
+    val x: Float,
+    val y: Float
+) {
+    fun clamped(): NormalizedPoint2D = NormalizedPoint2D(
+        x = if (x.isFinite()) x.coerceIn(0f, 1f) else 0.5f,
+        y = if (y.isFinite()) y.coerceIn(0f, 1f) else 0.5f
+    )
+}
+
+@Serializable
+data class PerspectivePinSpec(
+    val topLeft: NormalizedPoint2D = NormalizedPoint2D(0f, 0f),
+    val topRight: NormalizedPoint2D = NormalizedPoint2D(1f, 0f),
+    val bottomRight: NormalizedPoint2D = NormalizedPoint2D(1f, 1f),
+    val bottomLeft: NormalizedPoint2D = NormalizedPoint2D(0f, 1f),
+    val lockAspectRatio: Boolean = true,
+    val outputWidth: Int = 1024,
+    val outputHeight: Int = 1024,
+    val fillTransparentOutside: Boolean = true,
+    val isApplied: Boolean = false
+) {
+    fun corners(): List<NormalizedPoint2D> = listOf(topLeft, topRight, bottomRight, bottomLeft)
+
+    fun withCorner(corner: PerspectivePinCorner, point: NormalizedPoint2D): PerspectivePinSpec {
+        val c = point.clamped()
+        return when (corner) {
+            PerspectivePinCorner.TOP_LEFT -> copy(topLeft = c)
+            PerspectivePinCorner.TOP_RIGHT -> copy(topRight = c)
+            PerspectivePinCorner.BOTTOM_RIGHT -> copy(bottomRight = c)
+            PerspectivePinCorner.BOTTOM_LEFT -> copy(bottomLeft = c)
+        }
+    }
+
+    fun isIdentity(): Boolean =
+        kotlin.math.abs(topLeft.x) < 1e-4f && kotlin.math.abs(topLeft.y) < 1e-4f &&
+            kotlin.math.abs(topRight.x - 1f) < 1e-4f && kotlin.math.abs(topRight.y) < 1e-4f &&
+            kotlin.math.abs(bottomRight.x - 1f) < 1e-4f && kotlin.math.abs(bottomRight.y - 1f) < 1e-4f &&
+            kotlin.math.abs(bottomLeft.x) < 1e-4f && kotlin.math.abs(bottomLeft.y - 1f) < 1e-4f
+
+    fun clamped(maxDim: Int = 4096): PerspectivePinSpec = copy(
+        topLeft = topLeft.clamped(),
+        topRight = topRight.clamped(),
+        bottomRight = bottomRight.clamped(),
+        bottomLeft = bottomLeft.clamped(),
+        outputWidth = outputWidth.coerceIn(64, maxDim),
+        outputHeight = outputHeight.coerceIn(64, maxDim)
+    )
+}
+
+@Serializable
 data class MaterialSettingsPackage(
     val materialName: String,
     val outputWidth: Int,
@@ -390,7 +535,8 @@ data class MaterialSettingsPackage(
     val seamlessParams: SeamlessParams,
     val pbrSettings: PbrMaterialSettings,
     val exportedAtEpochMs: Long,
-    val transformSpec: ImageTransformSpec = ImageTransformSpec()
+    val transformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec()
 )
 
 @Serializable
@@ -406,7 +552,10 @@ data class SavedProjectRecord(
     val previewGeometry: PreviewGeometry = PreviewGeometry.SPHERE,
     val transformSpec: ImageTransformSpec = ImageTransformSpec(),
     val previewProjection: PbrProjectionMode = PbrProjectionMode.PERSPECTIVE,
-    val previewFovDegrees: Float = 50f
+    val previewFovDegrees: Float = 50f,
+    val perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec(),
+    val reliefSettings: PbrReliefSettings = PbrReliefSettings(),
+    val editTilePreviewSettings: EditTilePreviewSettings = EditTilePreviewSettings()
 )
 
 @Serializable
@@ -445,6 +594,9 @@ data class WipManifest(
     val mirrorY: Boolean = false,
     val captureTransformSpec: ImageTransformSpec = ImageTransformSpec(),
     val editTransformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec(),
+    val reliefSettings: PbrReliefSettings = PbrReliefSettings(),
+    val editTilePreviewSettings: EditTilePreviewSettings = EditTilePreviewSettings(),
     val isProcessingInProgress: Boolean = false,
     val updatedAtEpochMs: Long = System.currentTimeMillis()
 )

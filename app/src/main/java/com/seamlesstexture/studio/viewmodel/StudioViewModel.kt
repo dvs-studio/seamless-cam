@@ -10,18 +10,23 @@ import com.seamlesstexture.studio.model.AlbedoParams
 import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.CameraSettingsState
 import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.EditTilePreviewSettings
 import com.seamlesstexture.studio.model.ExportConfig
 import com.seamlesstexture.studio.model.HeightParams
 import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.ImportItemReport
 import com.seamlesstexture.studio.model.MetallicParams
 import com.seamlesstexture.studio.model.NormalParams
+import com.seamlesstexture.studio.model.NormalizedPoint2D
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.PbrAccordionSlot
 import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PbrMaterialSettings
-import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.PbrProjectionMode
+import com.seamlesstexture.studio.model.PbrReliefSettings
+import com.seamlesstexture.studio.model.PerspectivePinCorner
+import com.seamlesstexture.studio.model.PerspectivePinSpec
+import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.RoughnessParams
 import com.seamlesstexture.studio.model.SavedProjectRecord
 import com.seamlesstexture.studio.model.SeamlessParams
@@ -32,6 +37,7 @@ import com.seamlesstexture.studio.processing.android.BitmapBridge
 import com.seamlesstexture.studio.processing.android.ImageDecodeResult
 import com.seamlesstexture.studio.processing.core.CropEngine
 import com.seamlesstexture.studio.processing.core.ImageTransformEngine
+import com.seamlesstexture.studio.processing.core.PerspectivePinEngine
 import com.seamlesstexture.studio.processing.core.PixelBuffer
 import com.seamlesstexture.studio.processing.core.RevisionGuard
 import com.seamlesstexture.studio.processing.core.SeamlessProcessor
@@ -80,14 +86,25 @@ data class StudioUiState(
 
     // Edit workspace state
     val hasImportedSource: Boolean = false,
+    val hasSourceAlpha: Boolean = false,
     val isEditingCrop: Boolean = false,
+    val isEditingPerspectivePins: Boolean = false,
     val editCropSpec: CropSpec = CropSpec(),
     val editTransformSpec: ImageTransformSpec = ImageTransformSpec(),
     val committedEditCropSpec: CropSpec = CropSpec(),
     val committedEditTransformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val draftPerspectivePins: PerspectivePinSpec = PerspectivePinSpec(),
+    val committedPerspectivePins: PerspectivePinSpec = PerspectivePinSpec(),
+    val perspectivePinUndoStack: List<PerspectivePinSpec> = emptyList(),
+    val perspectivePinRedoStack: List<PerspectivePinSpec> = emptyList(),
+    val showPerspectiveBefore: Boolean = false,
+    val perspectivePinValidationError: String? = null,
+    val perspectiveNoticeMessage: String? = null,
     val canCancelEditTransform: Boolean = false,
+    val editTilePreviewSettings: EditTilePreviewSettings = EditTilePreviewSettings(),
     val editSourcePreviewBitmap: Bitmap? = null,
     val editTransformedPreviewBitmap: Bitmap? = null,
+    val editPerspectivePreviewBitmap: Bitmap? = null,
     val editRawCroppedBitmap: Bitmap? = null,
     val editProcessedPreviewBitmap: Bitmap? = null,
     val editSourceAspectRatio: Float = 1.0f,
@@ -102,6 +119,8 @@ data class StudioUiState(
     val previewFovDegrees: Float = 50f,
     val pbrUvTiling: Float = 1.0f,
     val pbrSettings: PbrMaterialSettings = PbrMaterialSettings(),
+    val pbrReliefSettings: PbrReliefSettings = PbrReliefSettings(),
+    val pbrPreviewHeightResolution: Pair<Int, Int>? = null,
     val expandedAccordion: PbrAccordionSlot? = null,
     val activeSurfaceSubTab: PbrMapType = PbrMapType.ROUGHNESS,
     val active2dMapEditor: PbrMapType? = null,
@@ -259,27 +278,29 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 activeOriginalFilename = manifest.originalFilename
                 activeDetectedFormat = manifest.detectedFormat
                 editFullResSource = rawBuf
-                val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(rawBuf), 512)
+                val workingForCrop = resolveWorkingSourceForCrop(rawBuf, manifest.perspectivePinSpec)
+                val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(workingForCrop), 512)
                 editPreviewBuffer = BitmapBridge.fromBitmap(previewBufBmp).also { previewBufBmp.recycle() }
                 activePbrSource = rawBuf
 
-                val srcAspect = rawBuf.width.toFloat() / rawBuf.height.toFloat().coerceAtLeast(1f)
-                val (prevW, prevH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 768)
-                val rawCropped = ImageTransformEngine.applyTransformAndCrop(rawBuf, manifest.editTransformSpec, manifest.cropSpec, prevW, prevH)
+                val srcAspect = workingForCrop.width.toFloat() / workingForCrop.height.toFloat().coerceAtLeast(1f)
+                val (prevW, prevH) = CropEngine.computeTargetDimensions(workingForCrop.width, workingForCrop.height, manifest.cropSpec, maxLongSide = 768)
+                val rawCropped = ImageTransformEngine.applyTransformAndCrop(workingForCrop, manifest.editTransformSpec, manifest.cropSpec, prevW, prevH)
                 val rawCroppedBmp = BitmapBridge.toBitmap(rawCropped)
 
-                val (canonW, canonH) = CropEngine.computeTargetDimensions(rawBuf.width, rawBuf.height, manifest.cropSpec, maxLongSide = 1024)
+                val (canonW, canonH) = CropEngine.computeTargetDimensions(workingForCrop.width, workingForCrop.height, manifest.cropSpec, maxLongSide = 1024)
                 val canonicalWork = SeamlessProcessor.process(
                     source = rawBuf,
                     cropSpec = manifest.cropSpec,
                     params = manifest.seamlessParams,
                     targetWidth = canonW,
                     targetHeight = canonH,
-                    transformSpec = manifest.editTransformSpec
+                    transformSpec = manifest.editTransformSpec,
+                    perspectivePinSpec = manifest.perspectivePinSpec
                 )
                 activeSeamlessPreviewBuffer = canonicalWork
                 val processedBmp = BitmapBridge.toBitmap(canonicalWork)
-                val xformedPreviewBmp = if (manifest.editTransformSpec.isIdentity) {
+                val xformedPreviewBmp = if (manifest.editTransformSpec.isIdentity && !(manifest.perspectivePinSpec.isApplied && !manifest.perspectivePinSpec.isIdentity())) {
                     null
                 } else {
                     editPreviewBuffer?.let { BitmapBridge.toBitmap(ImageTransformEngine.applyTransform(it, manifest.editTransformSpec)) }
@@ -290,6 +311,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val thumbs = buildBitmapMap(pbr)
                 val qa = PbrPreTilingQa.evaluatePbrSet(restoredGuard.sourceRevision, canonicalWork, pbr)
                 val atlases = buildQaAtlasMap(canonicalWork, pbr)
+                val hasAlpha = rawBuf.hasTransparency() || canonicalWork.hasTransparency()
 
                 val restoreTab = when (manifest.stage) {
                     WipStage.IMPORTED, WipStage.CROPPING, WipStage.SEAMLESS_PREPARED -> WorkspaceTab.EDIT
@@ -304,19 +326,29 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             materialTitle = manifest.materialTitle,
                             exportConfig = it.exportConfig.copy(materialName = manifest.materialTitle),
                             hasImportedSource = true,
+                            hasSourceAlpha = hasAlpha,
                             isEditingCrop = manifest.stage == WipStage.CROPPING || manifest.stage == WipStage.IMPORTED,
+                            isEditingPerspectivePins = false,
                             editCropSpec = manifest.cropSpec,
                             editTransformSpec = manifest.editTransformSpec,
                             committedEditCropSpec = manifest.cropSpec,
                             committedEditTransformSpec = manifest.editTransformSpec,
+                            draftPerspectivePins = manifest.perspectivePinSpec,
+                            committedPerspectivePins = manifest.perspectivePinSpec,
+                            perspectivePinUndoStack = emptyList(),
+                            perspectivePinRedoStack = emptyList(),
+                            showPerspectiveBefore = false,
+                            perspectivePinValidationError = null,
+                            editTilePreviewSettings = manifest.editTilePreviewSettings.clamped(),
                             canCancelEditTransform = manifest.stage != WipStage.CROPPING && manifest.stage != WipStage.IMPORTED,
                             captureTransformSpec = manifest.captureTransformSpec,
                             editSourcePreviewBitmap = previewBmp,
                             editTransformedPreviewBitmap = xformedPreviewBmp,
+                            editPerspectivePreviewBitmap = null,
                             editRawCroppedBitmap = rawCroppedBmp,
                             editProcessedPreviewBitmap = processedBmp,
                             editSourceAspectRatio = srcAspect,
-                            editSourceDimensions = rawBuf.width to rawBuf.height,
+                            editSourceDimensions = workingForCrop.width to workingForCrop.height,
                             editCanonicalDimensions = canonicalWork.width to canonicalWork.height,
                             activeOriginalFilename = manifest.originalFilename,
                             activeDetectedFormat = manifest.detectedFormat,
@@ -328,6 +360,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             generatingMaps = emptySet(),
                             seamlessParams = manifest.seamlessParams,
                             pbrSettings = manifest.pbrSettings,
+                            pbrReliefSettings = manifest.reliefSettings.clamped(),
                             previewGeometry = manifest.previewGeometry,
                             previewProjection = manifest.previewProjection,
                             previewFovDegrees = manifest.previewFovDegrees,
@@ -395,9 +428,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         recoverableWipPrompt = null,
                         hasImportedSource = false,
+                        hasSourceAlpha = false,
                         isEditingCrop = false,
+                        isEditingPerspectivePins = false,
+                        draftPerspectivePins = PerspectivePinSpec(),
+                        committedPerspectivePins = PerspectivePinSpec(),
+                        perspectivePinUndoStack = emptyList(),
+                        perspectivePinRedoStack = emptyList(),
+                        showPerspectiveBefore = false,
+                        perspectivePinValidationError = null,
+                        perspectiveNoticeMessage = null,
                         editSourcePreviewBitmap = null,
                         editTransformedPreviewBitmap = null,
+                        editPerspectivePreviewBitmap = null,
                         editRawCroppedBitmap = null,
                         editProcessedPreviewBitmap = null,
                         editSourceDimensions = null,
@@ -881,7 +924,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             isPbrStaleForSource = false,
                             generatingMaps = emptySet(),
                             hasImportedSource = true,
+                            hasSourceAlpha = false,
                             isEditingCrop = false,
+                            isEditingPerspectivePins = false,
+                            draftPerspectivePins = PerspectivePinSpec(),
+                            committedPerspectivePins = PerspectivePinSpec(),
+                            perspectivePinUndoStack = emptyList(),
+                            perspectivePinRedoStack = emptyList(),
+                            perspectivePinValidationError = null,
+                            perspectiveNoticeMessage = null,
+                            editPerspectivePreviewBitmap = null,
                             mapThumbnails = thumbs,
                             qaReport = qa,
                             qaAtlasBitmaps = atlases,
@@ -1058,6 +1110,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
                 val cropSpec = CropSpec(aspectRatio = _uiState.value.cameraSettings.aspectRatio)
                 val identityTransform = ImageTransformSpec()
+                val identityPins = PerspectivePinSpec(
+                    outputWidth = finalRaw.width.coerceIn(64, 4096),
+                    outputHeight = finalRaw.height.coerceIn(64, 4096),
+                    fillTransparentOutside = finalRaw.hasTransparency()
+                )
+                val hasAlpha = finalRaw.hasTransparency()
                 val projectId = UUID.randomUUID().toString()
                 val aspect = finalRaw.width.toFloat() / finalRaw.height.toFloat().coerceAtLeast(1f)
                 val st = _uiState.value
@@ -1070,6 +1128,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     cropSpec = cropSpec,
                     state = st.copy(
                         editTransformSpec = identityTransform,
+                        committedPerspectivePins = identityPins,
                         cameraSettings = st.cameraSettings.copy(mirrorX = false, mirrorY = false)
                     )
                 )
@@ -1083,14 +1142,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             materialTitle = cleanBaseName,
                             exportConfig = cur.exportConfig.copy(materialName = cleanBaseName),
                             hasImportedSource = true,
+                            hasSourceAlpha = hasAlpha,
                             isEditingCrop = true,
+                            isEditingPerspectivePins = false,
                             editCropSpec = cropSpec,
                             editTransformSpec = identityTransform,
                             committedEditCropSpec = cropSpec,
                             committedEditTransformSpec = identityTransform,
+                            draftPerspectivePins = identityPins,
+                            committedPerspectivePins = identityPins,
+                            perspectivePinUndoStack = emptyList(),
+                            perspectivePinRedoStack = emptyList(),
+                            showPerspectiveBefore = false,
+                            perspectivePinValidationError = null,
+                            perspectiveNoticeMessage = null,
                             canCancelEditTransform = false,
                             editSourcePreviewBitmap = finalPreview,
                             editTransformedPreviewBitmap = null,
+                            editPerspectivePreviewBitmap = null,
                             editRawCroppedBitmap = null,
                             editProcessedPreviewBitmap = null,
                             editSourceAspectRatio = aspect,
@@ -1293,6 +1362,310 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         refreshEditTransformOverlayPreview(rev)
     }
 
+    private fun resolveWorkingSourceForCrop(
+        rawSource: PixelBuffer,
+        pinSpec: PerspectivePinSpec
+    ): PixelBuffer {
+        if (!pinSpec.isApplied || pinSpec.isIdentity()) return rawSource
+        val (rectW, rectH) = PerspectivePinEngine.estimateOutputDimensions(
+            sourceWidth = rawSource.width,
+            sourceHeight = rawSource.height,
+            spec = pinSpec,
+            maxLongSide = maxOf(rawSource.width, rawSource.height).coerceIn(256, 4096)
+        )
+        val outW = if (pinSpec.lockAspectRatio) rectW else pinSpec.outputWidth
+        val outH = if (pinSpec.lockAspectRatio) rectH else pinSpec.outputHeight
+        return PerspectivePinEngine.rectify(
+            source = rawSource,
+            spec = pinSpec,
+            targetWidth = outW,
+            targetHeight = outH,
+            highQualityBicubic = true
+        )
+    }
+
+    // ---- Edit-Only Tile Repeat & Transparency Preview Settings ----
+
+    fun updateEditTilePreviewSettings(transform: (EditTilePreviewSettings) -> EditTilePreviewSettings) {
+        _uiState.update { state ->
+            val next = transform(state.editTilePreviewSettings).clamped()
+            state.copy(editTilePreviewSettings = next)
+        }
+    }
+
+    fun resetEditTilePreviewSettings() {
+        _uiState.update { it.copy(editTilePreviewSettings = EditTilePreviewSettings()) }
+    }
+
+    // ---- 4-Corner Planar Perspective Pin Rectification ----
+
+    fun enterPerspectivePinMode() {
+        val raw = editFullResSource ?: return
+        val committed = _uiState.value.committedPerspectivePins
+        val initialDraft = if (committed.isApplied) {
+            committed
+        } else {
+            val defaultInset = PerspectivePinSpec(
+                topLeft = NormalizedPoint2D(0.08f, 0.08f),
+                topRight = NormalizedPoint2D(0.92f, 0.08f),
+                bottomRight = NormalizedPoint2D(0.92f, 0.92f),
+                bottomLeft = NormalizedPoint2D(0.08f, 0.92f),
+                lockAspectRatio = true,
+                fillTransparentOutside = raw.hasTransparency(),
+                isApplied = false
+            )
+            val (ew, eh) = PerspectivePinEngine.estimateOutputDimensions(raw.width, raw.height, defaultInset)
+            defaultInset.copy(outputWidth = ew, outputHeight = eh)
+        }
+        val err = PerspectivePinEngine.validateQuad(initialDraft).reason
+        _uiState.update {
+            it.copy(
+                isEditingCrop = true,
+                isEditingPerspectivePins = true,
+                draftPerspectivePins = initialDraft,
+                perspectivePinUndoStack = emptyList(),
+                perspectivePinRedoStack = emptyList(),
+                showPerspectiveBefore = false,
+                perspectivePinValidationError = err
+            )
+        }
+    }
+
+    fun updateDraftPerspectivePinCorner(
+        corner: PerspectivePinCorner,
+        point: NormalizedPoint2D,
+        recordUndo: Boolean = false
+    ) {
+        _uiState.update { state ->
+            val cur = state.draftPerspectivePins
+            val prevStack = if (recordUndo) {
+                (state.perspectivePinUndoStack + cur).takeLast(24)
+            } else {
+                state.perspectivePinUndoStack
+            }
+            var updated = cur.withCorner(corner, point)
+            val raw = editFullResSource
+            if (raw != null && updated.lockAspectRatio) {
+                val (ew, eh) = PerspectivePinEngine.estimateOutputDimensions(raw.width, raw.height, updated)
+                updated = updated.copy(outputWidth = ew, outputHeight = eh)
+            }
+            val validation = PerspectivePinEngine.validateQuad(updated)
+            state.copy(
+                draftPerspectivePins = updated,
+                perspectivePinUndoStack = prevStack,
+                perspectivePinRedoStack = if (recordUndo) emptyList() else state.perspectivePinRedoStack,
+                perspectivePinValidationError = validation.reason
+            )
+        }
+    }
+
+    fun snapshotPerspectiveUndoState(previous: PerspectivePinSpec) {
+        _uiState.update { state ->
+            if (previous == state.draftPerspectivePins) state
+            else state.copy(
+                perspectivePinUndoStack = (state.perspectivePinUndoStack + previous).takeLast(24),
+                perspectivePinRedoStack = emptyList()
+            )
+        }
+    }
+
+    fun updateDraftPerspectiveOptions(transform: (PerspectivePinSpec) -> PerspectivePinSpec) {
+        _uiState.update { state ->
+            val prev = state.draftPerspectivePins
+            var updated = transform(prev).clamped()
+            val raw = editFullResSource
+            if (raw != null && updated.lockAspectRatio) {
+                val (ew, eh) = PerspectivePinEngine.estimateOutputDimensions(raw.width, raw.height, updated)
+                updated = updated.copy(outputWidth = ew, outputHeight = eh)
+            }
+            val validation = PerspectivePinEngine.validateQuad(updated)
+            state.copy(
+                draftPerspectivePins = updated,
+                perspectivePinUndoStack = (state.perspectivePinUndoStack + prev).takeLast(24),
+                perspectivePinRedoStack = emptyList(),
+                perspectivePinValidationError = validation.reason
+            )
+        }
+    }
+
+    fun undoPerspectivePin() {
+        _uiState.update { state ->
+            val prev = state.perspectivePinUndoStack.lastOrNull() ?: return@update state
+            val nextUndo = state.perspectivePinUndoStack.dropLast(1)
+            val nextRedo = (state.perspectivePinRedoStack + state.draftPerspectivePins).takeLast(24)
+            val validation = PerspectivePinEngine.validateQuad(prev)
+            state.copy(
+                draftPerspectivePins = prev,
+                perspectivePinUndoStack = nextUndo,
+                perspectivePinRedoStack = nextRedo,
+                perspectivePinValidationError = validation.reason
+            )
+        }
+    }
+
+    fun redoPerspectivePin() {
+        _uiState.update { state ->
+            val redo = state.perspectivePinRedoStack.lastOrNull() ?: return@update state
+            val nextRedo = state.perspectivePinRedoStack.dropLast(1)
+            val nextUndo = (state.perspectivePinUndoStack + state.draftPerspectivePins).takeLast(24)
+            val validation = PerspectivePinEngine.validateQuad(redo)
+            state.copy(
+                draftPerspectivePins = redo,
+                perspectivePinUndoStack = nextUndo,
+                perspectivePinRedoStack = nextRedo,
+                perspectivePinValidationError = validation.reason
+            )
+        }
+    }
+
+    fun fitPerspectivePinsToSource() {
+        val raw = editFullResSource ?: return
+        _uiState.update { state ->
+            val prev = state.draftPerspectivePins
+            val fitted = prev.copy(
+                topLeft = NormalizedPoint2D(0f, 0f),
+                topRight = NormalizedPoint2D(1f, 0f),
+                bottomRight = NormalizedPoint2D(1f, 1f),
+                bottomLeft = NormalizedPoint2D(0f, 1f),
+                outputWidth = raw.width.coerceIn(64, 4096),
+                outputHeight = raw.height.coerceIn(64, 4096)
+            )
+            state.copy(
+                draftPerspectivePins = fitted,
+                perspectivePinUndoStack = (state.perspectivePinUndoStack + prev).takeLast(24),
+                perspectivePinRedoStack = emptyList(),
+                perspectivePinValidationError = null
+            )
+        }
+    }
+
+    fun resetPerspectivePins() {
+        val raw = editFullResSource ?: return
+        _uiState.update { state ->
+            val prev = state.draftPerspectivePins
+            val reset = PerspectivePinSpec(
+                outputWidth = raw.width.coerceIn(64, 4096),
+                outputHeight = raw.height.coerceIn(64, 4096),
+                fillTransparentOutside = raw.hasTransparency(),
+                isApplied = false
+            )
+            state.copy(
+                draftPerspectivePins = reset,
+                perspectivePinUndoStack = (state.perspectivePinUndoStack + prev).takeLast(24),
+                perspectivePinRedoStack = emptyList(),
+                perspectivePinValidationError = null
+            )
+        }
+    }
+
+    fun togglePerspectiveBeforeAfter() {
+        _uiState.update { it.copy(showPerspectiveBefore = !it.showPerspectiveBefore) }
+    }
+
+    fun dismissPerspectiveNotice() {
+        _uiState.update { it.copy(perspectiveNoticeMessage = null) }
+    }
+
+    fun cancelPerspectivePins() {
+        _uiState.update { state ->
+            state.copy(
+                isEditingPerspectivePins = false,
+                draftPerspectivePins = state.committedPerspectivePins,
+                showPerspectiveBefore = false,
+                perspectivePinValidationError = null
+            )
+        }
+    }
+
+    fun applyPerspectivePins() {
+        val raw = editFullResSource ?: return
+        val draft = _uiState.value.draftPerspectivePins
+        val validation = PerspectivePinEngine.validateQuad(draft)
+        if (!validation.isValid) {
+            _uiState.update { it.copy(perspectivePinValidationError = validation.reason) }
+            return
+        }
+        val rev = nextCropRevLocked()
+        val appliedSpec = draft.copy(isApplied = !draft.isIdentity())
+        editPreviewJob?.cancel()
+
+        viewModelScope.launch(Dispatchers.Default) {
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = true,
+                        busyLabel = "Rectifying planar perspective…",
+                        busyProgress = 0.25f
+                    )
+                }
+            }
+            try {
+                val workingRectified = resolveWorkingSourceForCrop(raw, appliedSpec)
+                val rectAspect = workingRectified.width.toFloat() / workingRectified.height.toFloat().coerceAtLeast(1f)
+                val matchedRatio = AspectRatioOption.entries.minByOrNull {
+                    kotlin.math.abs(it.aspectRatio - rectAspect)
+                } ?: _uiState.value.editCropSpec.aspectRatio
+                val nextCrop = _uiState.value.editCropSpec.copy(aspectRatio = matchedRatio, zoom = 1f, panX = 0f, panY = 0f)
+                val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(workingRectified), 512)
+                val nextPreviewBuffer = BitmapBridge.fromBitmap(previewBufBmp).also { previewBufBmp.recycle() }
+                val rectPreviewBmp = downscaleForPreview(BitmapBridge.toBitmap(workingRectified), 1200)
+                val edgeQa = PbrPreTilingQa.evaluateBuffer("Rectified Tile", null, workingRectified)
+                val hasAlpha = raw.hasTransparency() || workingRectified.hasTransparency()
+
+                // Rectification never silently changes blend levels or runs silent seamless blending:
+                // inform the user if edges are still non-seamless.
+                val seamNote = if (edgeQa.passed) {
+                    "Planar homography rectified (${workingRectified.width}×${workingRectified.height}). Check repeat switches."
+                } else {
+                    "Planar homography applied (${workingRectified.width}×${workingRectified.height}). Edges are not automatically seamless — inspect repeat and refine blend if needed."
+                }
+
+                withContext(Dispatchers.Main) {
+                    editPreviewBuffer = nextPreviewBuffer
+                    _uiState.update { st ->
+                        st.copy(
+                            isEditingCrop = false,
+                            isEditingPerspectivePins = false,
+                            hasSourceAlpha = hasAlpha,
+                            committedPerspectivePins = appliedSpec,
+                            draftPerspectivePins = appliedSpec,
+                            editCropSpec = nextCrop,
+                            committedEditCropSpec = nextCrop,
+                            editPerspectivePreviewBitmap = rectPreviewBmp,
+                            editSourceAspectRatio = rectAspect,
+                            editSourceDimensions = workingRectified.width to workingRectified.height,
+                            canCancelEditTransform = true,
+                            isEditCanonicalStale = true,
+                            isPbrStaleForSource = true,
+                            showPerspectiveBefore = false,
+                            perspectivePinValidationError = null,
+                            perspectiveNoticeMessage = seamNote,
+                            wipStage = WipStage.SEAMLESS_PREPARED,
+                            pauseInspect = PauseInspectState(isCameraPaused = true, isInspectionEnabled = false),
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = seamNote
+                        )
+                    }
+                    refreshEditTransformOverlayPreview(rev.cropRevision)
+                    refreshEditPreviewBuffer()
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = e.message ?: "Perspective rectification failed."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun refreshEditPreviewBuffer() {
         val raw = editFullResSource ?: return
         editPreviewJob?.cancel()
@@ -1302,9 +1675,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         editPreviewJob = viewModelScope.launch(Dispatchers.Default) {
             try {
                 val activeJob = coroutineContext.job
-                val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 768)
+                val workingSource = resolveWorkingSourceForCrop(raw, state.committedPerspectivePins)
+                val (w, h) = CropEngine.computeTargetDimensions(workingSource.width, workingSource.height, state.editCropSpec, maxLongSide = 768)
                 val rawCropped = ImageTransformEngine.applyTransformAndCrop(
-                    source = raw,
+                    source = workingSource,
                     transformSpec = state.editTransformSpec,
                     cropSpec = state.editCropSpec,
                     targetWidth = w,
@@ -1324,13 +1698,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         !activeJob.isActive ||
                             !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)
                     },
-                    transformSpec = state.editTransformSpec
+                    transformSpec = state.editTransformSpec,
+                    perspectivePinSpec = state.committedPerspectivePins
                 )
                 coroutineContext.ensureActive()
                 if (!currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)) return@launch
 
                 val rawBmp = BitmapBridge.toBitmap(rawCropped)
                 val processedBmp = BitmapBridge.toBitmap(processed)
+                val hasAlpha = raw.hasTransparency() || processed.hasTransparency()
 
                 persistWipCheckpoint(
                     projectId = state.currentProjectId,
@@ -1351,6 +1727,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     activeSeamlessPreviewBuffer = processed
                     _uiState.update {
                         it.copy(
+                            hasSourceAlpha = hasAlpha,
                             editRawCroppedBitmap = rawBmp,
                             editProcessedPreviewBitmap = processedBmp,
                             editCanonicalDimensions = processed.width to processed.height,
@@ -1382,9 +1759,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val state = _uiState.value
                 activePbrSource = raw
-                val (w, h) = CropEngine.computeTargetDimensions(raw.width, raw.height, state.editCropSpec, maxLongSide = 1024)
+                val workingSource = resolveWorkingSourceForCrop(raw, state.committedPerspectivePins)
+                val (w, h) = CropEngine.computeTargetDimensions(workingSource.width, workingSource.height, state.editCropSpec, maxLongSide = 1024)
                 val rawCropped = ImageTransformEngine.applyTransformAndCrop(
-                    source = raw,
+                    source = workingSource,
                     transformSpec = state.editTransformSpec,
                     cropSpec = state.editCropSpec,
                     targetWidth = w,
@@ -1399,7 +1777,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     targetHeight = h,
                     onProgress = { p -> _uiState.update { it.copy(busyProgress = p * 0.5f) } },
                     isCancelled = { !currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision) },
-                    transformSpec = state.editTransformSpec
+                    transformSpec = state.editTransformSpec,
+                    perspectivePinSpec = state.committedPerspectivePins
                 )
                 if (!currentGuardSnapshot().matchesCanonical(rev.sourceRevision, rev.seamlessRevision)) return@launch
 
@@ -1572,6 +1951,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(pbrUvTiling = tiling.coerceIn(1f, 4f)) }
     }
 
+    /**
+     * Live 3D POM preview relief updates ONLY GL renderer uniforms without regenerating map bitmaps.
+     */
+    fun updatePbrReliefSettings(transform: (PbrReliefSettings) -> PbrReliefSettings) {
+        _uiState.update { state ->
+            state.copy(pbrReliefSettings = transform(state.pbrReliefSettings).clamped())
+        }
+    }
+
+    fun resetPbrReliefSettings() {
+        _uiState.update { it.copy(pbrReliefSettings = PbrReliefSettings()) }
+    }
+
+    fun updatePreviewHeightResolution(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val next = width to height
+        if (_uiState.value.pbrPreviewHeightResolution != next) {
+            _uiState.update { it.copy(pbrPreviewHeightResolution = next) }
+        }
+    }
+
     fun toggleAccordion(slot: PbrAccordionSlot) {
         _uiState.update { state ->
             state.copy(
@@ -1730,8 +2130,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             try {
                 val state = _uiState.value
+                val workingSource = resolveWorkingSourceForCrop(source, state.committedPerspectivePins)
                 val (outW, outH) = exporter.resolveTargetDimensions(
-                    source.width, source.height, state.editCropSpec, state.exportConfig.resolution
+                    workingSource.width, workingSource.height, state.editCropSpec, state.exportConfig.resolution
                 )
                 val base = SeamlessProcessor.process(
                     source = source,
@@ -1739,7 +2140,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     params = state.seamlessParams,
                     targetWidth = outW,
                     targetHeight = outH,
-                    transformSpec = state.editTransformSpec
+                    transformSpec = state.editTransformSpec,
+                    perspectivePinSpec = state.committedPerspectivePins
                 )
                 val mapBuf = PbrPipeline.generateSingle(base, mapType, state.pbrSettings, state.seamlessParams.seed)
                 val location = if (destinationUri != null) {
@@ -1792,6 +2194,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             seamlessParams = state.seamlessParams,
                             pbrSettings = state.pbrSettings,
                             transformSpec = state.editTransformSpec,
+                            perspectivePinSpec = state.committedPerspectivePins,
                             onProgress = { p -> _uiState.update { it.copy(busyProgress = p) } }
                         )
                     } ?: throw IllegalStateException("Unable to write to chosen ZIP file.")
@@ -1804,6 +2207,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         seamlessParams = state.seamlessParams,
                         pbrSettings = state.pbrSettings,
                         transformSpec = state.editTransformSpec,
+                        perspectivePinSpec = state.committedPerspectivePins,
                         onProgress = { p -> _uiState.update { it.copy(busyProgress = p) } }
                     )
                 }
@@ -1886,7 +2290,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             previewGeometry = state.previewGeometry,
             transformSpec = state.editTransformSpec,
             previewProjection = state.previewProjection,
-            previewFovDegrees = state.previewFovDegrees
+            previewFovDegrees = state.previewFovDegrees,
+            perspectivePinSpec = state.committedPerspectivePins,
+            reliefSettings = state.pbrReliefSettings,
+            editTilePreviewSettings = state.editTilePreviewSettings
         )
         repository.saveProject(record, srcBmp, thumbBmp)
         srcBmp.recycle()
@@ -1914,10 +2321,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val buf = BitmapBridge.fromBitmap(bmp)
             val previewBmp = downscaleForPreview(bmp, 1200)
             if (previewBmp !== bmp) bmp.recycle()
-            val fastBmp = downscaleForPreview(previewBmp, 512)
-            editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also {
-                if (fastBmp !== previewBmp) fastBmp.recycle()
-            }
+            val workingForCrop = resolveWorkingSourceForCrop(buf, record.perspectivePinSpec)
+            val fastBmp = downscaleForPreview(BitmapBridge.toBitmap(workingForCrop), 512)
+            editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also { fastBmp.recycle() }
 
             val wipName = "wip_project_${rev.sourceRevision}.png"
             repository.saveWipOriginalStream(wipName) { FileInputStream(file) }
@@ -1928,15 +2334,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             activePbrSource = buf
             editFullResSource = buf
 
-            val (w, h) = CropEngine.computeTargetDimensions(buf.width, buf.height, record.cropSpec, maxLongSide = 1024)
-            val rawCropped = ImageTransformEngine.applyTransformAndCrop(buf, record.transformSpec, record.cropSpec, w, h)
+            val (w, h) = CropEngine.computeTargetDimensions(workingForCrop.width, workingForCrop.height, record.cropSpec, maxLongSide = 1024)
+            val rawCropped = ImageTransformEngine.applyTransformAndCrop(workingForCrop, record.transformSpec, record.cropSpec, w, h)
             val processed = SeamlessProcessor.process(
                 source = buf,
                 cropSpec = record.cropSpec,
                 params = record.seamlessParams,
                 targetWidth = w,
                 targetHeight = h,
-                transformSpec = record.transformSpec
+                transformSpec = record.transformSpec,
+                perspectivePinSpec = record.perspectivePinSpec
             )
             activeSeamlessPreviewBuffer = processed
             val pbr = PbrPipeline.generateAll(processed, record.pbrSettings, record.seamlessParams.seed)
@@ -1946,12 +2353,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val atlases = buildQaAtlasMap(processed, pbr)
             val rawBmp = BitmapBridge.toBitmap(rawCropped)
             val processedBmp = BitmapBridge.toBitmap(processed)
-            val xformedPreviewBmp = if (record.transformSpec.isIdentity) {
+            val xformedPreviewBmp = if (record.transformSpec.isIdentity && !(record.perspectivePinSpec.isApplied && !record.perspectivePinSpec.isIdentity())) {
                 null
             } else {
                 editPreviewBuffer?.let { BitmapBridge.toBitmap(ImageTransformEngine.applyTransform(it, record.transformSpec)) }
             }
-            val srcAspect = buf.width.toFloat() / buf.height.toFloat().coerceAtLeast(1f)
+            val srcAspect = workingForCrop.width.toFloat() / workingForCrop.height.toFloat().coerceAtLeast(1f)
+            val hasAlpha = buf.hasTransparency() || processed.hasTransparency()
 
             val st = _uiState.value
             persistWipCheckpoint(
@@ -1963,8 +2371,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 cropSpec = record.cropSpec,
                 state = st.copy(
                     editTransformSpec = record.transformSpec,
+                    committedPerspectivePins = record.perspectivePinSpec,
                     seamlessParams = record.seamlessParams,
                     pbrSettings = record.pbrSettings,
+                    pbrReliefSettings = record.reliefSettings,
+                    editTilePreviewSettings = record.editTilePreviewSettings,
                     previewGeometry = record.previewGeometry,
                     previewProjection = record.previewProjection,
                     previewFovDegrees = record.previewFovDegrees,
@@ -1980,13 +2391,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         materialTitle = record.name,
                         exportConfig = it.exportConfig.copy(materialName = record.name),
                         hasImportedSource = true,
+                        hasSourceAlpha = hasAlpha,
                         isEditingCrop = false,
+                        isEditingPerspectivePins = false,
                         editSourcePreviewBitmap = previewBmp,
                         editTransformedPreviewBitmap = xformedPreviewBmp,
+                        editPerspectivePreviewBitmap = null,
                         editRawCroppedBitmap = rawBmp,
                         editProcessedPreviewBitmap = processedBmp,
                         editSourceAspectRatio = srcAspect,
-                        editSourceDimensions = buf.width to buf.height,
+                        editSourceDimensions = workingForCrop.width to workingForCrop.height,
                         editCanonicalDimensions = processed.width to processed.height,
                         activeOriginalFilename = record.name,
                         activeDetectedFormat = "PNG",
@@ -2000,9 +2414,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         editTransformSpec = record.transformSpec,
                         committedEditCropSpec = record.cropSpec,
                         committedEditTransformSpec = record.transformSpec,
+                        draftPerspectivePins = record.perspectivePinSpec,
+                        committedPerspectivePins = record.perspectivePinSpec,
+                        perspectivePinUndoStack = emptyList(),
+                        perspectivePinRedoStack = emptyList(),
+                        showPerspectiveBefore = false,
+                        perspectivePinValidationError = null,
+                        editTilePreviewSettings = record.editTilePreviewSettings.clamped(),
                         canCancelEditTransform = true,
                         seamlessParams = record.seamlessParams,
                         pbrSettings = record.pbrSettings,
+                        pbrReliefSettings = record.reliefSettings.clamped(),
                         previewGeometry = record.previewGeometry,
                         previewProjection = record.previewProjection,
                         previewFovDegrees = record.previewFovDegrees,
@@ -2064,7 +2486,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             mirrorX = state.cameraSettings.mirrorX,
             mirrorY = state.cameraSettings.mirrorY,
             captureTransformSpec = state.captureTransformSpec,
-            editTransformSpec = state.editTransformSpec
+            editTransformSpec = state.editTransformSpec,
+            perspectivePinSpec = state.committedPerspectivePins,
+            reliefSettings = state.pbrReliefSettings,
+            editTilePreviewSettings = state.editTilePreviewSettings
         )
         runCatching { repository.saveWipManifest(manifest) }
     }

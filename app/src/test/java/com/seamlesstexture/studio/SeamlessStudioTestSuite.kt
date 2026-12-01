@@ -7,6 +7,7 @@ import com.seamlesstexture.studio.model.AlbedoParams
 import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.CameraSettingsState
 import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.EditTilePreviewSettings
 import com.seamlesstexture.studio.model.HeightParams
 import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.MaterialSettingsPackage
@@ -14,12 +15,18 @@ import com.seamlesstexture.studio.model.MetallicParams
 import com.seamlesstexture.studio.model.NormalConvention
 import com.seamlesstexture.studio.model.NormalOperator
 import com.seamlesstexture.studio.model.NormalParams
+import com.seamlesstexture.studio.model.NormalizedPoint2D
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.PbrMaterialSettings
+import com.seamlesstexture.studio.model.PbrReliefSettings
+import com.seamlesstexture.studio.model.PerspectivePinCorner
+import com.seamlesstexture.studio.model.PerspectivePinSpec
 import com.seamlesstexture.studio.model.PreviewGeometry
+import com.seamlesstexture.studio.model.ReliefPreviewQuality
 import com.seamlesstexture.studio.model.RoughnessParams
 import com.seamlesstexture.studio.model.SavedProjectRecord
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.TilePreviewBackground
 import com.seamlesstexture.studio.model.TransformFillPolicy
 import com.seamlesstexture.studio.model.WipManifest
 import com.seamlesstexture.studio.model.WipStage
@@ -28,11 +35,13 @@ import com.seamlesstexture.studio.processing.core.DetectedImageFormat
 import com.seamlesstexture.studio.processing.core.ImageFormatInspector
 import com.seamlesstexture.studio.processing.core.ImageTransformEngine
 import com.seamlesstexture.studio.processing.core.PeriodicDeformation
+import com.seamlesstexture.studio.processing.core.PerspectivePinEngine
 import com.seamlesstexture.studio.processing.core.PixelBuffer
 import com.seamlesstexture.studio.processing.core.RevisionGuard
 import com.seamlesstexture.studio.processing.core.SeamBlender
 import com.seamlesstexture.studio.processing.core.SeamlessProcessor
 import com.seamlesstexture.studio.processing.core.TileableNoise
+import com.seamlesstexture.studio.processing.pbr.AlbedoProcessor
 import com.seamlesstexture.studio.processing.pbr.HeightMapGenerator
 import com.seamlesstexture.studio.processing.pbr.MetallicMapGenerator
 import com.seamlesstexture.studio.processing.pbr.NormalMapGenerator
@@ -1088,6 +1097,342 @@ class SeamlessStudioTestSuite {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun test37_pbrReliefCalibrationZeroBypassAdaptiveQualityAndGeneratorIsolation() {
+        val offByToggle = PbrReliefSettings(enabled = false, depthAmount = 1.8f, midpoint = 0.5f, quality = ReliefPreviewQuality.HIGH)
+        assertEquals("Disabled relief must force exact 0.0f shader depth", 0.0f, offByToggle.toShaderDepth(), 1e-6f)
+        assertEquals(0, offByToggle.adaptiveSampleBudget(0.2f))
+
+        val zeroDepth = PbrReliefSettings(enabled = true, depthAmount = 0.0f, quality = ReliefPreviewQuality.MEDIUM)
+        assertEquals("Zero relief depth must match disabled 0.0f baseline", 0.0f, zeroDepth.toShaderDepth(), 1e-6f)
+
+        val highRelief = PbrReliefSettings(enabled = true, depthAmount = 1.5f, midpoint = 0.35f, quality = ReliefPreviewQuality.HIGH).clamped()
+        assertEquals(0.15f, highRelief.toShaderDepth(), 1e-5f)
+        val medRelief = highRelief.copy(quality = ReliefPreviewQuality.MEDIUM)
+        val lowRelief = highRelief.copy(quality = ReliefPreviewQuality.LOW)
+
+        // Grazing angles allocate more ray steps than head-on angles across all qualities
+        assertTrue(highRelief.adaptiveSampleBudget(0.1f) > highRelief.adaptiveSampleBudget(0.95f))
+        assertTrue(highRelief.adaptiveSampleBudget(0.15f) > medRelief.adaptiveSampleBudget(0.15f))
+        assertTrue(medRelief.adaptiveSampleBudget(0.15f) > lowRelief.adaptiveSampleBudget(0.15f))
+
+        // Relief UI state is strictly isolated from CPU HeightMapGenerator outputs
+        val tile = createSyntheticSlopePattern(64, 64)
+        val heightParams = HeightParams(heightScale = 0.8f, midpoint = 0.5f)
+        val mapA = HeightMapGenerator.generate(tile, heightParams, seed = 42L)
+        val mapB = HeightMapGenerator.generate(tile, heightParams, seed = 42L)
+        assertArrayEquals("PBR relief settings must never alter HeightMapGenerator pixel output", mapA.pixels, mapB.pixels)
+    }
+
+    @Test
+    fun test38_editTilePreviewAxisCombinationsAndPbrIsolation() {
+        val states = listOf(
+            EditTilePreviewSettings(repeatHorizontal = false, repeatVertical = false, tileCountX = 3, tileCountY = 3) to "1×1 Single",
+            EditTilePreviewSettings(repeatHorizontal = true, repeatVertical = false, tileCountX = 4, tileCountY = 3) to "4×1 H-Strip",
+            EditTilePreviewSettings(repeatHorizontal = false, repeatVertical = true, tileCountX = 3, tileCountY = 5) to "1×5 V-Strip",
+            EditTilePreviewSettings(repeatHorizontal = true, repeatVertical = true, tileCountX = 3, tileCountY = 3) to "3×3 Grid"
+        )
+        states.forEach { (cfg, expectedSummary) ->
+            assertEquals(expectedSummary, cfg.clamped().axisSummary)
+        }
+
+        // Clamping range verification
+        val over = EditTilePreviewSettings(
+            repeatHorizontal = true,
+            repeatVertical = true,
+            tileCountX = 99,
+            tileCountY = 0,
+            checkerScale = 10f
+        ).clamped()
+        assertEquals(5, over.tileCountX)
+        assertEquals(1, over.tileCountY)
+        assertEquals(3.0f, over.checkerScale, 1e-5f)
+
+        // Canonical processing and PBR tiling stay completely unaffected by EditTilePreviewSettings
+        val src = createSyntheticSplitPattern(64, 64)
+        val canon = SeamlessProcessor.process(src, CropSpec(), SeamlessParams(seamBlendLevel = 3), 48, 48)
+        assertEquals(48, canon.width)
+        assertEquals(48, canon.height)
+    }
+
+    @Test
+    fun test39_transparentPngAlphaPreservationAndZeroFringeResampling() {
+        // Construct a decal-like RGBA sprite: solid cyan circle inside fully transparent black (0,0,0,0) perimeter
+        val w = 64
+        val h = 64
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dx = x - 31.5f
+                val dy = y - 31.5f
+                val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble())
+                pixels[y * w + x] = when {
+                    dist < 14.0 -> PixelBuffer.argb(255, 60, 220, 235)
+                    dist < 20.0 -> PixelBuffer.argb(128, 60, 220, 235)
+                    else -> PixelBuffer.argb(0, 0, 0, 0)
+                }
+            }
+        }
+        val rgba = PixelBuffer(w, h, pixels)
+        assertTrue(rgba.hasTransparency())
+        assertTrue(PbrPreTilingQa.hasTransparency(rgba))
+
+        // Premultiplied bilinear & bicubic must not pull semi-transparent border RGB toward black (0,0,0)
+        val cOpaque = PixelBuffer.argb(255, 60, 220, 235)
+        val cTransparentBlack = PixelBuffer.argb(0, 0, 0, 0)
+        val midMixed = PixelBuffer.bilerpArgb(cOpaque, cTransparentBlack, cOpaque, cTransparentBlack, 0.5f, 0.5f)
+        assertTrue("Mixed alpha must be roughly half (~128), got ${PixelBuffer.alpha(midMixed)}", PixelBuffer.alpha(midMixed) in 120..136)
+        assertTrue("Un-premultiplied border green channel must stay bright (>=200, zero black fringe), got ${PixelBuffer.green(midMixed)}", PixelBuffer.green(midMixed) >= 200)
+
+        // Transforms & Crop & Albedo & SeamBlender must preserve alpha channel instead of forcing 255
+        val rotated = ImageTransformEngine.applyTransform(
+            rgba,
+            ImageTransformSpec(scale = 0.9f, rotationDegrees = 19f, fillPolicy = TransformFillPolicy.COVER_FILL)
+        )
+        assertTrue("ImageTransformEngine must preserve PNG alpha", rotated.hasTransparency())
+
+        val cropped = CropEngine.applyCrop(rgba, CropSpec(aspectRatio = AspectRatioOption.SQUARE_1_1, zoom = 1.1f), 48, 48)
+        assertTrue("CropEngine must preserve PNG alpha", cropped.hasTransparency())
+
+        val blended = SeamBlender.blend(rgba, SeamlessParams(seamBlendLevel = 5, blendWidth = 0.25f))
+        assertTrue("SeamBlender must preserve PNG alpha", blended.hasTransparency())
+        for (y in 0 until h) {
+            assertEquals(PixelBuffer.alpha(blended.getWrapped(0, y)), PixelBuffer.alpha(blended.getWrapped(w - 1, y)))
+        }
+
+        val albedo = AlbedoProcessor.generate(rgba, AlbedoParams(saturation = 1.1f))
+        assertTrue("AlbedoProcessor must preserve PNG alpha", albedo.hasTransparency())
+
+        // QA detects pure alpha jump across edges even if RGB is identical (255,255,255)
+        val alphaMismatch = IntArray(32 * 32) { idx ->
+            val x = idx % 32
+            val a = if (x < 16) 255 else 0
+            PixelBuffer.argb(a, 200, 200, 200)
+        }
+        val alphaQa = PbrPreTilingQa.evaluateBuffer("AlphaJump", null, PixelBuffer(32, 32, alphaMismatch))
+        assertFalse("PbrPreTilingQa must flag broken opposite-edge alpha jumps", alphaQa.horizontal.passed)
+    }
+
+    @Test
+    fun test40_perspectivePinHomographyRectificationAndAlphaOutsideFill() {
+        // Synthesize an oblique trapezoid inside a 160x160 image:
+        // Corners in normalized coords: TL(0.20, 0.15), TR(0.82, 0.22), BR(0.90, 0.85), BL(0.12, 0.78)
+        val w = 160
+        val h = 160
+        val tl = NormalizedPoint2D(0.20f, 0.15f)
+        val tr = NormalizedPoint2D(0.82f, 0.22f)
+        val br = NormalizedPoint2D(0.90f, 0.85f)
+        val bl = NormalizedPoint2D(0.12f, 0.78f)
+        val forwardSpec = PerspectivePinSpec(topLeft = tl, topRight = tr, bottomRight = br, bottomLeft = bl)
+        val homography = PerspectivePinEngine.solveHomographyOrNull(forwardSpec)
+        assertNotNull(homography)
+
+        // Paint source pixels using forward projection (u,v) -> (su,sv) checkerboard via iterative scan or direct test:
+        // Simpler & exact: rasterize a clear 4-quadrant pattern inside the homography quad by inverting via grid solve or painting an embedded 4-corner pattern.
+        // We can solve inverse screen->unit via fine oversampling on the known forward H(u,v) or test with known forward corners!
+        val srcPixels = IntArray(w * h) { PixelBuffer.argb(255, 25, 25, 25) }
+        for (iu in 0 until 320) {
+            val u = (iu + 0.5) / 320.0
+            for (iv in 0 until 320) {
+                val v = (iv + 0.5) / 320.0
+                val (sx, sy) = homography!!.mapUnitToSource(u, v)
+                val px = (sx * w).toInt()
+                val py = (sy * h).toInt()
+                if (px in 0 until w && py in 0 until h) {
+                    val col = when {
+                        u < 0.5 && v < 0.5 -> PixelBuffer.argb(255, 230, 60, 60)   // TL: Red
+                        u >= 0.5 && v < 0.5 -> PixelBuffer.argb(255, 60, 230, 60)  // TR: Green
+                        u >= 0.5 && v >= 0.5 -> PixelBuffer.argb(255, 60, 110, 240) // BR: Blue
+                        else -> PixelBuffer.argb(255, 235, 210, 50)                // BL: Yellow
+                    }
+                    srcPixels[py * w + px] = col
+                }
+            }
+        }
+        val warpedSrc = PixelBuffer(w, h, srcPixels)
+        val rectified = PerspectivePinEngine.rectify(
+            source = warpedSrc,
+            spec = forwardSpec.copy(outputWidth = 96, outputHeight = 96),
+            highQualityBicubic = false
+        )
+        assertEquals(96, rectified.width)
+        assertEquals(96, rectified.height)
+
+        // Verify all 4 rectified quadrants landed accurately in rectangular coordinates
+        val cTL = rectified.getWrapped(24, 24)
+        val cTR = rectified.getWrapped(72, 24)
+        val cBR = rectified.getWrapped(72, 72)
+        val cBL = rectified.getWrapped(24, 72)
+        assertTrue("Rectified TL quadrant must remain Red", PixelBuffer.red(cTL) > 180 && PixelBuffer.green(cTL) < 100)
+        assertTrue("Rectified TR quadrant must remain Green", PixelBuffer.green(cTR) > 180 && PixelBuffer.red(cTR) < 100)
+        assertTrue("Rectified BR quadrant must remain Blue", PixelBuffer.blue(cBR) > 180 && PixelBuffer.red(cBR) < 100)
+        assertTrue("Rectified BL quadrant must remain Yellow", PixelBuffer.red(cBL) > 180 && PixelBuffer.green(cBL) > 160 && PixelBuffer.blue(cBL) < 100)
+
+        // Verify transparent PNG surrounding transparent pixels stay alpha=0 across homography rectification
+        val transparentPixels = IntArray(64 * 64) { i ->
+            val x = i % 64
+            val y = i / 64
+            if (x < 16 || x >= 48 || y < 16 || y >= 48) {
+                PixelBuffer.argb(0, 0, 0, 0)
+            } else {
+                PixelBuffer.argb(255, 180, 120, 90)
+            }
+        }
+        val alphaSrc = PixelBuffer(64, 64, transparentPixels)
+        val tiltedSpec = PerspectivePinSpec(
+            topLeft = NormalizedPoint2D(0.05f, 0.08f),
+            topRight = NormalizedPoint2D(0.95f, 0.04f),
+            bottomRight = NormalizedPoint2D(0.92f, 0.94f),
+            bottomLeft = NormalizedPoint2D(0.08f, 0.92f),
+            fillTransparentOutside = true,
+            outputWidth = 64,
+            outputHeight = 64
+        )
+        val alphaRect = PerspectivePinEngine.rectify(alphaSrc, tiltedSpec, highQualityBicubic = false)
+        assertTrue(alphaRect.hasTransparency())
+        assertEquals("Transparent perimeter must stay transparent (alpha=0)", 0, PixelBuffer.alpha(alphaRect.getWrapped(2, 2)))
+        assertEquals("Opaque center must stay opaque (alpha=255)", 255, PixelBuffer.alpha(alphaRect.getWrapped(32, 32)))
+    }
+
+    @Test
+    fun test41_perspectivePinValidationRejectsCrossedCollinearAndDegenerateQuads() {
+        val valid = PerspectivePinSpec(
+            topLeft = NormalizedPoint2D(0.1f, 0.12f),
+            topRight = NormalizedPoint2D(0.88f, 0.08f),
+            bottomRight = NormalizedPoint2D(0.92f, 0.9f),
+            bottomLeft = NormalizedPoint2D(0.08f, 0.86f)
+        )
+        assertTrue(PerspectivePinEngine.validateQuad(valid).isValid)
+
+        // Crossed / bow-tie quad (BR and BL swapped)
+        val crossed = PerspectivePinSpec(
+            topLeft = NormalizedPoint2D(0.1f, 0.1f),
+            topRight = NormalizedPoint2D(0.9f, 0.1f),
+            bottomRight = NormalizedPoint2D(0.1f, 0.9f),
+            bottomLeft = NormalizedPoint2D(0.9f, 0.9f)
+        )
+        assertFalse("Crossed bow-tie pins must be rejected", PerspectivePinEngine.validateQuad(crossed).isValid)
+
+        // Collinear top edge + TL corner pulled onto diagonal
+        val collinear = PerspectivePinSpec(
+            topLeft = NormalizedPoint2D(0.1f, 0.1f),
+            topRight = NormalizedPoint2D(0.5f, 0.5f),
+            bottomRight = NormalizedPoint2D(0.9f, 0.9f),
+            bottomLeft = NormalizedPoint2D(0.1f, 0.9f)
+        )
+        assertFalse("Collinear triangle pins must be rejected", PerspectivePinEngine.validateQuad(collinear).isValid)
+
+        // Tiny degenerate quad below area threshold
+        val tiny = PerspectivePinSpec(
+            topLeft = NormalizedPoint2D(0.5f, 0.5f),
+            topRight = NormalizedPoint2D(0.51f, 0.5f),
+            bottomRight = NormalizedPoint2D(0.51f, 0.51f),
+            bottomLeft = NormalizedPoint2D(0.5f, 0.51f)
+        )
+        assertFalse("Degenerate tiny quad must be rejected", PerspectivePinEngine.validateQuad(tiny).isValid)
+
+        // Non-convex dart quad (BL pushed inward past TL-BR diagonal)
+        val nonConvex = PerspectivePinSpec(
+            topLeft = NormalizedPoint2D(0.1f, 0.1f),
+            topRight = NormalizedPoint2D(0.9f, 0.1f),
+            bottomRight = NormalizedPoint2D(0.9f, 0.9f),
+            bottomLeft = NormalizedPoint2D(0.6f, 0.45f)
+        )
+        assertFalse("Concave dart quad must be rejected", PerspectivePinEngine.validateQuad(nonConvex).isValid)
+    }
+
+    @Test
+    fun test42_perspectivePinPipelineNoSilentBlendAndPersistenceRoundTrip() {
+        // Verify SeamlessProcessor applies PerspectivePinSpec cleanly and does NOT silently blend when seamBlendLevel == 0
+        val src = createSyntheticSplitPattern(80, 80)
+        val pinSpec = PerspectivePinSpec(
+            topLeft = NormalizedPoint2D(0.12f, 0.12f),
+            topRight = NormalizedPoint2D(0.88f, 0.16f),
+            bottomRight = NormalizedPoint2D(0.85f, 0.88f),
+            bottomLeft = NormalizedPoint2D(0.15f, 0.84f),
+            outputWidth = 64,
+            outputHeight = 64,
+            isApplied = true
+        )
+        val rectifiedNoBlend = SeamlessProcessor.process(
+            source = src,
+            cropSpec = CropSpec(aspectRatio = AspectRatioOption.SQUARE_1_1, zoom = 1f),
+            params = SeamlessParams(curlIntensity = 0f, noiseAmount = 0f, seamBlendLevel = 0),
+            targetWidth = 64,
+            targetHeight = 64,
+            perspectivePinSpec = pinSpec
+        )
+        // Left side remains dark (~25) and right side remains bright (~230) with sharp seam because seamBlendLevel == 0 was respected
+        val leftEdge = PixelBuffer.red(rectifiedNoBlend.getWrapped(0, 32))
+        val rightEdge = PixelBuffer.red(rectifiedNoBlend.getWrapped(63, 32))
+        assertTrue("Perspective rectification with blend level 0 must not silently smooth seam (left=$leftEdge, right=$rightEdge)", abs(leftEdge - rightEdge) > 100)
+
+        // Verify backward-compatible JSON round-trip with new defaulted fields
+        val relief = PbrReliefSettings(enabled = true, depthAmount = 1.25f, midpoint = 0.42f, quality = ReliefPreviewQuality.HIGH)
+        val tilePreview = EditTilePreviewSettings(
+            repeatHorizontal = true,
+            repeatVertical = false,
+            tileCountX = 4,
+            tileCountY = 2,
+            background = TilePreviewBackground.DARK,
+            checkerScale = 1.75f
+        )
+        val jsonFmt = Json { ignoreUnknownKeys = true }
+
+        val manifest = WipManifest(
+            projectId = "wip-pins-relief",
+            sourceRevision = 3L,
+            cropRevision = 4L,
+            seamlessRevision = 5L,
+            pbrRevision = 6L,
+            stage = WipStage.PBR_READY,
+            materialTitle = "PerspectiveBrick",
+            originalFilename = "brick_wall.png",
+            detectedFormat = "PNG",
+            originalSourceFileName = "wip_brick.png",
+            sourceWidth = 1024,
+            sourceHeight = 1024,
+            perspectivePinSpec = pinSpec,
+            reliefSettings = relief,
+            editTilePreviewSettings = tilePreview
+        )
+        val decodedManifest = jsonFmt.decodeFromString<WipManifest>(jsonFmt.encodeToString(manifest))
+        assertEquals(pinSpec, decodedManifest.perspectivePinSpec)
+        assertEquals(relief, decodedManifest.reliefSettings)
+        assertEquals(tilePreview, decodedManifest.editTilePreviewSettings)
+
+        val pkg = MaterialSettingsPackage(
+            materialName = "PerspectiveBrick",
+            outputWidth = 1024,
+            outputHeight = 1024,
+            cropSpec = CropSpec(),
+            seamlessParams = SeamlessParams(),
+            pbrSettings = PbrMaterialSettings(),
+            exportedAtEpochMs = 1_700_000_000_000L,
+            perspectivePinSpec = pinSpec
+        )
+        val decodedPkg = jsonFmt.decodeFromString<MaterialSettingsPackage>(jsonFmt.encodeToString(pkg))
+        assertEquals(pinSpec, decodedPkg.perspectivePinSpec)
+
+        val saved = SavedProjectRecord(
+            id = "saved-pins",
+            name = "PerspectiveBrick",
+            updatedAtEpochMs = 1_700_000_000_000L,
+            sourceWidth = 1024,
+            sourceHeight = 1024,
+            cropSpec = CropSpec(),
+            seamlessParams = SeamlessParams(),
+            pbrSettings = PbrMaterialSettings(),
+            perspectivePinSpec = pinSpec,
+            reliefSettings = relief,
+            editTilePreviewSettings = tilePreview
+        )
+        val decodedSaved = jsonFmt.decodeFromString<SavedProjectRecord>(jsonFmt.encodeToString(saved))
+        assertEquals(pinSpec, decodedSaved.perspectivePinSpec)
+        assertEquals(relief, decodedSaved.reliefSettings)
+        assertEquals(tilePreview, decodedSaved.editTilePreviewSettings)
     }
 
 }

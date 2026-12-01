@@ -35,9 +35,13 @@ See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for the exact run IDs and verif
 - [x] **Pure-JVM Verification Expansion (`SeamlessStudioTestSuite.kt`):** Added `test35_pauseInspectResetAndWideLandscapeZeroBlankCoverage` and `test36_wipStageTransitionsAndStaleRevisionRejection` (**36 tests total**).
 - [ ] Run fresh Android CI (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`) and physical-device checks for CameraX alignment, Photo Picker/SAF formats, gestures, GLES context restoration, and orientation.
 
+## Implemented TopWorkspaceBar Repair, POM Relief, Edit H/V Repeat, PNG Alpha & Perspective Pins (2026-12-01, pending Android CI)
 
-
-
+- [x] **CI Compile Repair (`MainActivity.kt`):** Removed stray brace in `TopWorkspaceBar()` after rotation `IconButton` (CI runs #56/#57), preserving JDK 17 / Gradle 8.13 / AGP 8.10.1 / Kotlin 2.2.10 / signing.
+- [x] **Restored Calibrated GLES2 POM Relief (`PbrMaterialRenderer.kt`, `PbrScreen.kt`, `StudioModels.kt`, `StudioViewModel.kt`):** Removed `0.08f` hidden multiplier, added On/Off switch, Relief Amount, Midpoint, `Low`/`Med`/`High` adaptive ray-march steps, exact zero bypass, preview height resolution indicator, and persistent POM-vs-geometry tooltip isolated from CPU height-map regeneration.
+- [x] **Edit Independent H/V Repeat & PNG Alpha Preservation (`PixelBuffer.kt`, `SeamBlender.kt`, `AlbedoProcessor.kt`, `PbrPreTilingQa.kt`, `SeamlessPreviewRenderer.kt`, `EditScreen.kt`, `PbrScreen.kt`):** Independent `Repeat H` / `Repeat V` switches (`1..5`) decoupled from `pbrUvTiling`; fringe-free premultiplied RGBA resampling & QA; Checker/Grey/Dark/Light backdrop; JPEG Albedo alpha warning.
+- [x] **4-Corner Planar Perspective Pins (`PerspectivePinEngine.kt`, `SeamlessProcessor.kt`, `EditScreen.kt`, `StudioViewModel.kt`):** Convex/non-crossing homography validator, 3×3 solver, inverse bicubic rectifier, 48.dp handles, zoom/pan, Undo/Redo, Before/After, Fit, Reset, Lock Aspect + numeric W×H, transparent-outside toggle, planar caveat tooltip, and no silent blending.
+- [x] **Pure-JVM Verification (`SeamlessStudioTestSuite.kt`):** Extended suite to **42 tests** (`test37`–`test42`); awaiting fresh GitHub Actions Android CI run.
 
 ## 2026-11-30 — next cross-platform phase
 

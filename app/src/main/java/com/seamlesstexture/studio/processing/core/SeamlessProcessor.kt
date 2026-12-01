@@ -2,12 +2,13 @@ package com.seamlesstexture.studio.processing.core
 
 import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.ImageTransformSpec
+import com.seamlesstexture.studio.model.PerspectivePinSpec
 import com.seamlesstexture.studio.model.SeamlessParams
 import java.util.concurrent.CancellationException
 
 /**
  * Shared seamless-processing pipeline used by both Capture and Edit workspaces.
- * Order: Immutable Source -> Non-destructive User Transform + Crop -> Periodic Deformation + Noise -> Seam Blend (Levels 0-5).
+ * Order: Immutable Source -> Optional Planar Perspective Rectification -> User Transform + Crop -> Periodic Deformation + Noise -> Seam Blend (Levels 0-5).
  */
 object SeamlessProcessor {
 
@@ -19,13 +20,34 @@ object SeamlessProcessor {
         targetHeight: Int? = null,
         onProgress: ((Float) -> Unit)? = null,
         isCancelled: (() -> Boolean)? = null,
-        transformSpec: ImageTransformSpec = ImageTransformSpec()
+        transformSpec: ImageTransformSpec = ImageTransformSpec(),
+        perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec()
     ): PixelBuffer {
         if (isCancelled?.invoke() == true) throw CancellationException("Seamless processing cancelled")
         val clampedParams = params.clamped()
         onProgress?.invoke(0.05f)
+        val workingSource = if (perspectivePinSpec.isApplied && !perspectivePinSpec.isIdentity()) {
+            val (rectW, rectH) = PerspectivePinEngine.estimateOutputDimensions(
+                sourceWidth = source.width,
+                sourceHeight = source.height,
+                spec = perspectivePinSpec,
+                maxLongSide = maxOf(source.width, source.height).coerceIn(256, 4096)
+            )
+            val targetOutW = if (perspectivePinSpec.lockAspectRatio) rectW else perspectivePinSpec.outputWidth
+            val targetOutH = if (perspectivePinSpec.lockAspectRatio) rectH else perspectivePinSpec.outputHeight
+            PerspectivePinEngine.rectify(
+                source = source,
+                spec = perspectivePinSpec,
+                targetWidth = targetOutW,
+                targetHeight = targetOutH,
+                highQualityBicubic = true,
+                isCancelled = isCancelled
+            )
+        } else {
+            source
+        }
         val cropped = ImageTransformEngine.applyTransformAndCrop(
-            source = source,
+            source = workingSource,
             transformSpec = transformSpec,
             cropSpec = cropSpec,
             targetWidth = targetWidth,

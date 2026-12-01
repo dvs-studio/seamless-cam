@@ -1,6 +1,6 @@
 # Displacement, Edit-Mode Repeat and Perspective Pin Specification
 
-Status: researched implementation specification. Documentation only; no Android, Web or Windows source code is changed by this commit.
+Status: implemented in Android (`app/`, `test37`–`test42`), pending fresh GitHub Actions Android CI verification; Web and Windows remain separate per `docs/PROJECT_BOUNDARIES.md`.
 
 ## 1. Findings from the current Android renderer
 

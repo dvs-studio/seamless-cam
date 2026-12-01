@@ -1,4 +1,3 @@
-undefined
 ## Displacement renderer finding and required restoration
 
 The current Android renderer already contains `parallaxOcclusionMap()` in `PbrMaterialRenderer.kt`. It currently uses 8 fixed layers and receives `HeightParams.heightScale * 0.08f`; the model default is 0.5, yielding 0.04 at the shader. Map upload to the preview is capped at 512 px. These are likely contributors to a weak effect, not proof that the shader was deleted. Reproduce with a high-contrast height map, Plane geometry and oblique view before changing implementation.

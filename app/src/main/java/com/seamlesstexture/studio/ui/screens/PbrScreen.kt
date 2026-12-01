@@ -106,6 +106,8 @@ import com.seamlesstexture.studio.model.PbrAccordionSlot
 import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.PbrProjectionMode
+import com.seamlesstexture.studio.model.PbrReliefSettings
+import com.seamlesstexture.studio.model.ReliefPreviewQuality
 import com.seamlesstexture.studio.model.WorkspaceTab
 import com.seamlesstexture.studio.processing.pbr.MapSeamQaResult
 import com.seamlesstexture.studio.processing.pbr.PbrQaReport
@@ -138,12 +140,30 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
         if (uri != null && mapType != null) viewModel.exportIndividualMap(mapType, uri)
     }
 
-    val renderer = remember { PbrMaterialRenderer() }
-    LaunchedEffect(state.previewGeometry, state.pbrSettings.height.heightScale, state.pbrUvTiling, state.previewProjection, state.previewFovDegrees) {
+    val renderer = remember {
+        PbrMaterialRenderer(
+            onPreviewTextureUploaded = { type, width, height ->
+                if (type == PbrMapType.DISPLACEMENT) {
+                    viewModel.updatePreviewHeightResolution(width, height)
+                }
+            }
+        )
+    }
+    LaunchedEffect(
+        state.previewGeometry,
+        state.pbrReliefSettings,
+        state.pbrUvTiling,
+        state.previewProjection,
+        state.previewFovDegrees
+    ) {
+        val relief = state.pbrReliefSettings
         renderer.updateViewerState { current ->
             current.copy(
                 geometry = state.previewGeometry,
-                heightScale = state.pbrSettings.height.heightScale * 0.08f,
+                reliefEnabled = relief.enabled,
+                heightScale = relief.toShaderDepth(),
+                heightMidpoint = relief.midpoint,
+                reliefQuality = relief.quality,
                 uvTiling = state.pbrUvTiling,
                 projection = state.previewProjection,
                 fovDegrees = state.previewFovDegrees
@@ -1450,6 +1470,119 @@ private fun NormalControls(state: StudioUiState, viewModel: StudioViewModel) {
 
 @Composable
 private fun HeightControls(state: StudioUiState, viewModel: StudioViewModel) {
+    val relief = state.pbrReliefSettings
+    val previewRes = state.pbrPreviewHeightResolution
+        ?: state.mapThumbnails[PbrMapType.DISPLACEMENT]?.let { it.width to it.height }
+    val exportRes = state.editCanonicalDimensions
+
+    Surface(
+        color = StudioColors.SurfaceElevated,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(
+            1.dp,
+            if (relief.enabled && relief.toShaderDepth() > 0f) StudioColors.AccentCyan.copy(alpha = 0.5f)
+            else StudioColors.BorderSubtle
+        ),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "3D Preview Relief (POM)",
+                        color = StudioColors.AccentCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Instant GPU shader uniform • zero map regeneration",
+                        color = StudioColors.TextMuted,
+                        fontSize = 9.sp
+                    )
+                }
+                TextButton(
+                    onClick = { viewModel.resetPbrReliefSettings() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text("Reset", fontSize = 10.sp, color = StudioColors.TextMuted)
+                }
+                Switch(
+                    checked = relief.enabled,
+                    onCheckedChange = { enabled -> viewModel.updatePbrReliefSettings { it.copy(enabled = enabled) } }
+                )
+            }
+
+            PrecisionSliderRow(
+                label = "Relief Amount",
+                value = relief.depthAmount,
+                valueRange = 0.0f..2.0f,
+                valueFormatter = { v ->
+                    val uvDepth = if (relief.enabled) relief.copy(depthAmount = v).toShaderDepth() else 0f
+                    String.format(Locale.US, "%.2f (%.3f uv)", v, uvDepth)
+                },
+                onValueChange = { v -> viewModel.updatePbrReliefSettings { it.copy(depthAmount = v) } },
+                onReset = { viewModel.updatePbrReliefSettings { it.copy(depthAmount = PbrReliefSettings().depthAmount) } }
+            )
+            PrecisionSliderRow(
+                label = "Relief Midpoint",
+                value = relief.midpoint,
+                valueRange = 0.1f..0.9f,
+                onValueChange = { v -> viewModel.updatePbrReliefSettings { it.copy(midpoint = v) } },
+                onReset = { viewModel.updatePbrReliefSettings { it.copy(midpoint = PbrReliefSettings().midpoint) } }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Quality:", color = StudioColors.TextMuted, fontSize = 10.sp)
+                ReliefPreviewQuality.entries.forEach { q ->
+                    FilterChip(
+                        selected = relief.quality == q,
+                        onClick = { viewModel.updatePbrReliefSettings { it.copy(quality = q) } },
+                        label = {
+                            Text(
+                                "${q.label} (${q.minSamples}-${q.maxSamples})",
+                                fontSize = 10.sp
+                            )
+                        },
+                        modifier = Modifier.height(26.dp)
+                    )
+                }
+            }
+
+            val previewLabel = previewRes?.let { "${it.first}×${it.second}" } ?: "Pending"
+            val exportLabel = exportRes?.let { "${it.first}×${it.second}" } ?: "Source"
+            Text(
+                text = "Height Preview GL: $previewLabel • Export/Canonical: $exportLabel",
+                color = StudioColors.TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = "Parallax Occlusion Mapping offsets UV depth along the view ray; it does not deform mesh silhouettes or cast geometric shadows. Switch to Plane or Sphere and tilt obliquely to inspect relief.",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp
+            )
+        }
+    }
+
+    Text(
+        text = "Displacement Map Generation (CPU)",
+        color = StudioColors.TextPrimary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 2.dp)
+    )
     val h = state.pbrSettings.height
     PrecisionSliderRow("Height Scale", h.heightScale, 0f..2f, { v -> viewModel.updateHeightParams { it.copy(heightScale = v) } })
     PrecisionSliderRow("Midpoint", h.midpoint, 0.1f..0.9f, { v -> viewModel.updateHeightParams { it.copy(midpoint = v) } })
@@ -1563,6 +1696,32 @@ private fun OverallExportDialog(
                             onClick = { viewModel.updateExportConfig { it.copy(albedoFormat = fmt) } },
                             label = { Text(fmt.label, fontSize = 11.sp) }
                         )
+                    }
+                }
+                if (state.hasSourceAlpha && cfg.albedoFormat == AlbedoFormat.JPEG) {
+                    Surface(
+                        color = StudioColors.AccentAmber.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, StudioColors.AccentAmber),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = StudioColors.AccentAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Source has PNG alpha transparency. JPEG discards alpha and flattens pixels — choose PNG (Lossless) to keep transparency.",
+                                color = StudioColors.AccentAmber,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
 

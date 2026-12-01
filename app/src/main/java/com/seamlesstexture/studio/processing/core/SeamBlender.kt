@@ -29,14 +29,26 @@ object SeamBlender {
 
         val w = source.width
         val h = source.height
-        val r = FloatArray(w * h)
-        val g = FloatArray(w * h)
-        val b = FloatArray(w * h)
-        for (i in 0 until w * h) {
+        val count = w * h
+        val hasAlpha = source.hasTransparency()
+        val a = FloatArray(count)
+        val r = FloatArray(count)
+        val g = FloatArray(count)
+        val b = FloatArray(count)
+        for (i in 0 until count) {
             val c = source.pixels[i]
-            r[i] = PixelBuffer.red(c).toFloat()
-            g[i] = PixelBuffer.green(c).toFloat()
-            b[i] = PixelBuffer.blue(c).toFloat()
+            val alphaVal = PixelBuffer.alpha(c).toFloat()
+            a[i] = alphaVal
+            if (hasAlpha) {
+                val aNorm = alphaVal / 255f
+                r[i] = PixelBuffer.red(c) * aNorm
+                g[i] = PixelBuffer.green(c) * aNorm
+                b[i] = PixelBuffer.blue(c) * aNorm
+            } else {
+                r[i] = PixelBuffer.red(c).toFloat()
+                g[i] = PixelBuffer.green(c).toFloat()
+                b[i] = PixelBuffer.blue(c).toFloat()
+            }
         }
 
         val widthFactor = params.blendWidth.coerceIn(0.02f, 0.45f)
@@ -45,41 +57,57 @@ object SeamBlender {
         when (level) {
             1 -> {
                 // Light edge bleed within narrow border zone
-                applyToroidalCrossFade(r, g, b, w, h, bandFraction = widthFactor * 0.45f, strength = 0.55f, softness = softness)
+                applyToroidalCrossFade(r, g, b, a, w, h, bandFraction = widthFactor * 0.45f, strength = 0.55f, softness = softness)
                 onProgress?.invoke(1f)
             }
             2 -> {
                 // Stronger overlap and cosine transition feathering
-                applyToroidalCrossFade(r, g, b, w, h, bandFraction = widthFactor * 0.85f, strength = 0.85f, softness = softness)
+                applyToroidalCrossFade(r, g, b, a, w, h, bandFraction = widthFactor * 0.85f, strength = 0.85f, softness = softness)
                 onProgress?.invoke(1f)
             }
             3 -> {
                 // Multiscale blending: feather low frequencies wide, preserve high-frequency center
-                applyMultiscaleSeamBlend(r, g, b, w, h, bandFraction = widthFactor, softness = softness, bands = 2, isCancelled = isCancelled)
+                applyMultiscaleSeamBlend(r, g, b, a, w, h, bandFraction = widthFactor, softness = softness, bands = 2, isCancelled = isCancelled)
                 onProgress?.invoke(1f)
             }
             4 -> {
                 // Extensive local seam correction + 3-band multiscale blend
-                applyMultiscaleSeamBlend(r, g, b, w, h, bandFraction = min(0.45f, widthFactor * 1.2f), softness = softness, bands = 3, isCancelled = isCancelled)
-                applyIterativeBoundaryRelaxation(r, g, b, w, h, bandFraction = widthFactor * 0.8f, iterations = 6, isCancelled = isCancelled)
+                applyMultiscaleSeamBlend(r, g, b, a, w, h, bandFraction = min(0.45f, widthFactor * 1.2f), softness = softness, bands = 3, isCancelled = isCancelled)
+                applyIterativeBoundaryRelaxation(r, g, b, a, w, h, bandFraction = widthFactor * 0.8f, iterations = 6, isCancelled = isCancelled)
                 onProgress?.invoke(1f)
             }
             5 -> {
                 // Maximum iterative seam repair
-                applyMultiscaleSeamBlend(r, g, b, w, h, bandFraction = min(0.48f, widthFactor * 1.35f), softness = softness, bands = 3, isCancelled = isCancelled)
-                applyIterativeBoundaryRelaxation(r, g, b, w, h, bandFraction = min(0.45f, widthFactor * 1.1f), iterations = 14, isCancelled = isCancelled)
+                applyMultiscaleSeamBlend(r, g, b, a, w, h, bandFraction = min(0.48f, widthFactor * 1.35f), softness = softness, bands = 3, isCancelled = isCancelled)
+                applyIterativeBoundaryRelaxation(r, g, b, a, w, h, bandFraction = min(0.45f, widthFactor * 1.1f), iterations = 14, isCancelled = isCancelled)
                 onProgress?.invoke(1f)
             }
         }
 
-        val out = IntArray(w * h)
-        for (i in 0 until w * h) {
-            out[i] = PixelBuffer.argb(
-                255,
-                r[i].roundToInt().coerceIn(0, 255),
-                g[i].roundToInt().coerceIn(0, 255),
-                b[i].roundToInt().coerceIn(0, 255)
-            )
+        val out = IntArray(count)
+        for (i in 0 until count) {
+            if (!hasAlpha) {
+                out[i] = PixelBuffer.argb(
+                    255,
+                    r[i].roundToInt().coerceIn(0, 255),
+                    g[i].roundToInt().coerceIn(0, 255),
+                    b[i].roundToInt().coerceIn(0, 255)
+                )
+            } else {
+                val outAlphaF = a[i].coerceIn(0f, 255f)
+                val outAlpha = outAlphaF.roundToInt().coerceIn(0, 255)
+                if (outAlpha == 0 || outAlphaF <= 1e-4f) {
+                    out[i] = PixelBuffer.argb(0, 0, 0, 0)
+                } else {
+                    val invA = 255f / outAlphaF
+                    out[i] = PixelBuffer.argb(
+                        outAlpha,
+                        (r[i] * invA).roundToInt().coerceIn(0, 255),
+                        (g[i] * invA).roundToInt().coerceIn(0, 255),
+                        (b[i] * invA).roundToInt().coerceIn(0, 255)
+                    )
+                }
+            }
         }
         return PixelBuffer(w, h, out)
     }
@@ -88,6 +116,7 @@ object SeamBlender {
         r: FloatArray,
         g: FloatArray,
         b: FloatArray,
+        a: FloatArray,
         w: Int,
         h: Int,
         bandFraction: Float,
@@ -101,6 +130,7 @@ object SeamBlender {
         val rCopy = r.copyOf()
         val gCopy = g.copyOf()
         val bCopy = b.copyOf()
+        val aCopy = a.copyOf()
 
         for (y in 0 until h) {
             val rowOff = y * w
@@ -115,6 +145,7 @@ object SeamBlender {
                     r[idx] = lerp(rCopy[idx], rCopy[oppIdx], edgeMix)
                     g[idx] = lerp(gCopy[idx], gCopy[oppIdx], edgeMix)
                     b[idx] = lerp(bCopy[idx], bCopy[oppIdx], edgeMix)
+                    a[idx] = lerp(aCopy[idx], aCopy[oppIdx], edgeMix)
                 }
             }
         }
@@ -123,6 +154,7 @@ object SeamBlender {
         val rVert = r.copyOf()
         val gVert = g.copyOf()
         val bVert = b.copyOf()
+        val aVert = a.copyOf()
 
         for (y in 0 until h) {
             val distEdge = min(y, h - 1 - y)
@@ -138,6 +170,7 @@ object SeamBlender {
                     r[idx] = lerp(rVert[idx], rVert[oppIdx], edgeMix)
                     g[idx] = lerp(gVert[idx], gVert[oppIdx], edgeMix)
                     b[idx] = lerp(bVert[idx], bVert[oppIdx], edgeMix)
+                    a[idx] = lerp(aVert[idx], aVert[oppIdx], edgeMix)
                 }
             }
         }
@@ -147,6 +180,7 @@ object SeamBlender {
         r: FloatArray,
         g: FloatArray,
         b: FloatArray,
+        a: FloatArray,
         w: Int,
         h: Int,
         bandFraction: Float,
@@ -158,13 +192,15 @@ object SeamBlender {
         val lowR = periodicBoxBlur(r, w, h, lowRadius)
         val lowG = periodicBoxBlur(g, w, h, lowRadius)
         val lowB = periodicBoxBlur(b, w, h, lowRadius)
+        val lowA = periodicBoxBlur(a, w, h, lowRadius)
 
         val highR = FloatArray(w * h) { i -> r[i] - lowR[i] }
         val highG = FloatArray(w * h) { i -> g[i] - lowG[i] }
         val highB = FloatArray(w * h) { i -> b[i] - lowB[i] }
+        val highA = FloatArray(w * h) { i -> a[i] - lowA[i] }
 
         // Blend low-frequency band across wider border for smooth tonal continuity
-        applyToroidalCrossFade(lowR, lowG, lowB, w, h, bandFraction = bandFraction, strength = 1.0f, softness = softness)
+        applyToroidalCrossFade(lowR, lowG, lowB, lowA, w, h, bandFraction = bandFraction, strength = 1.0f, softness = softness)
 
         if (isCancelled?.invoke() == true) {
             throw CancellationException("Multiscale seam blend cancelled")
@@ -172,12 +208,13 @@ object SeamBlender {
 
         // Blend high-frequency detail tightly right on the seam boundary so interior texture stays crisp
         val detailBand = if (bands >= 3) bandFraction * 0.35f else bandFraction * 0.25f
-        applyToroidalCrossFade(highR, highG, highB, w, h, bandFraction = detailBand, strength = 1.0f, softness = softness)
+        applyToroidalCrossFade(highR, highG, highB, highA, w, h, bandFraction = detailBand, strength = 1.0f, softness = softness)
 
         for (i in 0 until w * h) {
             r[i] = lowR[i] + highR[i]
             g[i] = lowG[i] + highG[i]
             b[i] = lowB[i] + highB[i]
+            a[i] = lowA[i] + highA[i]
         }
     }
 
@@ -185,6 +222,7 @@ object SeamBlender {
         r: FloatArray,
         g: FloatArray,
         b: FloatArray,
+        a: FloatArray,
         w: Int,
         h: Int,
         bandFraction: Float,
@@ -197,6 +235,7 @@ object SeamBlender {
         val rTmp = FloatArray(w * h)
         val gTmp = FloatArray(w * h)
         val bTmp = FloatArray(w * h)
+        val aTmp = FloatArray(w * h)
 
         for (iter in 0 until iterations) {
             if (isCancelled?.invoke() == true) {
@@ -205,6 +244,7 @@ object SeamBlender {
             System.arraycopy(r, 0, rTmp, 0, r.size)
             System.arraycopy(g, 0, gTmp, 0, g.size)
             System.arraycopy(b, 0, bTmp, 0, b.size)
+            System.arraycopy(a, 0, aTmp, 0, a.size)
 
             for (y in 0 until h) {
                 val dyEdge = min(y, h - 1 - y)
@@ -228,42 +268,47 @@ object SeamBlender {
                     val avgR = (rTmp[row + xPrev] + rTmp[row + xNext] + rTmp[rowPrev + x] + rTmp[rowNext + x]) * 0.25f
                     val avgG = (gTmp[row + xPrev] + gTmp[row + xNext] + gTmp[rowPrev + x] + gTmp[rowNext + x]) * 0.25f
                     val avgB = (bTmp[row + xPrev] + bTmp[row + xNext] + bTmp[rowPrev + x] + bTmp[rowNext + x]) * 0.25f
+                    val avgA = (aTmp[row + xPrev] + aTmp[row + xNext] + aTmp[rowPrev + x] + aTmp[rowNext + x]) * 0.25f
 
-                    val alpha = (mask * mask) * 0.65f
-                    r[idx] = lerp(rTmp[idx], avgR, alpha)
-                    g[idx] = lerp(gTmp[idx], avgG, alpha)
-                    b[idx] = lerp(bTmp[idx], avgB, alpha)
+                    val blend = (mask * mask) * 0.65f
+                    r[idx] = lerp(rTmp[idx], avgR, blend)
+                    g[idx] = lerp(gTmp[idx], avgG, blend)
+                    b[idx] = lerp(bTmp[idx], avgB, blend)
+                    a[idx] = lerp(aTmp[idx], avgA, blend)
                 }
             }
 
             // Relaxation reads the inward neighbours independently on each side of the wrap.
             // Without this constraint, smoothing can undo the exact edge match established by
             // the multiscale cross-fade. Re-average opposite boundary pairs after every pass.
-            enforcePeriodicBoundaryEquality(r, g, b, w, h)
+            enforcePeriodicBoundaryEquality(r, g, b, a, w, h)
         }
     }
-
 
     private fun enforcePeriodicBoundaryEquality(
         r: FloatArray,
         g: FloatArray,
         b: FloatArray,
+        a: FloatArray,
         w: Int,
         h: Int
     ) {
-        // Match left/right edge pixels while preserving their average colour.
+        // Match left/right edge pixels while preserving their average RGBA.
         for (y in 0 until h) {
             val left = y * w
             val right = left + w - 1
             val avgR = (r[left] + r[right]) * 0.5f
             val avgG = (g[left] + g[right]) * 0.5f
             val avgB = (b[left] + b[right]) * 0.5f
+            val avgA = (a[left] + a[right]) * 0.5f
             r[left] = avgR
             r[right] = avgR
             g[left] = avgG
             g[right] = avgG
             b[left] = avgB
             b[right] = avgB
+            a[left] = avgA
+            a[right] = avgA
         }
 
         // Match top/bottom edge pixels. This pass also keeps the four corners consistent.
@@ -273,12 +318,15 @@ object SeamBlender {
             val avgR = (r[top] + r[bottom]) * 0.5f
             val avgG = (g[top] + g[bottom]) * 0.5f
             val avgB = (b[top] + b[bottom]) * 0.5f
+            val avgA = (a[top] + a[bottom]) * 0.5f
             r[top] = avgR
             r[bottom] = avgR
             g[top] = avgG
             g[bottom] = avgG
             b[top] = avgB
             b[bottom] = avgB
+            a[top] = avgA
+            a[bottom] = avgA
         }
     }
 

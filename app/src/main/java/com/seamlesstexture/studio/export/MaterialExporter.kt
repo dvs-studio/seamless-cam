@@ -15,6 +15,7 @@ import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.MaterialSettingsPackage
 import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PbrMaterialSettings
+import com.seamlesstexture.studio.model.PerspectivePinSpec
 import com.seamlesstexture.studio.model.SeamlessParams
 import com.seamlesstexture.studio.processing.android.BitmapBridge
 import com.seamlesstexture.studio.processing.core.CropEngine
@@ -148,6 +149,7 @@ class MaterialExporter(private val context: Context) {
         pbrSettings: PbrMaterialSettings,
         resolution: ExportResolution,
         transformSpec: ImageTransformSpec = ImageTransformSpec(),
+        perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec(),
         onProgress: (Float) -> Unit
     ): Pair<PixelBuffer, GeneratedPbrSet> {
         val (outW, outH) = resolveTargetDimensions(fullSource.width, fullSource.height, cropSpec, resolution)
@@ -158,7 +160,8 @@ class MaterialExporter(private val context: Context) {
             targetWidth = outW,
             targetHeight = outH,
             onProgress = { p -> onProgress(p * 0.5f) },
-            transformSpec = transformSpec
+            transformSpec = transformSpec,
+            perspectivePinSpec = perspectivePinSpec
         )
         val pbrSet = PbrPipeline.generateAll(
             seamlessBase = seamlessBase,
@@ -177,6 +180,7 @@ class MaterialExporter(private val context: Context) {
         seamlessParams: SeamlessParams,
         pbrSettings: PbrMaterialSettings,
         transformSpec: ImageTransformSpec = ImageTransformSpec(),
+        perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec(),
         onProgress: (Float) -> Unit
     ) {
         val (seamlessBase, pbrSet) = buildFullResolutionPbrSet(
@@ -186,6 +190,7 @@ class MaterialExporter(private val context: Context) {
             pbrSettings = pbrSettings,
             resolution = config.resolution,
             transformSpec = transformSpec,
+            perspectivePinSpec = perspectivePinSpec,
             onProgress = { p -> onProgress(p * 0.75f) }
         )
 
@@ -222,7 +227,8 @@ class MaterialExporter(private val context: Context) {
                     seamlessParams = seamlessParams,
                     pbrSettings = pbrSettings,
                     exportedAtEpochMs = System.currentTimeMillis(),
-                    transformSpec = transformSpec
+                    transformSpec = transformSpec,
+                    perspectivePinSpec = perspectivePinSpec
                 )
             )
         } else {
@@ -240,6 +246,7 @@ class MaterialExporter(private val context: Context) {
         seamlessParams: SeamlessParams,
         pbrSettings: PbrMaterialSettings,
         transformSpec: ImageTransformSpec = ImageTransformSpec(),
+        perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec(),
         onProgress: (Float) -> Unit
     ): String {
         val safeName = sanitizeFilename(config.materialName)
@@ -256,7 +263,7 @@ class MaterialExporter(private val context: Context) {
             val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Failed to create Downloads entry.")
             resolver.openOutputStream(itemUri)?.use { out ->
-                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, transformSpec, onProgress)
+                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, transformSpec, perspectivePinSpec, onProgress)
             }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
@@ -270,7 +277,7 @@ class MaterialExporter(private val context: Context) {
             ).apply { mkdirs() }
             val dest = File(dir, zipName)
             FileOutputStream(dest).use { out ->
-                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, transformSpec, onProgress)
+                exportZipPackageToStream(out, config, fullSource, cropSpec, seamlessParams, pbrSettings, transformSpec, perspectivePinSpec, onProgress)
             }
             return dest.absolutePath
         }
