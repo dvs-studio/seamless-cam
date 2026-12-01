@@ -1121,8 +1121,8 @@ class SeamlessStudioTestSuite {
         // Relief UI state is strictly isolated from CPU HeightMapGenerator outputs
         val tile = createSyntheticSlopePattern(64, 64)
         val heightParams = HeightParams(heightScale = 0.8f, midpoint = 0.5f)
-        val mapA = HeightMapGenerator.generate(tile, heightParams, seed = 42L)
-        val mapB = HeightMapGenerator.generate(tile, heightParams, seed = 42L)
+        val mapA = HeightMapGenerator.generate(tile, heightParams)
+        val mapB = HeightMapGenerator.generate(tile, heightParams)
         assertArrayEquals("PBR relief settings must never alter HeightMapGenerator pixel output", mapA.pixels, mapB.pixels)
     }
 
@@ -1196,7 +1196,7 @@ class SeamlessStudioTestSuite {
         val cropped = CropEngine.applyCrop(rgba, CropSpec(aspectRatio = AspectRatioOption.SQUARE_1_1, zoom = 1.1f), 48, 48)
         assertTrue("CropEngine must preserve PNG alpha", cropped.hasTransparency())
 
-        val blended = SeamBlender.blend(rgba, SeamlessParams(seamBlendLevel = 5, blendWidth = 0.25f))
+        val blended = SeamBlender.blendSeams(rgba, SeamlessParams(seamBlendLevel = 5, blendWidth = 0.25f))
         assertTrue("SeamBlender must preserve PNG alpha", blended.hasTransparency())
         for (y in 0 until h) {
             assertEquals(PixelBuffer.alpha(blended.getWrapped(0, y)), PixelBuffer.alpha(blended.getWrapped(w - 1, y)))

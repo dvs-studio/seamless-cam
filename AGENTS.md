@@ -20,3 +20,11 @@
 - Runs #56–#58 reported the historical TopWorkspaceBar parser error at MainActivity.kt:425. Current source was re-inspected: nested composable scopes close correctly at lines 418–424 and line 425 is blank. Do not reintroduce the extra brace or change toolchain versions to address the old parser error.
 - Android CI now retries the Gradle task group up to three times only for transient HTTP 429/502/503/504 or common DNS/timeout/reset diagnostics, with 30s then 60s backoff. Deterministic compiler/test/lint failures exit immediately. gradle/actions/setup-gradle is the single cache owner.
 - See docs/BUILD_DIAGNOSTICS.md. A retry policy is not proof of a successful build; verify a fresh full CI run before claiming green.
+
+
+## Current Android unit-test compilation diagnosis — 2026-12-01
+
+- The retry-enabled Run #60 reached Kotlin test compilation; Maven Central throttling was no longer the blocker. The failure is in SeamlessStudioTestSuite.kt, not the app's TopWorkspaceBar parser.
+- HeightMapGenerator.generate accepts exactly (baseTexture, params); the test incorrectly passed a seed argument twice. The height generator is deterministic and does not consume a seed. Remove those named arguments.
+- SeamBlender exposes blendSeams(source, params, onProgress?, isCancelled?), not blend(source, params). Tests must call the public blendSeams API.
+- These test-source API mismatches are corrected on main. Run the full Android CI again and inspect any subsequent compiler/test failures separately. Do not claim CI green until tests, lint, APK/AAB assembly and signing verification pass.

@@ -37,3 +37,16 @@ At current main commit 258cace6cf0e2bb73cd74c8672d131d9a1ba5862, TopWorkspaceBar
 ## Required next verification
 
 On the next fresh Android workflow run, verify: Gradle resolves plugins and classpath artifacts; Kotlin compilation completes; testDebugUnitTest passes; lintDebug passes; assembleDebug and assembleRelease pass; bundleRelease passes; APK signatures verify; APK/AAB artifacts upload. Record each result separately. If a new failure occurs, classify its stage from the exact log. A dependency-resolution failure is not a Kotlin compile failure; successful compilation is not a passing test/package result. Camera, SAF, GLES and visual seam checks remain separate from GitHub CI.
+
+
+## Run #60 — dependency resolution passed; unit-test source compilation failed
+
+- Workflow: https://github.com/dvs-studio/seamless-cam/actions/runs/46720365721
+- Commit: 4eea64a8a34d8c49a46c4ea0e81f4b4062d63108
+- Build step successfully resolved dependencies and advanced through Android tasks to :app:compileDebugUnitTestKotlin. The 429 retry path was not needed in this run.
+- Exact Kotlin errors:
+  - SeamlessStudioTestSuite.kt:1124 and :1125 — no parameter named seed exists on HeightMapGenerator.generate. Its public signature is generate(baseTexture, params); the function is deterministic and has no seed.
+  - SeamlessStudioTestSuite.kt:1199 — unresolved reference blend. The public API is SeamBlender.blendSeams(source, params, onProgress?, isCancelled?).
+- This is a stale test-to-production API mismatch, not a failure in the fixed TopWorkspaceBar. The two seed arguments were removed and the SeamBlender call was changed to blendSeams.
+- The unit-test Kotlin compilation failed, so the full CI run is not green. APK signing verification was skipped; diagnostic and build artifacts were uploaded.
+- Next action: verify the corrected test source in a fresh full workflow run. If compilation passes, inspect actual test, lint, assemble, bundle and signing results independently.
