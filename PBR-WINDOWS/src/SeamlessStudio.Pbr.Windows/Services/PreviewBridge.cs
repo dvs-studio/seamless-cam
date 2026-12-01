@@ -21,7 +21,7 @@ public sealed class PreviewBridge
     public void Send(PreviewMessage message)
     {
         if (message.Version != 1) throw new InvalidOperationException("Unsupported preview bridge version.");
-        var allowed = message.Type is "loadImage" or "setPreviewMode" or "setCamera" or "setTheme";
+        var allowed = message.Type is "loadImage" or "setPreviewMode" or "setCamera" or "setTheme" or "setRelief" or "setGeometry" or "setEditRepeat" or "setWorkspace";
         if (!allowed) throw new InvalidOperationException("Preview message type is not allowed.");
         _core.PostWebMessageAsJson(JsonSerializer.Serialize(message, JsonOptions));
     }

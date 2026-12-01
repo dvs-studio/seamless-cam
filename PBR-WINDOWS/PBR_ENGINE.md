@@ -1,8 +1,7 @@
-undefined
-## Visible displacement preview
+# PBR-WINDOWS engine & renderer notes
 
-Add a visibly adjustable POM path to the local WebGL2 renderer. Use tangent-space view-ray marching, adaptive sample counts, interpolated intersection, grazing-angle clamping and one shared displaced UV for the material channels. Zero height scale must match the baseline. POM is not geometry displacement and cannot change silhouettes. Keep true mesh displacement as an optional advanced mode requiring subdivided geometry. Separate preview quality/memory controls from source map/export resolution.
+## Visible displacement preview
+`Assets/Preview/preview.js` implements a calibrated WebGL2 `parallaxOcclusionMap()` path with tangent-space view-ray marching, adaptive sample budgets (`Low` 6–12, `Med` 10–20, `High` 16–32), linear hit interpolation, grazing-angle clamping (`max(viewTan.z, 0.22)`), exact `reliefDepth <= 0.0005` baseline bypass, and one shared `wrapUv` lookup across Base Color, Height, and Normal textures. POM shifts fragment UVs only and does not alter mesh silhouettes or source height pixels.
 
 ## Edit repeat and perspective rectification
-
-Implement independent Edit U/X and V/Y repeat toggles with all four combinations. Do not bind them to PBR material UV repeat. Preserve transparent PNG alpha over checkerboard. Perspective Pins is a four-corner homography for a planar source region, applied by inverse mapping and alpha-aware resampling; it does not guarantee seamless output.
+`MainViewModel` and `MainWindow.xaml.cs` implement independent `EditRepeatH` and `EditRepeatV` toggles decoupled from `PbrUvTiling`, preserve BGRA32 transparency over a Checkerboard or solid backdrop, and host four-corner Perspective Pins backed by `PerspectivePinEngine` (planar quad validation, 8-DOF homography solve, premultiplied-alpha inverse bilinear resampling; no automatic edge blending).

@@ -1,6 +1,8 @@
 # PBR-WEB — Source audit, incompleteness report and completion plan
 
-Audit basis: source files on main at commit 258cace6cf0e2bb73cd74c8672d131d9a1ba5862. Static source inspection only; this is not a browser or GPU test. The Web application is an incomplete starter prototype.
+> **Implementation Update (2026-12-01):** Phases 0–5 have been implemented across `src/index.template.html`, `src/app.css`, `src/pbr-core.js`, `src/gl-preview.js`, `src/app.js`, `assets/icons/*.png` (40 Nano Banana 2.1 glyphs converted to `128x128` RGBA PNGs), `tools/build-single-file.mjs`, and `tests/pbr-core.test.mjs`. All 9 unit test suites pass (`node PBR-WEB/tests/pbr-core.test.mjs`) and deterministic byte-identical builds (`PBR-WEB/index.html` === `PBR-WEB/dist/Seamless-Studio-PBR.html`) succeed cleanly. **Phase 6 (`file://` offline Chromium/Firefox browser & WebGL2 GPU session)** remains pending outside the headless Linux container.
+
+Original audit basis below: source files on main at commit 258cace6cf0e2bb73cd74c8672d131d9a1ba5862 prior to the 2026-12-01 rebuild.
 
 ## Executive finding
 

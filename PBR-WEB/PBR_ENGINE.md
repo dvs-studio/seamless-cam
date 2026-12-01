@@ -1,12 +1,20 @@
-undefined
+# PBR-WEB engine & renderer architecture
+
 ## Height relief and POM
 
-Keep generated height pixels independent from the preview relief amount. Add a visibly adjustable POM path in the WebGL2 shader, with adaptive view-angle sample count, interpolated ray intersection, grazing-angle clamp and consistent displaced UV sampling for all material channels. Zero relief must exactly match the baseline. POM shifts texture lookup and cannot change the mesh silhouette. A later true geometry-displacement mode requires subdivided mesh geometry and must be optional. Follow the root displacement specification and do not cap user-authored height-map/export resolution merely to bound interactive preview cost; manage preview quality separately.
+Generated height-map pixels remain independent from the preview relief amount (`uReliefDepth`). The WebGL2 shader implements a calibrated `parallaxOcclusionMap()` ray-march path with:
+- view-angle-adaptive sample budget (`Low` 6–12, `Med` 10–20, `High` 16–32),
+- linear ray-height intersection interpolation,
+- grazing-angle clamp (`safeZ = max(viewDirTangent.z, 0.22)`),
+- exact `uReliefDepth <= 0.0005` baseline bypass, and
+- one shared `wrapUv(parallaxOcclusionMap(baseUv, viewDirTangent))` across Base Color, Normal, Height, Roughness, and Metallic.
+
+POM shifts tangent-space texture lookup only and cannot deform mesh silhouette edges; true vertex displacement remains a separate optional future enhancement.
 
 ## Edit repeat and perspective correction
 
-Edit preview has separate U/X and V/Y repeat booleans, including all four on/off combinations. This is not PBR UV repeat. Transparent PNG alpha is preserved and composited over a checkerboard. Perspective Pins solves a four-corner homography for a planar region and inverse-warps output pixels with alpha-aware reconstruction. It does not itself guarantee seamless edges.
+Edit preview maintains separate `repeatH` / `repeatV` (`1..5`) booleans and tile counts decoupled from `preview.uvTiling` and PBR map generation. Transparent PNG alpha is preserved end-to-end with premultiplied-alpha bilinear and Catmull-Rom bicubic resampling (`sampleRgbaPremulBilinear`, `sampleRgbaPremulBicubic`) and composited over a scaled checkerboard or solid backdrop. Perspective Pins solves an 8-DOF four-corner planar homography (`solveHomography`) with convex/non-crossing quad validation (`validateQuad`) and inverse alpha-aware resampling (`rectifyPerspectivePins`); it rectifies a planar region and does not guarantee seamless edges without explicit seam blending.
 
-## Current source-audit warning — incomplete starter renderer
+## Implemented WebGL2 renderer state
 
-The checked-in shader currently samples Base Color, Roughness and Metallic only. Generated Normal and Height images are not uploaded or used. Only Sphere geometry exists; camera is perspective with horizontal rotation only. The environment path is a direct equirectangular lookup without roughness prefiltering, exposure, rotation or intensity controls. The MatCap lookup is not a verified view-space normal implementation. POM is absent. Do not mark the renderer complete until the full feature and test requirements in COMPLETION_AUDIT_AND_REBUILD_PLAN.md pass.
+`src/gl-preview.js` uploads all 5 generated PBR channels, tangent-space normal maps (`+Y` OpenGL / `-Y` DirectX), `Sphere`, `Cube`, and `Plane` meshes with UVs + orthonormalized TBN tangent basis, `Perspective` and `Orthographic` projections, 2-axis orbit/pan/zoom/resetCamera, view-space `vViewNormal` MatCap shading, equirectangular HDRI preview (exposure/rotation/intensity, labeled unprefiltered preview-only), WebGL2 unavailable 2D fallback, `webglcontextlost`/`webglcontextrestored` recovery, and full GPU resource disposal (`dispose()`). Offline browser GPU inspection via `file://` remains pending on a desktop browser host.

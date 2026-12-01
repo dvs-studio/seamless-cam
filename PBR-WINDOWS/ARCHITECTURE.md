@@ -1,5 +1,5 @@
-undefined
+# PBR-WINDOWS architecture
 
-## Current source scaffold
+WPF hosts the desktop workspace (`MainWindow.xaml` / `MainWindow.xaml.cs` / `MainViewModel.cs`) and creates a local virtual-host mapping (`https://seamless.local/`) for `Assets/Preview`, loading its own self-contained `index.html` + `preview.js` inside WebView2. Image files are read only after explicit native `OpenFileDialog` selection, checked by magic-byte signature (`PNG`, `JPEG`, `WebP`, `BMP`, `GIF`, `TIFF`) and size bounds (`<= 32 MiB`), decoded to BGRA32 (preserving RGBA alpha), and passed to the WebView2 preview via allow-listed versioned `PreviewMessage` records (`loadImage`, `setPreviewMode`, `setCamera`, `setTheme`, `setRelief`, `setGeometry`, `setEditRepeat`, `setWorkspace`).
 
-WPF creates a local virtual-host mapping for `Assets/Preview`, opens its own `index.html` and sends allow-listed `PreviewMessage` records via `CoreWebView2.PostWebMessageAsJson`. Browser preview messages are parsed as `PreviewStatusMessage`. Image bytes are read by WPF only after a native OpenFileDialog selection, checked by file signature and size, then passed as a data URL. The page has no filesystem or network bridge. It is a starter preview; the CPU PBR generators and 2D maps are not yet present.
+The `Edit Tile & Perspective Pins` workspace maintains independent `EditRepeatH` / `EditRepeatV` preview toggles (`1..5`) separate from `PbrUvTiling`, composites transparent PNGs over a Checkerboard or solid backdrop, and hosts four-corner planar homography rectification via `Services/PerspectivePinEngine.cs`. External navigation, popups, permissions, downloads, and cloud uploads remain strictly disabled.

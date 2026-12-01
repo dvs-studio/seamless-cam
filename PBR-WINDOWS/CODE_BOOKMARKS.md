@@ -1,6 +1,8 @@
-undefined
-## Planned bookmarks
-- MainWindow.xaml — Edit workspace repeat U/X and V/Y switches, transparent background selector and Perspective Pins mode.
-- ViewModels — independent edit-preview repeat and four-corner pin state; keep it separate from PBR material UV repeat.
-- Assets/Preview/preview.js — height texture, visible POM relief, adaptive sample budget and consistent displaced channel UVs.
-- Future image transform service — homography solve, inverse warp, alpha-aware resampling and pin validity checks.
+# PBR-WINDOWS code bookmarks
+
+- `src/SeamlessStudio.Pbr.Windows/MainWindow.xaml` — `PBR Studio` (`PomEnabledCheck`, `PomDepthSlider`, `PomMidpointSlider`, `PomQualityCombo`, Sphere/Cube/Plane, `Persp / Ortho`, `PbrUvTilingCombo`) & `Edit Tile & Perspective Pins` (`EditRepeatHCheck`, `EditRepeatVCheck`, `EditBackdropCombo`, `PinCanvas`, `PinPolygon`, `PinTL`..`PinBL`, `PinValidationText`).
+- `src/SeamlessStudio.Pbr.Windows/MainWindow.xaml.cs` — `DecodeBgraForEdit`, `RefreshEditPreviewBitmap`, `ExportTilePng_Click`, `GetRenderedEditImageBounds`, `PinThumb_DragDelta`, `UpdatePinVisuals`, `ApplyPins_Click`, `SendReliefState`, `SendGeometryState`, `DetectImageMime`.
+- `src/SeamlessStudio.Pbr.Windows/ViewModels/MainViewModel.cs` — `Geometry`, `Projection`, `PbrUvTiling`, `ReliefEnabled`/`ReliefDepth`/`ReliefMidpoint`/`ReliefQuality`, independent `EditRepeatH`/`EditRepeatV`/`EditTileCountX`/`EditTileCountY`/`EditBackdrop`, `PinTransparentOutside`/`PinLockAspect`.
+- `src/SeamlessStudio.Pbr.Windows/Services/PerspectivePinEngine.cs` — `ValidateQuad`, `SolveHomography`, `RectifyBgra32`, `SamplePremulBilinearBgra`.
+- `src/SeamlessStudio.Pbr.Windows/Models/PreviewMessage.cs` & `Services/PreviewBridge.cs` — Versioned WebView2 message contract (`setRelief`, `setGeometry`, `setEditRepeat`, `setWorkspace`, `setPreviewMode`, `loadImage`, `setCamera`).
+- `src/SeamlessStudio.Pbr.Windows/Assets/Preview/preview.js` — `buildSphere`, `buildCube`, `buildPlane`, `perspective`, `ortho`, `parallaxOcclusionMap`, `deriveHeightAndNormalFromImage`, `handleMessage`.

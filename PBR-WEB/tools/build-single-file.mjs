@@ -64,7 +64,7 @@ if (html.includes("SINGLE_FILE_STYLES") || html.includes("SINGLE_FILE_SCRIPT") |
 if (/<script[^>]+src\s*=|<link[^>]+stylesheet|@import\s+url|https?:\/\//i.test(html)) {
   throw new Error("The standalone HTML contains an external or sibling-file dependency.");
 }
-if (/url\(\s*['"]?(?!data:|#)/i.test(html)) {
+if (/(?<![a-zA-Z0-9_])url\(\s*['"]?(?!data:|#)/i.test(html)) {
   throw new Error("The standalone HTML contains a non-inline CSS URL reference.");
 }
 

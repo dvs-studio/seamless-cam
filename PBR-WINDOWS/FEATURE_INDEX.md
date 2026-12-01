@@ -1,7 +1,12 @@
-undefined
+# PBR-WINDOWS feature index
+
+Status distinguishes checked-in source + JS syntax verification from Windows `.NET 10` MSBuild / WebView2 GPU execution (not available in the Linux container).
+
 | Feature | Status | Entry point |
 |---|---|---|
-| Visible POM displacement preview | Planned | Assets/Preview/preview.js shader |
-| Edit U/X and V/Y repeat switches | Planned | WPF Edit preview state |
-| Transparent PNG tile preview | Planned | WPF image pipeline / preview |
-| Perspective Pins homography tool | Planned | Edit transform service |
+| Visible POM displacement preview (`Low` / `Med` / `High`, midpoint, depth `0..2`) | Implemented (shader syntax verified; pending Windows build) | `Assets/Preview/preview.js` (`parallaxOcclusionMap`) + `MainWindow.xaml` |
+| Sphere / Cube / Plane meshes, Perspective / Orthographic projection, UV tiling `1..4` | Implemented (pending Windows build) | `Assets/Preview/preview.js` + `MainWindow.xaml.cs` |
+| Independent Edit `Repeat H (U/X)` & `Repeat V (V/Y)` switches (`1..5`, preview-only) | Implemented (pending Windows build) | `ViewModels/MainViewModel.cs` + `MainWindow.xaml.cs` |
+| Transparent PNG RGBA preservation & Checkerboard/Grey/Dark/Light backdrops | Implemented (pending Windows build) | `MainWindow.xaml.cs` (`DecodeBgraForEdit`, `BuildCheckerBrush`, `ExportTilePng_Click`) |
+| Four-corner Perspective Pins homography validator & premultiplied-alpha rectifier | Implemented (pending Windows build) | `Services/PerspectivePinEngine.cs` + `MainWindow.xaml` (`PinCanvas`, `PinTL`..`PinBL`) |
+| Multi-format magic-byte image open (PNG, JPEG, WebP, BMP, GIF, TIFF) | Implemented (pending Windows build) | `MainWindow.xaml.cs` (`DetectImageMime`) |

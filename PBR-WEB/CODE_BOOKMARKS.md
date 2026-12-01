@@ -1,17 +1,10 @@
-# PBR-WEB code bookmarks — current and required symbols
+# PBR-WEB code bookmarks — verified symbols
 
-## Existing starter entry points
-- src/index.template.html — final semantic UI template; root index.html is generated output.
-- src/app.js — importSourceFile, canvasFromImage, rebuildMaps, renderMapPreview, renderControls, selectChannel, downloadActiveMap, saveSession, loadPreviewImage, applyAppearance, initialiseUi.
-- src/pbr-core.js — makeBaseColor, makeHeight, makeNormal, makeRoughness, makeMetallic, generateAll.
-- src/gl-preview.js — PreviewRenderer, createSphere, perspective, makeTexture, setMaps, setMatcap, setEnvironment, draw, dispose.
-- tools/build-single-file.mjs — one-file CSS/JS/icon embedding.
-
-## Required future bookmarks
-- src/app.js — workspace routing, command history, recovery snapshot, worker orchestration, progress/cancel, Edit repeat state, pin drag lifecycle, map export-all.
-- src/pbr-core.js — crop/transform, alpha-aware resampling, homography solve/inverse, quad validation, Sobel/Scharr, levels/gamma and channel algorithms.
-- src/gl-preview.js — createCube, createPlane, orthographic matrix, camera orbit/pan/zoom, tangent basis, normal mapping, POM, view-space MatCap, HDRI controls, PMREM, context restore/dispose.
-- src/index.template.html — Edit workspace controls, full PBR tabs, generated icon slots, accessible state/status elements.
-- assets/icons/*.png — generated icon masks; see ICON_GENERATION_SPEC.md.
-- tools/build-single-file.mjs — root index and dist generation, PNG validation, marker and external-reference checks.
-- tests/ — deterministic generator, homography, alpha and Android comparison fixtures.
+- `src/index.template.html` — Two-workspace semantic UI shell (`Edit Tile` with `#editViewportFrame`, `#pinOverlay`, independent H/V repeat switches, backdrop selector; `PBR Studio` with 3D viewport, Geometry/Projection/Mode/POM/HDRI controls, N-panel tabs, 2D map preview, progress/recovery banners, appearance/preset modal) + 33 `<span data-icon-slot="...">` targets.
+- `src/app.css` — Five theme palettes (`graphite`, `midnight`, `emerald`, `bronze`, `porcelain`), workspace presets (`balanced`, `wide-preview`, `inspector-focus`), contrast-aware `--accent`/`--accent-fg`, working `.n-panel.collapsed` transitions, Edit checkerboard `--checker-scale`, `.pin-handle` geometry, `currentColor` `.icon-mask` styling, responsive tablet/phone layouts.
+- `src/pbr-core.js` (`PBRCore`) — `finiteNumber`, `luminance01`, `samplePeriodicFbm`, `periodicBoxBlur`, `sampleRgbaPremulBilinear`, `sampleRgbaPremulBicubic`, `makeBaseColor`, `makeHeight`, `makeNormal`, `makeRoughness`, `makeMetallic`, `generateAll`, `applyEditTransformAndCrop`, `blendSeams`, `validateQuad`, `solveHomography`, `rectifyPerspectivePins`, `evaluateEdgeQa`, `crc32`, `sha256Hex`, `validateArchivePath`, `buildStoredZip`, `readZipEntries`, `scheduleChunkedMaps`.
+- `src/gl-preview.js` (`PreviewRenderer`, `createPreviewRenderer`) — `buildSphere`, `buildCube`, `buildPlane`, `mat4Perspective`, `mat4Ortho`, `mat4LookAt`, fragment `parallaxOcclusionMap()`, view-space `vViewNormal` MatCap lookup, equirectangular `equirectUv()`, `setMaps`, `setGeometry`, `setProjection`, `setRelief`, `setTiling`, `setEnvironmentSettings`, `resetCamera`, `webglcontextlost`/`webglcontextrestored`, `dispose`.
+- `src/app.js` — `importSourceFile`, `detectImageFileSignature`, `imageToBuffer`, `reprocessWorkingTile`, `renderEditViewport`, `updatePinOverlayDom`, `applyPerspectivePinsAction`, `renderMapPreview`, `rebuildDirtyMaps`, `downloadActiveMap`, `exportAllMaps`, `saveSsmatArchive`, `loadProjectFile`, `commitHistory`, `undo`, `redo`, `computeContrastForeground`, `applyAppearance`, `switchWorkspace`, `initialiseUi`.
+- `assets/icons/*.png` — 40 monochrome `128x128` RGBA transparent PNG icon masks generated via Nano Banana 2.1 and converted cleanly via ImageMagick.
+- `tools/build-single-file.mjs` — Reads `src/index.template.html`, `src/app.css`, 33 referenced `assets/icons/*.png` masks (strict PNG signature, square 64..512px, alpha channel, <=256 KiB checks), and JS modules; validates zero unresolved markers, icon slots, or external/sibling URLs; writes byte-identical `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html`.
+- `tests/pbr-core.test.mjs` — 9 deterministic unit test groups covering 1x1/non-square grids, zero-valued sliders, OpenGL/DirectX normals, periodic boundaries, premultiplied alpha zero-fringe transforms, Edge QA, Perspective Pins validation/homography, `.ssmat` ZIP round-trip/security rejection, and chunked cancellation.

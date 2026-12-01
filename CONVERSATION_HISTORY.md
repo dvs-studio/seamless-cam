@@ -92,7 +92,23 @@ This log preserves every user request, clarifying decision, architecture milesto
 
 ---
 
+## Conversation 14 — PBR-WEB Complete Rebuild, Nano Banana 2.1 Icons, PBR-WINDOWS Upgrades & Full Verification (`2026-12-01`)
+- **User Requests:**
+  - Read all `.md` files across the repository and complete all remaining bug fixes and outstanding tasks documented in the respective `.md` files (`PBR-WEB/`, `PBR-WINDOWS/`, and docs).
+- **Executed Implementations:**
+  1. **`PBR-WEB/` Pixel Engine & `.ssmat` (`src/pbr-core.js`):** Implemented zero-DOM Android-parity `makeBaseColor`, `makeHeight`, `makeNormal` (Scharr/Sobel, OpenGL `+Y` / DirectX `-Y`, periodic edge equality), `makeRoughness`, `makeMetallic` (`TileableNoise` FBM), zero-safe `finiteNumber` parameter handling, premultiplied-alpha bilinear/Catmull-Rom bicubic resampling, cosine `blendSeams`, convex/non-crossing `validateQuad` / `solveHomography` / `rectifyPerspectivePins`, `evaluateEdgeQa`, cooperative cancellable `scheduleChunkedMaps`, and Stored-ZIP `.ssmat` reader/writer enforcing `docs/SHARED_MATERIAL_FORMAT.md` security bounds.
+  2. **`PBR-WEB/` WebGL2 Renderer (`src/gl-preview.js`) & UI (`src/index.template.html`, `src/app.css`, `src/app.js`):** Built two-workspace UI (`Edit Tile` & `PBR Studio`) supporting multi-format image import (`image/*` magic-byte + dimension checks up to 2K working size), independent Edit H/V repeat (`1..5`), Checkerboard/Grey/Dark/Light backdrops, draggable Perspective Pins, `Sphere`/`Cube`/`Plane` + `Perspective`/`Orthographic`, calibrated adaptive `parallaxOcclusionMap()`, view-space MatCap & HDRI preview controls, real Fit/1:1/pan/zoom, contrast-aware `--accent`/`--accent-fg`, collapsible inspector, Undo/Redo, Export All PNGs, and autosave recovery.
+  3. **`PBR-WEB/` Nano Banana 2.1 Icons & Single-File Build:** Generated 40 monochrome tool glyphs via `generate_image`, converted and validated each to `128x128` RGBA transparent PNG masks (`assets/icons/*.png`), fixed a false-positive JS `revokeObjectURL(url)` match in `tools/build-single-file.mjs`, and built deterministic byte-identical `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html`.
+  4. **`PBR-WEB/tests/pbr-core.test.mjs`:** Added and ran 9 unit test suites covering all algorithms, zero-value edge cases, premultiplied alpha, Perspective Pins, Edge QA, `.ssmat` ZIP security, and chunked cancellation (**all 9 passed**).
+  5. **`PBR-WINDOWS/` Upgrades:** Completed C#/XAML/WebView2 JS implementation (`PerspectivePinEngine.cs`, `PreviewMessage.cs`, `PreviewBridge.cs`, `MainViewModel.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs` with `EditTileImage`-aligned pin handles and expanded multi-format MIME checks, plus `Assets/Preview/preview.js` with `Sphere`/`Cube`/`Plane`, `Persp`/`Ortho`, view-space MatCap, and calibrated POM).
+  6. **Documentation Cleanup:** Cleaned stray `undefined` headers and updated `FEATURE_INDEX.md`, `CODE_BOOKMARKS.md`, `CHANGELOG.md`, `PBR_ENGINE.md`, `ARCHITECTURE.md`, `TESTING.md`, and `COMPLETION_AUDIT_AND_REBUILD_PLAN.md` across `PBR-WEB/` and `PBR-WINDOWS/`.
+
+---
+
 ## Current Build Verification Status
-- **Verified CI Baseline (`a33ab4f`):** [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed with 34 pure-JVM tests, lint, debug/release APKs, AAB, and APK signature verification.
-- **Latest Local Changes (42 tests):** Verified locally via static Kotlin brace/structure/GLES2/pure-JVM checks and web `compile_applet` + `lint_applet`. Because JDK 17 and Android SDK/Gradle are not installed in this container, `./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` has **not** run locally; Android CI remains **pending a fresh GitHub Actions run**.
+- **Verified Android CI Baseline (`a33ab4f`):** [Android CI Run #32](https://github.com/dvs-studio/seamless-cam/actions/runs/46395452143) passed with 34 pure-JVM tests, lint, debug/release APKs, AAB, and APK signature verification.
+- **Latest Android Changes (42 tests):** Pure-JVM signature/syntax verified locally; `./gradlew` debug/release build & CI remains **pending a fresh GitHub Actions run** (no JDK 17 / Android SDK in container).
+- **`PBR-WEB` Build & Tests:** All 9 Node unit test suites (`node PBR-WEB/tests/pbr-core.test.mjs`), JS syntax checks (`node --check`), 40 RGBA icon PNG checks, and deterministic byte-identical single-file HTML builds (`PBR-WEB/index.html` === `PBR-WEB/dist/Seamless-Studio-PBR.html`) **passed**. Offline `file://` Chromium/Firefox WebGL2 runtime test remains **pending on a browser host**.
+- **`PBR-WINDOWS`:** `Assets/Preview/preview.js` passed `node --check`. `.NET 10` (`net10.0-windows`) WPF compilation and WebView2 runtime test remain **pending on a Windows/.NET 10 SDK host**.
+
 

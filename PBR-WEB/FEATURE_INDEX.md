@@ -1,42 +1,26 @@
-# PBR-WEB feature index — audited status
+# PBR-WEB feature index — verified status
 
-Status labels describe checked-in source, not roadmap language. The app is currently an incomplete starter.
+Status labels distinguish implemented source + executed Node/build verification from external offline `file://` browser GPU checks.
 
-| Feature | Current status | Required work / entry point |
+| Feature | Current status | Verification / Entry point |
 |---|---|---|
-| Local PNG/JPEG/WebP import | Starter implemented | app.js; strengthen memory/orientation handling |
-| Five map generation | Heuristic starter only | pbr-core.js; port full Android semantics |
-| Base Color controls | Incomplete | hue, saturation, lightness, levels, gamma |
-| Normal controls | Incomplete | strength, detail, smoothing, contrast, invert green, +Y/-Y, Sobel/Scharr |
-| Height controls | Incomplete | scale, midpoint, contrast, brightness, levels, detail, smoothing, invert |
-| Roughness controls | Incomplete | base, contrast, fine/large variation, highlight, smoothing/invert |
-| Metallic controls | Incomplete | amount, mask strength, threshold, contrast, variation |
-| Selected 2D map preview | Starter implemented | real zoom/fit/1:1 and checkerboard alpha |
-| Export active map | Starter implemented | all-five export and metadata |
-| Edit workspace | Missing | index template + app.js |
-| Independent U/V tile preview | Missing | Canvas2D viewport, separate state |
-| Alpha-aware crop/transform | Missing | pbr-core.js and Edit UI |
-| Perspective Pins homography | Missing | pbr-core.js + draggable UI |
-| Sphere/Cube/Plane | Sphere only | gl-preview.js |
-| Perspective/Orthographic camera | Perspective only | gl-preview.js |
-| Orbit/pan/zoom | Horizontal rotation only | gl-preview.js |
-| Normal map shader | Missing | gl-preview.js |
-| Height/POM shader | Missing | gl-preview.js |
-| MatCap view-space lookup | Partial/incorrect coordinates | gl-preview.js |
-| HDRI controls and PMREM | Basic panorama lookup only | gl-preview.js |
-| Five themes | CSS tokens exist | complete token application/contrast |
-| Custom accent | Buggy cascade | app.js/app.css |
-| Artwork toggle/opacity | Starter partial | app.css/app.js |
-| Undo/redo | Missing | app.js command history |
-| Safe autosave/recovery | Missing | app.js local fallback/export/import |
-| .ssmat archive | Missing; shared root spec absent | root docs then app.js/file module |
-| Export all maps | Missing | app.js |
-| Progress/cancel/stale state | Missing | app.js + workers |
-| Generated Nano Banana 2.1 icons | Missing; five SVG placeholders exist | ICON_GENERATION_SPEC.md |
-| Inline root index.html | Missing; current file is marker template | build-single-file.mjs |
-| Self-contained dist file | Build script exists; no browser proof | build + offline verification |
-| Deterministic unit tests | Missing | tests/ |
-| Android pixel comparison | Missing | fixture suite |
-| file:// browser/GPU verification | Not recorded | TESTING.md |
-
-Do not change a row to complete until the exact acceptance test has been run and recorded.
+| Local image import (PNG/JPEG/WebP/GIF/BMP/AVIF, signature + dimension bounds) | Implemented | `src/app.js` (`importSourceFile`, `detectImageFileSignature`, `imageToBuffer`) |
+| Five Android-parity PBR generators | Implemented & Node-tested | `src/pbr-core.js` (`makeBaseColor`, `makeHeight`, `makeNormal`, `makeRoughness`, `makeMetallic`) |
+| Zero-valued parameter handling (`saturation: 0`, `metallic: 0`, `heightScale: 0`) | Implemented & Node-tested | `src/pbr-core.js` (`finiteNumber`) + `tests/pbr-core.test.mjs` |
+| Normal +Y (OpenGL) / -Y (DirectX) & Scharr / Sobel + periodic edges | Implemented & Node-tested | `src/pbr-core.js` (`makeNormal`) + `tests/pbr-core.test.mjs` |
+| Selected 2D map preview with real Fit / 1:1 / drag-pan / wheel-zoom | Implemented | `src/app.js` (`renderMapPreview`) |
+| Active map PNG export & Export All 5 channel PNGs | Implemented | `src/app.js` (`downloadActiveMap`, `exportAllMaps`) |
+| Edit workspace (Crop, Transform, Seam Blend, Edge QA, Before/After, Fit/1:1) | Implemented & Node-tested | `src/index.template.html` + `src/app.js` (`reprocessWorkingTile`) |
+| Independent Edit H (U/X) & V (V/Y) repeat preview (all 4 combos, `1..5` tiles) | Implemented | `src/app.js` (`renderEditViewport`) — decoupled from PBR UV tiling |
+| Premultiplied-alpha crop / rotate / seam blend & Checkerboard/Grey/Dark/Light backdrops | Implemented & Node-tested | `src/pbr-core.js` (`sampleRgbaPremulBilinear`, `sampleRgbaPremulBicubic`) |
+| Four-corner Perspective Pins + convex validator + 3×3 homography rectifier | Implemented & Node-tested | `src/pbr-core.js` (`validateQuad`, `solveHomography`, `rectifyPerspectivePins`) + `src/app.js` |
+| Sphere / Cube / Plane meshes + Perspective / Orthographic camera + FOV + orbit/pan/zoom | Implemented (syntax checked) | `src/gl-preview.js` (`buildSphere`, `buildCube`, `buildPlane`) |
+| Tangent-space normal mapping & calibrated adaptive POM relief (`parallaxOcclusionMap`) | Implemented (shader source checked) | `src/gl-preview.js` (`parallaxOcclusionMap`) |
+| View-space MatCap & HDRI equirectangular controls (explicitly labeled preview-only) | Implemented | `src/gl-preview.js` (`uMode == 1`, `uMode == 2`) |
+| Five themes + contrast-aware custom accent + artwork opacity + N-panel collapse + layout presets | Implemented | `src/app.css` + `src/app.js` (`applyAppearance`, `computeContrastForeground`) |
+| Undo / Redo command stack + `Ctrl+Z`/`Ctrl+Y` + autosave/recovery banner | Implemented | `src/app.js` (`commitHistory`, `undo`, `redo`, `saveAutosaveDraft`) |
+| `.ssmat` Stored-ZIP export/import matching `docs/SHARED_MATERIAL_FORMAT.md` | Implemented & Node-tested | `src/pbr-core.js` (`buildStoredZip`, `readZipEntries`) + `tests/pbr-core.test.mjs` |
+| Cooperative chunked map scheduler + progress banner + cancellation | Implemented & Node-tested | `src/pbr-core.js` (`scheduleChunkedMaps`) + `tests/pbr-core.test.mjs` |
+| 40 generated monochrome RGBA transparent PNG icons (`assets/icons/*.png`) | Generated, converted & PNG-verified | `assets/icons/*.png` (`128x128` RGBA, 0 border alpha) |
+| Deterministic single-file HTML delivery (root `index.html` === `dist/Seamless-Studio-PBR.html`) | Built & hash-verified | `tools/build-single-file.mjs` (`sha256sum` byte-identical) |
+| Offline `file://` Chromium & Firefox GPU/POM visual verification | Pending external browser run | Headless Linux container lacks Chromium/Firefox & GPU context |

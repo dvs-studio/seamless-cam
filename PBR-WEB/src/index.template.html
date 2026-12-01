@@ -7,103 +7,381 @@
   <title>Seamless Studio · PBR Material Editor</title>
   <!-- SINGLE_FILE_STYLES -->
 </head>
-<body data-theme="graphite" data-artwork="on">
+<body data-theme="graphite" data-artwork="on" data-workspace="pbr">
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">SS</span>
-        <span class="brand-copy"><strong>Seamless Studio</strong><small>PBR MATERIAL EDITOR</small></span>
+        <span class="brand-copy">
+          <strong>Seamless Studio</strong>
+          <small>OFFLINE PBR WORKSTATION</small>
+        </span>
       </div>
+
+      <nav class="workspace-switch" role="tablist" aria-label="Editor workspaces">
+        <button class="workspace-tab" role="tab" id="tabWorkspaceEdit" data-workspace-tab="edit" aria-selected="false">
+          <span data-icon-slot="crop"></span> Edit Tile
+        </button>
+        <button class="workspace-tab active" role="tab" id="tabWorkspacePbr" data-workspace-tab="pbr" aria-selected="true">
+          <span data-icon-slot="sphere"></span> PBR Studio
+        </button>
+      </nav>
+
       <div class="toolbar">
-        <input id="sourceFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-        <label class="button primary" for="sourceFile"><span data-icon-slot="open"></span> Open texture</label>
-        <button class="button" id="saveSession"><span data-icon-slot="save"></span> Save session</button>
-        <button class="button" id="downloadMap"><span data-icon-slot="export"></span> Export map</button>
-        <button class="icon-button" id="appearanceButton" aria-label="Appearance settings" title="Appearance"><span data-icon-slot="palette"></span></button>
+        <input id="sourceFile" type="file" accept="image/*" hidden>
+        <input id="projectFile" type="file" accept=".ssmat,.zip,.json" hidden>
+        <label class="button primary" for="sourceFile" title="Open local PNG, JPEG, WebP, GIF, BMP, or AVIF image"><span data-icon-slot="open"></span> Open image</label>
+        <label class="button" for="projectFile" title="Open saved .ssmat archive or recovery JSON"><span data-icon-slot="folder"></span> Load .ssmat</label>
+        <button class="icon-button" id="undoButton" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><span data-icon-slot="undo"></span></button>
+        <button class="icon-button" id="redoButton" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><span data-icon-slot="redo"></span></button>
+        <button class="button" id="saveSsmatButton" title="Export portable .ssmat ZIP material archive" disabled><span data-icon-slot="save"></span> Save .ssmat</button>
+        <button class="button" id="exportAllButton" title="Export all 5 generated PBR maps" disabled><span data-icon-slot="export"></span> Export all</button>
+        <button class="icon-button" id="appearanceButton" aria-label="Appearance settings" title="Appearance and layout presets"><span data-icon-slot="palette"></span></button>
       </div>
     </header>
 
-    <main class="workspace">
-      <section class="model-stage">
+    <div class="recovery-bar" id="recoveryBar" hidden>
+      <span class="recovery-copy"><span data-icon-slot="warning"></span> <span id="recoveryMessage">Unsaved local draft detected from an earlier session.</span></span>
+      <div class="recovery-actions">
+        <button class="button subtle small" id="restoreDraftButton">Restore draft</button>
+        <button class="button subtle small" id="discardDraftButton">Dismiss</button>
+      </div>
+    </div>
+
+    <!-- EDIT WORKSPACE -->
+    <main class="workspace workspace-edit" id="workspaceEdit" hidden>
+      <section class="edit-stage">
         <div class="stage-heading">
-          <div><span class="eyebrow">LIVE MATERIAL</span><h1>3D Preview</h1></div>
-          <div class="stage-meta"><span class="status-dot"></span><span id="rendererStatus">Initialising preview…</span></div>
+          <div>
+            <span class="eyebrow">PRE-PBR TILE PREPARATION</span>
+            <h1>Edit &amp; Perspective Pins</h1>
+          </div>
+          <div class="stage-meta">
+            <span class="chip" id="editAlphaChip" hidden>RGBA Alpha</span>
+            <span class="chip" id="editQaChip">Edge QA: waiting</span>
+            <button class="button subtle small" id="editBeforeAfterBtn" aria-pressed="false">Before / After</button>
+            <button class="button subtle small" id="editFitBtn"><span data-icon-slot="fit"></span> Fit</button>
+            <button class="button subtle small" id="editOneToOneBtn"><span data-icon-slot="one-to-one"></span> 1:1</button>
+          </div>
         </div>
-        <div class="model-frame">
-          <canvas id="modelCanvas" aria-label="Interactive 3D material preview"></canvas>
-          <div class="model-overlay top-left">SEAMLESS STUDIO · PREVIEW</div>
-          <div class="model-overlay bottom-left">Drag to orbit · scroll to zoom</div>
-          <div class="model-overlay bottom-right" id="modelDimensions">Sphere · Perspective</div>
-          <div class="drop-hint" id="emptyHint">
+
+        <div class="edit-viewport-frame" id="editViewportFrame" data-bg="checker">
+          <canvas id="editCanvas" aria-label="Edit tile and Perspective Pins canvas"></canvas>
+          <div class="pin-overlay" id="pinOverlay" hidden>
+            <svg class="pin-guide-svg" id="pinGuideSvg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+              <polygon id="pinQuadPoly" points="100,100 900,100 900,900 100,900"/>
+              <line x1="500" y1="0" x2="500" y2="1000" class="pin-crosshair"/>
+              <line x1="0" y1="500" x2="1000" y2="500" class="pin-crosshair"/>
+            </svg>
+            <button type="button" class="pin-handle" data-pin="topLeft" aria-label="Top-left perspective pin">TL</button>
+            <button type="button" class="pin-handle" data-pin="topRight" aria-label="Top-right perspective pin">TR</button>
+            <button type="button" class="pin-handle" data-pin="bottomRight" aria-label="Bottom-right perspective pin">BR</button>
+            <button type="button" class="pin-handle" data-pin="bottomLeft" aria-label="Bottom-left perspective pin">BL</button>
+          </div>
+          <div class="model-overlay top-left" id="editOverlayMode">EDIT PREVIEW · 1×1 SINGLE</div>
+          <div class="model-overlay bottom-left" id="editOverlayHint">Drag to pan · scroll to zoom · H/V switches affect preview only</div>
+          <div class="model-overlay bottom-right" id="editOverlaySize">No source image</div>
+          <div class="drop-hint" id="editEmptyHint">
             <span class="empty-mark">SS</span>
-            <strong>Open a texture to begin</strong>
-            <span>PNG · JPEG · WebP · local files only</span>
+            <strong>Open a texture to edit or rectify perspective</strong>
+            <span>PNG (with alpha), JPEG, or WebP · processed locally</span>
             <label class="button primary" for="sourceFile">Choose image</label>
           </div>
         </div>
-        <div class="preview-toolbar">
-          <label class="field compact">Preview mode
-            <select id="previewMode">
-              <option value="studio">Studio lighting</option>
-              <option value="matcap">MatCap</option>
-              <option value="hdri">Equirectangular environment</option>
+
+        <div class="preview-toolbar edit-preview-bar">
+          <label class="check-row compact-check" title="Preview repeating tiles horizontally (does not alter PBR UV tiling)">
+            <input type="checkbox" id="editRepeatH"> Repeat H (U/X)
+          </label>
+          <label class="field compact tiny-num">H tiles
+            <input type="number" id="editTileCountX" min="1" max="5" value="3">
+          </label>
+          <label class="check-row compact-check" title="Preview repeating tiles vertically (does not alter PBR UV tiling)">
+            <input type="checkbox" id="editRepeatV"> Repeat V (V/Y)
+          </label>
+          <label class="field compact tiny-num">V tiles
+            <input type="number" id="editTileCountY" min="1" max="5" value="3">
+          </label>
+          <label class="field compact"><span data-icon-slot="checkerboard"></span> Backdrop
+            <select id="editBackdrop">
+              <option value="checker">Checkerboard</option>
+              <option value="grey">Neutral Grey</option>
+              <option value="dark">Dark Slate</option>
+              <option value="light">Light Porcelain</option>
             </select>
           </label>
-          <label class="field compact fov-field">FOV <output id="fovValue">50°</output>
-            <input id="fovSlider" type="range" min="25" max="85" value="50">
+          <label class="field compact fov-field">Checker scale <output id="editCheckerScaleVal">1.0×</output>
+            <input id="editCheckerScale" type="range" min="0.5" max="3" step="0.25" value="1">
+          </label>
+        </div>
+      </section>
+
+      <aside class="n-panel edit-panel" aria-label="Edit tile and Perspective Pins controls">
+        <div class="panel-heading">
+          <div><span class="eyebrow">TILE PROCESSING</span><h2>Edit Controls</h2></div>
+          <span class="chip" id="editPlanarChip">Non-destructive</span>
+        </div>
+
+        <div class="edit-tool-tabs" role="tablist">
+          <button class="channel-tab active" data-edit-tab="crop" role="tab" aria-selected="true"><span data-icon-slot="crop"></span> Crop &amp; Seam</button>
+          <button class="channel-tab" data-edit-tab="transform" role="tab" aria-selected="false"><span data-icon-slot="transform"></span> Transform</button>
+          <button class="channel-tab" data-edit-tab="pins" role="tab" aria-selected="false"><span data-icon-slot="perspective-pins"></span> Perspective Pins</button>
+        </div>
+
+        <div class="control-list" id="editControlBody">
+          <!-- Crop & Seam panel -->
+          <div class="edit-subpanel" id="editSubCrop">
+            <div class="control-row">
+              <label for="editOutWidth">Output Width</label>
+              <output id="editOutWidthOut">Auto</output>
+              <div class="inline-pair">
+                <input id="editOutWidth" type="number" min="64" max="4096" step="64" value="1024" aria-label="Output width">
+                <span class="muted-sep">×</span>
+                <input id="editOutHeight" type="number" min="64" max="4096" step="64" value="1024" aria-label="Output height">
+              </div>
+            </div>
+            <div class="control-row"><label for="editCropZoom">Crop Zoom</label><output id="editCropZoomVal">1.00×</output><input id="editCropZoom" type="range" min="0.5" max="4" step="0.05" value="1"></div>
+            <div class="control-row"><label for="editCropPanX">Crop Pan X</label><output id="editCropPanXVal">0.00</output><input id="editCropPanX" type="range" min="-1" max="1" step="0.01" value="0"></div>
+            <div class="control-row"><label for="editCropPanY">Crop Pan Y</label><output id="editCropPanYVal">0.00</output><input id="editCropPanY" type="range" min="-1" max="1" step="0.01" value="0"></div>
+            <div class="control-row"><label for="editSeamLevel">Seam Blend Level</label><output id="editSeamLevelVal">0 (Off)</output><input id="editSeamLevel" type="range" min="0" max="5" step="1" value="0"></div>
+            <div class="control-row"><label for="editSeamWidth">Blend Width</label><output id="editSeamWidthVal">0.18</output><input id="editSeamWidth" type="range" min="0.02" max="0.45" step="0.01" value="0.18"></div>
+            <div class="control-row"><label for="editSeamSoftness">Blend Softness</label><output id="editSeamSoftnessVal">0.65</output><input id="editSeamSoftness" type="range" min="0.05" max="1" step="0.05" value="0.65"></div>
+          </div>
+
+          <!-- Transform panel -->
+          <div class="edit-subpanel" id="editSubTransform" hidden>
+            <div class="control-row"><label for="editScale">Scale</label><output id="editScaleVal">1.00×</output><input id="editScale" type="range" min="0.25" max="4" step="0.05" value="1"></div>
+            <div class="control-row"><label for="editRotation">Rotation</label><output id="editRotationVal">0°</output><input id="editRotation" type="range" min="-180" max="180" step="1" value="0"></div>
+            <div class="button-row">
+              <button class="button subtle small" id="editRotMinus90">-90°</button>
+              <button class="button subtle small" id="editRotPlus90">+90°</button>
+              <button class="button subtle small" id="editResetTransform"><span data-icon-slot="reset"></span> Reset</button>
+            </div>
+            <div class="control-row"><label for="editOffsetX">Offset X</label><output id="editOffsetXVal">0.00</output><input id="editOffsetX" type="range" min="-1" max="1" step="0.01" value="0"></div>
+            <div class="control-row"><label for="editOffsetY">Offset Y</label><output id="editOffsetYVal">0.00</output><input id="editOffsetY" type="range" min="-1" max="1" step="0.01" value="0"></div>
+            <label class="field">Border Fill Policy
+              <select id="editFillPolicy">
+                <option value="transparent">Transparent (Preserve Alpha)</option>
+                <option value="clamp">Edge Clamp</option>
+                <option value="wrap">Periodic Wrap</option>
+              </select>
+            </label>
+          </div>
+
+          <!-- Perspective Pins panel -->
+          <div class="edit-subpanel" id="editSubPins" hidden>
+            <p class="dialog-note">Drag TL, TR, BR, and BL pins on the image onto the corners of one flat surface. A 3×3 homography rectifies planar perspective only; it does not fix depth parallax or automatically make edges seamless.</p>
+            <div class="chip warning-chip" id="pinValidationBanner" hidden>Pins must form a convex non-crossing quad.</div>
+            <label class="check-row"><input id="pinTransparentOutside" type="checkbox" checked> Transparent outside quadrilateral</label>
+            <label class="check-row"><input id="pinLockAspect" type="checkbox"> Lock output aspect ratio</label>
+            <div class="control-row">
+              <label for="pinOutWidth">Rectified Output W × H</label>
+              <div class="inline-pair">
+                <input id="pinOutWidth" type="number" min="64" max="4096" step="16" value="1024">
+                <span class="muted-sep">×</span>
+                <input id="pinOutHeight" type="number" min="64" max="4096" step="16" value="1024">
+              </div>
+            </div>
+            <div class="button-row">
+              <button class="button subtle small" id="pinFitButton"><span data-icon-slot="fit"></span> Fit inset</button>
+              <button class="button subtle small" id="pinResetButton"><span data-icon-slot="reset"></span> Reset</button>
+            </div>
+            <div class="button-row">
+              <button class="button subtle" id="pinCancelButton"><span data-icon-slot="cancel"></span> Cancel</button>
+              <button class="button primary" id="pinApplyButton"><span data-icon-slot="apply"></span> Apply Pins</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-footer">
+          <div class="button-row">
+            <button class="button" id="editDownloadPng" disabled><span data-icon-slot="export"></span> Export tile PNG</button>
+            <button class="button primary" id="editSendToPbr" disabled>Use in PBR →</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- PBR WORKSPACE -->
+    <main class="workspace workspace-pbr" id="workspacePbr">
+      <section class="model-stage">
+        <div class="stage-heading">
+          <div>
+            <span class="eyebrow">LIVE MATERIAL</span>
+            <h1>3D Preview</h1>
+          </div>
+          <div class="stage-meta">
+            <span class="status-dot" id="rendererDot"></span>
+            <span id="rendererStatus">Initialising preview…</span>
+          </div>
+        </div>
+
+        <div class="model-frame">
+          <canvas id="modelCanvas" aria-label="Interactive 3D material preview"></canvas>
+          <div class="webgl-fallback" id="webglFallback" hidden>
+            <strong>WebGL2 3D preview is unavailable in this browser</strong>
+            <span>All 2D map generators, channel controls, map previews, .ssmat archives, and PNG exports remain fully active.</span>
+          </div>
+          <div class="model-overlay top-left">SEAMLESS STUDIO · PBR + POM</div>
+          <div class="model-overlay bottom-left">Drag orbit · Shift+drag pan · Scroll zoom</div>
+          <div class="model-overlay bottom-right" id="modelDimensions">Sphere · Perspective · 1×1</div>
+          <div class="drop-hint" id="emptyHint">
+            <span class="empty-mark">SS</span>
+            <strong>Open a texture to begin</strong>
+            <span>PNG (alpha supported) · JPEG · WebP · local files only</span>
+            <label class="button primary" for="sourceFile">Choose image</label>
+          </div>
+        </div>
+
+        <div class="preview-toolbar">
+          <div class="segmented-group" role="group" aria-label="Preview geometry">
+            <button class="button subtle small active" data-geo="sphere" aria-pressed="true"><span data-icon-slot="sphere"></span> Sphere</button>
+            <button class="button subtle small" data-geo="cube" aria-pressed="false"><span data-icon-slot="cube"></span> Cube</button>
+            <button class="button subtle small" data-geo="plane" aria-pressed="false"><span data-icon-slot="plane"></span> Plane</button>
+          </div>
+          <div class="segmented-group" role="group" aria-label="Projection">
+            <button class="button subtle small active" data-proj="perspective" aria-pressed="true"><span data-icon-slot="perspective"></span> Persp</button>
+            <button class="button subtle small" data-proj="orthographic" aria-pressed="false"><span data-icon-slot="orthographic"></span> Ortho</button>
+          </div>
+          <label class="field compact"><span data-icon-slot="lighting"></span> Lighting
+            <select id="previewMode">
+              <option value="studio">Studio 3-Point</option>
+              <option value="matcap">MatCap (View-space)</option>
+              <option value="hdri">HDRI (Unprefiltered preview)</option>
+            </select>
+          </label>
+          <label class="field compact fov-field">FOV <output id="fovValue">48°</output>
+            <input id="fovSlider" type="range" min="20" max="85" value="48">
+          </label>
+          <label class="field compact tiny-num">Tile UV
+            <select id="pbrUvTiling">
+              <option value="1">1×1</option>
+              <option value="2">2×2</option>
+              <option value="3">3×3</option>
+              <option value="4">4×4</option>
+            </select>
           </label>
           <input id="matcapFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-          <label class="button subtle" for="matcapFile">Load MatCap</label>
+          <label class="button subtle small" for="matcapFile"><span data-icon-slot="matcap"></span> MatCap</label>
           <input id="hdriFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-          <label class="button subtle" for="hdriFile">Load environment</label>
-          <button class="button subtle" id="resetCamera">Reset view</button>
+          <label class="button subtle small" for="hdriFile"><span data-icon-slot="environment"></span> HDRI</label>
+          <button class="button subtle small" id="resetCamera"><span data-icon-slot="reset"></span> Reset</button>
+        </div>
+
+        <div class="preview-subbar">
+          <div class="pom-strip" title="Parallax Occlusion Mapping shifts texture lookups in view space; it does not modify mesh silhouette or CPU Height pixels.">
+            <span class="subbar-label"><span data-icon-slot="relief"></span> POM Relief</span>
+            <label class="check-row compact-check"><input type="checkbox" id="pomEnabled" checked> Active</label>
+            <label class="field compact fov-field">Depth <output id="pomDepthVal">0.65</output>
+              <input id="pomDepth" type="range" min="0" max="2" step="0.05" value="0.65">
+            </label>
+            <label class="field compact fov-field">Mid <output id="pomMidVal">0.50</output>
+              <input id="pomMidpoint" type="range" min="0.1" max="0.9" step="0.05" value="0.50">
+            </label>
+            <select id="pomQuality" aria-label="POM ray-march quality">
+              <option value="low">Low (6–12)</option>
+              <option value="medium" selected>Med (10–20)</option>
+              <option value="high">High (16–32)</option>
+            </select>
+            <button class="text-button" id="pomResetBtn">Reset relief</button>
+          </div>
+          <div class="env-strip" id="envControlsStrip" hidden>
+            <span class="chip">Preview-only (no PMREM prefilter)</span>
+            <label class="field compact fov-field">Exposure <output id="envExposureVal">0.0</output>
+              <input id="envExposure" type="range" min="-3" max="3" step="0.1" value="0">
+            </label>
+            <label class="field compact fov-field">Rotate <output id="envRotationVal">0°</output>
+              <input id="envRotation" type="range" min="0" max="360" step="5" value="0">
+            </label>
+            <label class="field compact fov-field">Intensity <output id="envIntensityVal">1.0</output>
+              <input id="envIntensity" type="range" min="0.1" max="2.5" step="0.1" value="1">
+            </label>
+          </div>
         </div>
       </section>
 
       <aside class="n-panel" id="nPanel" aria-label="PBR map controls">
         <div class="panel-heading">
-          <div><span class="eyebrow">MATERIAL CHANNELS</span><h2>PBR Controls</h2></div>
-          <button class="icon-button panel-collapse" id="panelToggle" aria-label="Collapse or expand PBR controls"><span data-icon-slot="chevron"></span></button>
-        </div>
-        <div class="channel-tabs" role="tablist" aria-label="PBR channels">
-          <button class="channel-tab active" role="tab" aria-selected="true" data-channel="baseColor">Base Color</button>
-          <button class="channel-tab" role="tab" aria-selected="false" data-channel="normal">Normal</button>
-          <button class="channel-tab" role="tab" aria-selected="false" data-channel="height">Height</button>
-          <button class="channel-tab" role="tab" aria-selected="false" data-channel="roughness">Roughness</button>
-          <button class="channel-tab" role="tab" aria-selected="false" data-channel="metallic">Metallic</button>
-        </div>
-        <section class="map-preview-section">
-          <div class="section-heading"><span>2D MAP PREVIEW</span><span id="mapDimensions">No image</span></div>
-          <div class="map-preview-frame">
-            <canvas id="mapCanvas" width="512" height="512" aria-label="Selected PBR map preview"></canvas>
-            <div class="map-empty" id="mapEmpty">Your selected texture map appears here</div>
+          <div>
+            <span class="eyebrow">MATERIAL CHANNELS</span>
+            <h2>PBR Controls</h2>
           </div>
-          <div class="map-preview-actions">
-            <span id="mapChannelName">Base Color</span>
-            <button class="text-button" id="fitMap">Fit preview</button>
-            <button class="text-button" id="oneToOne">1:1</button>
-          </div>
-        </section>
-        <div class="control-heading"><div><span class="eyebrow">SELECTED CHANNEL</span><h3 id="activeChannelTitle">Base Color</h3></div><span class="chip" id="channelState">Waiting</span></div>
-        <div class="control-list" id="controlList">
-          <p class="empty-controls">Open a source image to activate the PBR controls.</p>
+          <button class="icon-button panel-collapse" id="panelToggle" aria-expanded="true" aria-label="Collapse or expand PBR controls"><span data-icon-slot="chevron"></span></button>
         </div>
-        <div class="panel-footer">
-          <span id="sourceInfo">No source loaded</span>
-          <button class="button primary full" id="generateMaps" disabled>Generate maps</button>
+
+        <div class="panel-body" id="nPanelBody">
+          <div class="channel-tabs" role="tablist" aria-label="PBR channels">
+            <button class="channel-tab active" role="tab" aria-selected="true" data-channel="baseColor"><span data-icon-slot="base-color"></span> Base Color</button>
+            <button class="channel-tab" role="tab" aria-selected="false" data-channel="normal"><span data-icon-slot="normal"></span> Normal</button>
+            <button class="channel-tab" role="tab" aria-selected="false" data-channel="height"><span data-icon-slot="height"></span> Height</button>
+            <button class="channel-tab" role="tab" aria-selected="false" data-channel="roughness"><span data-icon-slot="roughness"></span> Roughness</button>
+            <button class="channel-tab" role="tab" aria-selected="false" data-channel="metallic"><span data-icon-slot="metallic"></span> Metallic</button>
+          </div>
+
+          <section class="map-preview-section">
+            <div class="section-heading">
+              <span>2D MAP PREVIEW</span>
+              <span id="mapColorSpace">sRGB</span>
+              <span id="mapDimensions">No image</span>
+            </div>
+            <div class="map-preview-frame" id="mapPreviewFrame">
+              <canvas id="mapCanvas" width="512" height="512" aria-label="Selected PBR map preview"></canvas>
+              <div class="map-empty" id="mapEmpty">Your selected texture map appears here</div>
+            </div>
+            <div class="map-preview-actions">
+              <span id="mapChannelName">Base Color</span>
+              <div class="map-zoom-actions">
+                <span id="mapZoomReadout">Fit</span>
+                <button class="text-button" id="fitMap"><span data-icon-slot="fit"></span> Fit</button>
+                <button class="text-button" id="oneToOne"><span data-icon-slot="one-to-one"></span> 1:1</button>
+                <button class="text-button" id="downloadMap"><span data-icon-slot="export"></span> PNG</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="control-heading">
+            <div>
+              <span class="eyebrow">SELECTED CHANNEL</span>
+              <h3 id="activeChannelTitle">Base Color</h3>
+            </div>
+            <div class="control-head-actions">
+              <button class="text-button" id="resetChannelBtn">Reset tab</button>
+              <span class="chip" id="channelState">Waiting</span>
+            </div>
+          </div>
+
+          <div class="progress-banner" id="progressBanner" hidden>
+            <span id="progressText">Generating maps…</span>
+            <button class="text-button" id="cancelGenBtn">Cancel</button>
+          </div>
+
+          <div class="control-list" id="controlList">
+            <p class="empty-controls">Open a source image to activate the PBR controls.</p>
+          </div>
+
+          <div class="panel-footer">
+            <span id="sourceInfo">No source loaded</span>
+            <button class="button primary full" id="generateMaps" disabled>Regenerate all 5 maps</button>
+          </div>
         </div>
       </aside>
     </main>
 
     <footer class="statusbar">
       <span id="statusMessage">Ready · offline workspace</span>
-      <span>LOCAL PROCESSING ONLY</span>
+      <span>LOCAL PROCESSING ONLY · NO NETWORK UPLOAD</span>
     </footer>
   </div>
 
   <dialog id="appearanceDialog" class="appearance-dialog">
     <form method="dialog">
-      <div class="dialog-heading"><div><span class="eyebrow">WORKSPACE PERSONALISATION</span><h2>Appearance</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">WORKSPACE PERSONALISATION</span>
+          <h2>Appearance &amp; Presets</h2>
+        </div>
+        <button class="icon-button" value="cancel" aria-label="Close"><span data-icon-slot="close"></span></button>
+      </div>
       <label class="field">Material theme
         <select id="themeSelect">
           <option value="graphite">Graphite Studio</option>
@@ -113,13 +391,24 @@
           <option value="porcelain">Porcelain Light</option>
         </select>
       </label>
+      <label class="field">Workspace preset
+        <select id="workspacePreset">
+          <option value="balanced">Balanced Studio (Default)</option>
+          <option value="wide-preview">Wide 3D Viewport</option>
+          <option value="inspector-focus">Wide Channel Inspector</option>
+        </select>
+      </label>
       <label class="check-row"><input id="artworkToggle" type="checkbox" checked> Interface artwork skin</label>
       <label class="field">Artwork opacity <output id="artworkOpacityValue">14%</output>
         <input id="artworkOpacity" type="range" min="2" max="28" value="14">
       </label>
-      <label class="field">Accent colour <input id="accentPicker" type="color" value="#38bdf8"></label>
-      <p class="dialog-note">Text contrast follows the selected material theme. Artwork is decorative and stays behind the editor surfaces.</p>
-      <div class="dialog-actions"><button class="button" value="cancel">Cancel</button><button class="button primary" id="applyAppearance" value="default">Apply</button></div>
+      <label class="check-row"><input id="customAccentToggle" type="checkbox"> Override theme accent colour</label>
+      <label class="field">Custom accent colour <input id="accentPicker" type="color" value="#38bdf8"></label>
+      <p class="dialog-note">Custom accent foreground contrast is calculated automatically. Artwork stays purely decorative behind editor panels.</p>
+      <div class="dialog-actions">
+        <button class="button" value="cancel">Cancel</button>
+        <button class="button primary" id="applyAppearance" value="default">Apply</button>
+      </div>
     </form>
   </dialog>
 
