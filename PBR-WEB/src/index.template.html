@@ -28,7 +28,7 @@
       </nav>
 
       <div class="toolbar">
-        <input id="sourceFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" hidden>
+        <input id="sourceFile" class="native-image-input" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif" aria-label="Choose a local texture image" tabindex="-1">
         <input id="projectFile" type="file" accept=".ssmat,.zip,.json" hidden>
         <button type="button" class="button primary" title="Open local PNG, JPEG, WebP, GIF, BMP, or AVIF image" data-open-image><span data-icon-slot="open"></span> Open image</button>
         <label class="button" for="projectFile" title="Open saved .ssmat archive or recovery JSON"><span data-icon-slot="folder"></span> Load .ssmat</label>
