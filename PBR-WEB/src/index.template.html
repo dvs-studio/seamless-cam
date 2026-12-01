@@ -261,10 +261,10 @@
               <option value="4">4×4</option>
             </select>
           </label>
-          <input id="matcapFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-          <label class="button subtle small" for="matcapFile"><span data-icon-slot="matcap"></span> MatCap</label>
-          <input id="hdriFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-          <label class="button subtle small" for="hdriFile"><span data-icon-slot="environment"></span> HDRI</label>
+          <input id="matcapFile" class="native-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" aria-label="Choose a MatCap image" tabindex="-1">
+          <button type="button" class="button subtle small" id="openMatcapButton"><span data-icon-slot="matcap"></span> Load MatCap</button>
+          <input id="hdriFile" class="native-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" aria-label="Choose an equirectangular HDRI image" tabindex="-1">
+          <button type="button" class="button subtle small" id="openHdriButton"><span data-icon-slot="environment"></span> Load HDRI</button>
           <button class="button subtle small" id="resetCamera"><span data-icon-slot="reset"></span> Reset</button>
         </div>
 
