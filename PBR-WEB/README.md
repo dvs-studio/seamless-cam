@@ -27,3 +27,7 @@ See COMPLETION_AUDIT_AND_REBUILD_PLAN.md for the source-audited gap list and pha
 ## Privacy and offline behaviour
 
 No remote scripts, fonts, services, analytics, ads, telemetry or image uploads. All selected files remain local; all exports are explicit user actions. PBR-WEB has no GitHub Actions workflow.
+
+## Current release caveat (2026-12-02)
+
+The committed standalone HTML copies are byte-identical, but a repository inspection found that they currently contain no embedded icon masks even though the editable template references 42 icon slots and the PNG source assets are present. Rebuild the outputs with `node PBR-WEB/tools/build-single-file.mjs` and verify the icon masks before treating either HTML file as release-ready. Desktop browser and Android picker acceptance tests also remain pending; source wiring alone is not device verification.
