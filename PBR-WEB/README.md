@@ -2,6 +2,10 @@
 
 PBR-WEB is an independent offline-first material editor. The checked-in app is an incomplete starter prototype; do not treat the existing five-tab page as the finished product.
 
+## Local texture import
+
+Use **Open image** in the toolbar or **Choose image** in either empty preview. Desktop users can drag an image into either preview viewport. Android uses the same buttons to open the native image/document picker. Inputs are signature-checked PNG, JPEG, WebP, GIF, BMP and AVIF; decoding support for newer formats depends on the browser. Images are processed locally and are not uploaded.
+
 ## Run after completion
 
 Open PBR-WEB/index.html directly with file://, or open PBR-WEB/dist/Seamless-Studio-PBR.html. Rebuild both from editable sources using:
