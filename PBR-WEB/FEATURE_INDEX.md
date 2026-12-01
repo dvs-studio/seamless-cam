@@ -39,3 +39,12 @@ Status labels distinguish implemented source + executed Node/build verification 
 - The two generated HTML files are byte-identical and contain no unresolved icon-slot markers, but their icon artwork was omitted from the generated copies. The original `assets/icons/*.png` files and `tools/build-single-file.mjs` remain present.
 - Therefore, the current committed standalone outputs must **not** be described as having the complete generated icon set. Rebuild both outputs from a clean checkout with the canonical builder and verify the embedded icon count before release.
 - This is a packaging/release blocker; it does not mean the source PNG artwork was deleted. Browser/device import verification also remains pending.
+
+## Native image picker repair — 2026-12-02
+- Replaced the HTML `hidden` file input with a visually-hidden/off-screen input. It remains programmatically activatable in mobile browsers that reject picker activation on `display:none` / hidden controls.
+- The Open image and both Choose image buttons now call `showPicker()` when available, with a synchronous `input.click()` fallback for Safari and other browsers.
+- Broadened the native picker filter to `image/*` plus common explicit extensions so Android gallery and document-provider apps can offer supported image types.
+- Captures the selected File before clearing the input, allowing the same image to be selected repeatedly. Adds a picker-cancel status message.
+- Image decoding now falls back to `createImageBitmap()` when HTMLImageElement decoding fails, and closes ImageBitmap resources after conversion.
+- Applied the repair to editable source, template, CSS, root standalone `index.html`, and `dist/Seamless-Studio-PBR.html`. Root and dist outputs were re-fetched and verified byte-identical.
+- Static repository verification passed for picker wiring, fallback decoder, non-hidden input and identical standalone outputs. Real desktop browser and Android device acceptance testing remains outstanding; do not claim device testing has passed.
