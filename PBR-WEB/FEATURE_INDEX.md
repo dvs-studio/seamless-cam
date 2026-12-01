@@ -24,3 +24,11 @@ Status labels distinguish implemented source + executed Node/build verification 
 | 40 generated monochrome RGBA transparent PNG icons (`assets/icons/*.png`) | Generated, converted & PNG-verified | `assets/icons/*.png` (`128x128` RGBA, 0 border alpha) |
 | Deterministic single-file HTML delivery (root `index.html` === `dist/Seamless-Studio-PBR.html`) | Built & hash-verified | `tools/build-single-file.mjs` (`sha256sum` byte-identical) |
 | Offline `file://` Chromium & Firefox GPU/POM visual verification | Pending external browser run | Headless Linux container lacks Chromium/Firefox & GPU context |
+
+## Texture import & cross-device input (2026-12-01)
+- Desktop drag-and-drop from Explorer/Finder into either PBR model viewport or Edit Tile viewport: implemented in `src/app.js` (`bindImageImportEvents`).
+- Explicit Open image / Choose image buttons activate the same native file input: desktop and Android/iOS browser picker path.
+- Re-selecting the same file works because the input value is cleared before selection.
+- Dropped files are handled locally; browser navigation is prevented. Multiple drops import the first image only with a status message.
+- Signature-checked inputs: PNG, JPEG, WebP, GIF, BMP and AVIF. Mobile picker availability and codec decoding depend on device/browser.
+- Source wiring inspected; browser/device interaction still requires manual acceptance testing.
