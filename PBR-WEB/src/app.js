@@ -330,7 +330,7 @@
     });
     document.querySelectorAll("[data-open-image]").forEach(button => button.addEventListener("click", openImagePicker));
 
-    const dropTargets = [$("modelFrame"), $("editViewportFrame")].filter(Boolean);
+    const dropTargets = [document.querySelector(".model-frame"), $("editViewportFrame")].filter(Boolean);
     dropTargets.forEach(target => {
       target.addEventListener("dragenter", event => {
         if (!hasDraggedFiles(event)) return;
