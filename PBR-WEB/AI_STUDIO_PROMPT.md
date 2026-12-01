@@ -1,68 +1,92 @@
-# Google AI Studio implementation prompt — PBR-WEB only
+# Google AI Studio / coding-agent prompt — complete PBR-WEB from the incomplete starter
 
-Act as a senior graphics engineer and offline-first web application architect. Continue the independent Seamless Studio PBR editor in `PBR-WEB/` only.
+Act as a senior graphics engineer, browser image-processing engineer and offline-first application architect. Complete the real Seamless Studio PBR editor in PBR-WEB. The current starter app is incomplete. Do not simply restyle it, clone the small prototype, or return a screenshot/mock-up.
 
-## Non-negotiable project boundary
-Read `PBR-WEB/AGENTS.md`, `PROJECT_MAP.md`, `ARCHITECTURE.md`, `FEATURE_INDEX.md`, `CODE_BOOKMARKS.md`, `PBR_ENGINE.md`, `UI_UX_GUIDE.md`, `FILE_FORMATS.md`, `OFFLINE_COMPATIBILITY.md`, `SINGLE_FILE_BUILD.md`, `TESTING.md` and `SECURITY.md` first. Also read root `docs/PROJECT_BOUNDARIES.md`, `docs/CROSS_PLATFORM_PBR_SPEC.md`, `docs/SHARED_MATERIAL_FORMAT.md` and `docs/PBR_FEATURE_EXTRACTION.md`.
+## Read first
+Read PBR-WEB/AGENTS.md, COMPLETION_AUDIT_AND_REBUILD_PLAN.md, ICON_GENERATION_SPEC.md, ARCHITECTURE.md, FEATURE_INDEX.md, CODE_BOOKMARKS.md, PBR_ENGINE.md, UI_UX_GUIDE.md, FILE_FORMATS.md, OFFLINE_COMPATIBILITY.md, SINGLE_FILE_BUILD.md, TESTING.md and SECURITY.md. Then read root AGENTS.md, docs/PROJECT_BOUNDARIES.md, docs/CROSS_PLATFORM_PBR_SPEC.md, docs/PBR_FEATURE_EXTRACTION.md and docs/DISPLACEMENT_AND_TILE_EDITING_SPEC.md.
 
-Do not modify Android `app/`, root Gradle files, PBR-WINDOWS, root `src/`, root `package.json` or any other project. Do not create a GitHub Actions workflow. This Web application is developed directly in PBR-WEB and must not be used as a runtime dependency by Windows.
+The root shared .ssmat specification is referenced by older notes but absent from the current tree. Create the shared archive contract before implementing .ssmat. Do not invent incompatible Web-only archive semantics.
 
-## Product goal
-Complete an independent offline PBR editor with a polished Material-inspired interface, local image processing and a real 3D material viewport. The final deliverable is one self-contained `PBR-WEB/dist/Seamless-Studio-PBR.html` that opens from `file://` without a server or internet connection. Keep editable source code in PBR-WEB.
+## Product boundary
+Work only in PBR-WEB and root shared-format documentation. Do not change Android, PBR-WINDOWS, root React/Vite, root Gradle or unrelated applications. Do not create GitHub Actions for PBR-WEB.
 
-## Technology constraints
-- Plain HTML, CSS and JavaScript. Use WebGL2 for 3D preview and Canvas2D for pixel/map previews.
-- No React build, CDN, npm runtime dependency, remote JS, remote CSS, external fonts, analytics, ads or telemetry.
-- The only build helper should use Node built-ins to inline local CSS, JS and trusted SVG icons.
-- Use classic inline scripts in final output. Do not rely on file-origin ES modules or fetch of sibling assets.
-- Provide a useful 2D-only fallback if WebGL2 is missing.
+## Non-negotiable final delivery
+The previous Web delivery was incomplete because root index.html remained a marker template and only dist output was inlined. Correct this.
+- Maintain editable HTML template at PBR-WEB/src/index.template.html.
+- Maintain editable CSS/JS modules in PBR-WEB/src/.
+- Generate fully functional PBR-WEB/index.html with entire CSS embedded in a style element and all JavaScript embedded in classic inline script tags.
+- Also generate dist/Seamless-Studio-PBR.html with the same contents.
+- Embed every referenced generated icon PNG into the HTML as inline data-URI CSS mask. No local sibling assets may be needed at runtime.
+- Root index.html must open directly by file:// when copied by itself to another folder, with network disabled.
+- Do not claim completion while root index is a template or while a button/tab/slider is inert.
 
-## Required main workspace
-- Top action bar: open source, save session/project, export selected map, themes and appearance.
-- Dominant central 3D preview with geometry, camera, lighting and material settings.
-- N-panel with five tabs: Base Color, Normal, Height, Roughness and Metallic.
-- The selected tab has its own centred, aspect-fit 2D preview above that channel's controls.
-- When tabs do not fit, horizontal scrolling keeps all accessible and the selected tab visible.
-- Compact screens use a bottom controls drawer; wider windows use a right panel. Keep phone usability and keyboard operation.
-- Include pixel dimensions, progress/stale status, reset, Fit, 1:1, and clear error/empty state.
+## Icons — use Nano Banana 2.1
+Generate the complete icon family described in ICON_GENERATION_SPEC.md. Create a master style reference and generate each icon individually with it. Use transparent RGBA PNG, one monochrome glyph, consistent stroke/scale/negative space, no text, no background tile and no shadow. Verify alpha and optimize production files. Do not substitute emoji, icon fonts, hand-authored SVG or Unicode symbols. Use icon names from the specification and ensure every referenced slot has a matching PNG.
 
-## Extract exact Android control semantics
-Read the PBR control groups in Android `PbrScreen.kt`, state update methods in `StudioViewModel.kt`, map generators under `processing/pbr/`, renderer `PbrMaterialRenderer.kt` and writer `MaterialExporter.kt`. The existing controls include:
+## Build a complete two-workspace editor
+
+### Edit workspace
+- Local PNG/JPEG/WebP import, image dimensions and colour information.
+- Non-destructive crop, rotate, scale, pan, zoom and fit.
+- Independent horizontal U/X and vertical V/Y repeat switches with all four combinations.
+- Tile grid preview drawn in viewport, not by generating a huge repeated bitmap.
+- Alpha-preserving PNG pipeline, checkerboard/solid background choices and correct compositing.
+- Four-corner Perspective Pins tool with TL/TR/BR/BL handles, guides, aspect lock, output dimensions, reset/fit/apply/cancel and undo.
+- Stable homography solve and inverse resampling, alpha-aware reconstruction and validation for convex/non-degenerate quadrilaterals.
+- Perspective correction applies to one planar surface and must not be sold as automatic seamless-edge repair.
+
+### PBR workspace
+- Five tabs: Base Color, Normal, Height, Roughness and Metallic.
+- Selected tab contains its own centred 2D map preview above its controls.
+- Full control groups and semantics from Android PbrScreen.kt and processing classes; do not reduce to three generic sliders.
 - Base Color: hue, saturation, lightness, levels, gamma.
-- Normal: strength, detail, smoothing, contrast, green inversion, OpenGL/DirectX convention, Sobel/Scharr operator.
-- Height: scale, midpoint, contrast, brightness, levels, detail, smoothing and inversion.
-- Roughness: base, contrast, fine/large variation, highlight adjustment, smoothing and inversion.
-- Metallic: amount, mask strength, threshold, contrast and variation.
+- Normal: strength, detail, smoothing, contrast, invert green, OpenGL +Y / DirectX -Y, Sobel / Scharr.
+- Height: scale, midpoint, contrast, brightness, levels, detail, smoothing, invert.
+- Roughness: base, contrast, fine/large variation, highlight adjustment, smoothing/invert.
+- Metallic: amount, mask strength, threshold, contrast, variation.
+- Show output dimensions, generation state, progress, stale/dirty state, reset controls and meaningful errors.
+- Export selected map and all five maps as PNG with correct colour-space and alpha semantics.
 
-Implement channel features with the same meaning and recorded defaults. Do not copy Kotlin source. Port the formulas independently. The current starter generators are heuristic; replace them with documented algorithm ports and compare every map against Android fixtures before claiming parity.
+### 3D preview
+- Sphere, Cube and Plane mesh selector; all have valid UVs/normals and Plane has subdivisions for useful POM preview.
+- Perspective default, Orthographic optional, adjustable FOV, orbit in both axes, pan, zoom and reset.
+- GGX/Fresnel preview uses all five maps. Current shader omits Normal and Height and is incomplete.
+- Implement tangent-space normal mapping and visible POM relief. Test with high-contrast height image on Plane at an oblique angle. Zero relief must match baseline.
+- POM is texture-space parallax and does not change silhouette. Keep preview sample quality separate from map/export resolution.
+- MatCap is a view-space normal lookup and stylised reflection mode.
+- HDRI is a separate equirectangular environment mode with exposure, rotation and intensity. Add prefiltered roughness mips/PMREM before claiming full roughness-aware IBL; otherwise label preview-only.
+- Handle WebGL2 unavailable, shader compile failure, context loss/restoration, resize, hidden tab, image replacement and full GPU cleanup. 2D workflow remains usable without WebGL2.
 
-## Renderer requirements
-- Perspective default and Orthographic option; adjustable FOV in perspective mode.
-- Cube, Sphere and Plane geometry, interactive orbit, zoom and reset.
-- GGX/Fresnel-based base material preview with independent camera and preview settings.
-- Studio lighting preset always available.
-- MatCap uses a separate locally selected image and view-space normal lookup. It is a stylised view-dependent appearance mode, not HDRI.
-- Equirectangular HDRI is a separate optional local environment mode. Aim for 2:1 lat-long image input and add exposure/rotation/intensity.
-- Implement roughness-aware prefiltered environment mips/PMREM before calling HDRI physically based. Until then, label single-panorama lookups as preview-only.
-- Switching camera, MatCap, HDRI or lighting must not regenerate map pixels.
-- Handle WebGL2 context loss/restoration and dispose GPU textures and ImageBitmap resources.
+### Appearance and interaction
+- Graphite Studio, Midnight Blue, Emerald Material, Bronze Atelier and Porcelain Light.
+- Complete colour tokens, optional artwork skin toggle/opacity and editable accent.
+- Fix accent cascade so custom accent wins over theme declarations; compute readable foreground contrast.
+- Wide layout: right N-panel. Phone layout: expandable bottom drawer. Channel tabs scroll horizontally.
+- Semantic accessible controls, keyboard focus, reduced motion, adequate touch sizes and no dead buttons.
+- Implement real Fit and 1:1 zoom; do not wire both to same redraw function.
 
-## Five appearance themes
-Graphite Studio (default), Midnight Blue, Emerald Material, Bronze Atelier and Porcelain Light. Define complete token sets for background, surface, elevated surface, borders, accent, secondary accent, text, muted text, warning and success. Add optional interface artwork on/off with opacity and custom accent controls. When artwork is off, use pure solid theme surfaces. Derive text on accent from luminance; do not assume white is always readable.
+### Material project and recovery
+- Create missing root shared .ssmat format specification first.
+- Implement secure versioned ZIP import/export with manifest, five relative map paths, dimensions, colour-space metadata, normal convention, checksums, settings, preview state and optional MatCap/HDRI assets.
+- Reject path traversal, absolute paths, duplicate names, symlinks, excessive entries, huge expanded size, suspicious compression ratios, bad hashes and extreme image dimensions.
+- Unknown required major version fails clearly; unknown optional metadata is preserved.
+- Implement command-based undo/redo, grouped slider drags, bounded memory and safe autosave/recovery. Storage on file:// is optional only; explicit local project save/restore must work.
 
-## Material document
-Implement the versioned .ssmat ZIP package exactly against root `docs/SHARED_MATERIAL_FORMAT.md`: manifest, relative map paths, colour-space metadata, normal convention, checksums, preview state and optional MatCap/HDRI file. Reject traversal, absolute paths, duplicate entries, symlinks, huge expanded data, extreme compression ratios and invalid image dimensions. Unknown required major versions must fail clearly; preserve unknown optional metadata where possible.
+## Engineering rules
+- Plain HTML/CSS/JavaScript, Canvas2D and WebGL2; no React build and no npm runtime.
+- No remote scripts/styles/fonts/CDNs, network APIs, analytics, telemetry, ads or background uploads.
+- Use workers or chunked processing for large images. Keep pixel functions deterministic and independent from DOM.
+- Zero is a valid slider value; do not use truthiness defaults that silently replace zero.
+- Keep material data separate from camera/lighting/display state.
+- Release object URLs, ImageBitmap, canvases, GPU textures, buffers and programs when replaced or disposed.
+- Treat user images and archives as untrusted inputs.
 
-## Edit history and recovery
-Implement command-based undo/redo with grouped slider gestures and bounded memory. Keep preview-only changes out of map history. Implement safe autosave using explicit local browser storage when supported, but never rely on localStorage on file:// as the only save; provide explicit project/session download and recovery fallback. Preserve source dimensions/colour data and avoid multiple full-res copies.
-
-## Quality gates
-- Deterministic tests for each generator: tiny images, non-square images, alpha, gradients, wrapping, normal convention, high-frequency noise and large dimensions.
-- Compare each generated map with Android fixtures. Record allowed pixel tolerance and algorithm version.
-- Verify generated single HTML contains no unresolved build marker, external URL or missing local icon.
-- Open the exact built HTML by double-clicking/file:// with network disabled.
-- Test WebGL2 absent, context loss, multiple browsers, small phone width, tablet and desktop sizes.
-- Update `FEATURE_INDEX.md`, `CODE_BOOKMARKS.md`, `CHANGELOG.md`, `TESTING.md`, `PBR_ENGINE.md` and all affected docs in this folder.
-
-## Completion report
-Report actual implemented features, parity tests, build result and file:// test result separately. Do not claim HDRI roughness prefiltering, .ssmat round-trip, undo/redo or Android parity until those exact features have been implemented and tested.
+## Tests and completion evidence
+- Unit-test every map generator, homography and alpha-aware resampler.
+- Test 1×1, non-square, transparent, gradient, high-frequency, wrapped-edge and large images.
+- Add Android-generated fixtures and report pixel-difference tolerances; do not claim parity without recorded comparisons.
+- Test POM visually on a high-contrast Plane at an oblique camera.
+- Build root index and dist; assert all CSS/JS/icons are embedded, no markers remain, no external URL exists and no local runtime reference remains.
+- Open both files via file:// with network disabled; test Chromium and Firefox, desktop/tablet/phone, WebGL2 unavailable and context restore.
+- Update AGENTS, feature index, bookmarks, changelog, engine docs and test records.
+- Report implemented, tested, browser-verified and still-missing items separately. Do not claim a feature merely because a prompt or documentation mentions it.

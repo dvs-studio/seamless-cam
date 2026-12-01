@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121417">
+  <title>Seamless Studio · PBR Material Editor</title>
+  <!-- SINGLE_FILE_STYLES -->
+</head>
+<body data-theme="graphite" data-artwork="on">
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">SS</span>
+        <span class="brand-copy"><strong>Seamless Studio</strong><small>PBR MATERIAL EDITOR</small></span>
+      </div>
+      <div class="toolbar">
+        <input id="sourceFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <label class="button primary" for="sourceFile"><span data-icon-slot="open"></span> Open texture</label>
+        <button class="button" id="saveSession"><span data-icon-slot="save"></span> Save session</button>
+        <button class="button" id="downloadMap"><span data-icon-slot="export"></span> Export map</button>
+        <button class="icon-button" id="appearanceButton" aria-label="Appearance settings" title="Appearance"><span data-icon-slot="palette"></span></button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="model-stage">
+        <div class="stage-heading">
+          <div><span class="eyebrow">LIVE MATERIAL</span><h1>3D Preview</h1></div>
+          <div class="stage-meta"><span class="status-dot"></span><span id="rendererStatus">Initialising preview…</span></div>
+        </div>
+        <div class="model-frame">
+          <canvas id="modelCanvas" aria-label="Interactive 3D material preview"></canvas>
+          <div class="model-overlay top-left">SEAMLESS STUDIO · PREVIEW</div>
+          <div class="model-overlay bottom-left">Drag to orbit · scroll to zoom</div>
+          <div class="model-overlay bottom-right" id="modelDimensions">Sphere · Perspective</div>
+          <div class="drop-hint" id="emptyHint">
+            <span class="empty-mark">SS</span>
+            <strong>Open a texture to begin</strong>
+            <span>PNG · JPEG · WebP · local files only</span>
+            <label class="button primary" for="sourceFile">Choose image</label>
+          </div>
+        </div>
+        <div class="preview-toolbar">
+          <label class="field compact">Preview mode
+            <select id="previewMode">
+              <option value="studio">Studio lighting</option>
+              <option value="matcap">MatCap</option>
+              <option value="hdri">Equirectangular environment</option>
+            </select>
+          </label>
+          <label class="field compact fov-field">FOV <output id="fovValue">50°</output>
+            <input id="fovSlider" type="range" min="25" max="85" value="50">
+          </label>
+          <input id="matcapFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+          <label class="button subtle" for="matcapFile">Load MatCap</label>
+          <input id="hdriFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+          <label class="button subtle" for="hdriFile">Load environment</label>
+          <button class="button subtle" id="resetCamera">Reset view</button>
+        </div>
+      </section>
+
+      <aside class="n-panel" id="nPanel" aria-label="PBR map controls">
+        <div class="panel-heading">
+          <div><span class="eyebrow">MATERIAL CHANNELS</span><h2>PBR Controls</h2></div>
+          <button class="icon-button panel-collapse" id="panelToggle" aria-label="Collapse or expand PBR controls"><span data-icon-slot="chevron"></span></button>
+        </div>
+        <div class="channel-tabs" role="tablist" aria-label="PBR channels">
+          <button class="channel-tab active" role="tab" aria-selected="true" data-channel="baseColor">Base Color</button>
+          <button class="channel-tab" role="tab" aria-selected="false" data-channel="normal">Normal</button>
+          <button class="channel-tab" role="tab" aria-selected="false" data-channel="height">Height</button>
+          <button class="channel-tab" role="tab" aria-selected="false" data-channel="roughness">Roughness</button>
+          <button class="channel-tab" role="tab" aria-selected="false" data-channel="metallic">Metallic</button>
+        </div>
+        <section class="map-preview-section">
+          <div class="section-heading"><span>2D MAP PREVIEW</span><span id="mapDimensions">No image</span></div>
+          <div class="map-preview-frame">
+            <canvas id="mapCanvas" width="512" height="512" aria-label="Selected PBR map preview"></canvas>
+            <div class="map-empty" id="mapEmpty">Your selected texture map appears here</div>
+          </div>
+          <div class="map-preview-actions">
+            <span id="mapChannelName">Base Color</span>
+            <button class="text-button" id="fitMap">Fit preview</button>
+            <button class="text-button" id="oneToOne">1:1</button>
+          </div>
+        </section>
+        <div class="control-heading"><div><span class="eyebrow">SELECTED CHANNEL</span><h3 id="activeChannelTitle">Base Color</h3></div><span class="chip" id="channelState">Waiting</span></div>
+        <div class="control-list" id="controlList">
+          <p class="empty-controls">Open a source image to activate the PBR controls.</p>
+        </div>
+        <div class="panel-footer">
+          <span id="sourceInfo">No source loaded</span>
+          <button class="button primary full" id="generateMaps" disabled>Generate maps</button>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span id="statusMessage">Ready · offline workspace</span>
+      <span>LOCAL PROCESSING ONLY</span>
+    </footer>
+  </div>
+
+  <dialog id="appearanceDialog" class="appearance-dialog">
+    <form method="dialog">
+      <div class="dialog-heading"><div><span class="eyebrow">WORKSPACE PERSONALISATION</span><h2>Appearance</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
+      <label class="field">Material theme
+        <select id="themeSelect">
+          <option value="graphite">Graphite Studio</option>
+          <option value="midnight">Midnight Blue</option>
+          <option value="emerald">Emerald Material</option>
+          <option value="bronze">Bronze Atelier</option>
+          <option value="porcelain">Porcelain Light</option>
+        </select>
+      </label>
+      <label class="check-row"><input id="artworkToggle" type="checkbox" checked> Interface artwork skin</label>
+      <label class="field">Artwork opacity <output id="artworkOpacityValue">14%</output>
+        <input id="artworkOpacity" type="range" min="2" max="28" value="14">
+      </label>
+      <label class="field">Accent colour <input id="accentPicker" type="color" value="#38bdf8"></label>
+      <p class="dialog-note">Text contrast follows the selected material theme. Artwork is decorative and stays behind the editor surfaces.</p>
+      <div class="dialog-actions"><button class="button" value="cancel">Cancel</button><button class="button primary" id="applyAppearance" value="default">Apply</button></div>
+    </form>
+  </dialog>
+
+  <!-- SINGLE_FILE_SCRIPT -->
+</body>
+</html>
