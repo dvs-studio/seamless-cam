@@ -10,4 +10,4 @@ undefined
 - Documented confirmed zero-saturation truthiness bug, custom accent cascade bug, fake Fit/1:1 actions, missing collapse styling, synchronous map generation and incomplete WebGL lifecycle.
 - Replaced the Web agent instructions and AI Studio prompt with a source-audited rebuild contract.
 - Added Nano Banana 2.1 icon generation instructions and detailed per-icon visual catalogue.
-- Changed the single-file build contract: final root index.html and dist copy must both be fully self-contained. No source implementation or browser verification is claimed by this documentation update.
+- Changed the single-file build pipeline: tools/build-single-file.mjs now reads src/index.template.html and writes both root index.html and dist/Seamless-Studio-PBR.html with CSS, JavaScript and referenced transparent PNG icon masks embedded. Added CSS mask styling. The application feature set remains incomplete, no Nano Banana icon PNGs have been generated in this change, and the updated builder has not yet been executed or browser-verified.

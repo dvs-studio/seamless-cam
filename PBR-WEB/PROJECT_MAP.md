@@ -14,11 +14,14 @@
 - CHANGELOG.md — product changes.
 - OFFLINE_COMPATIBILITY.md — file:// constraints.
 - SINGLE_FILE_BUILD.md — packaging rules.
-- index.html — editable page structure.
+- src/index.template.html — editable page structure; root index.html is generated standalone output.
 - src/app.css — design tokens and responsive layout.
 - src/app.js — controls, state, import/export and event wiring.
 - src/pbr-core.js — pixel sampling and map generation.
 - src/gl-preview.js — WebGL2 renderer, meshes and GPU textures.
-- assets/icons/ — local SVG icons consumed by the build.
-- tools/build-single-file.mjs — CSS, JavaScript and icon inliner.
-- dist/Seamless-Studio-PBR.html — generated one-file application; do not hand-edit.
+- assets/icons/ — Nano Banana 2.1 generated transparent PNG icon masks embedded by the build.
+- tools/build-single-file.mjs — injects CSS, JavaScript and PNG masks into root index.html and the dist copy.
+- index.html — generated self-contained one-file application; do not hand-edit.
+- dist/Seamless-Studio-PBR.html — identical generated distribution copy; do not hand-edit.
+- COMPLETION_AUDIT_AND_REBUILD_PLAN.md — source-audited gaps and phased completion gates.
+- ICON_GENERATION_SPEC.md — Nano Banana 2.1 icon generation and verification instructions.
