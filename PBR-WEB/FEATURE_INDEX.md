@@ -48,3 +48,11 @@ Status labels distinguish implemented source + executed Node/build verification 
 - Image decoding now falls back to `createImageBitmap()` when HTMLImageElement decoding fails, and closes ImageBitmap resources after conversion.
 - Applied the repair to editable source, template, CSS, root standalone `index.html`, and `dist/Seamless-Studio-PBR.html`. Root and dist outputs were re-fetched and verified byte-identical.
 - Static repository verification passed for picker wiring, fallback decoder, non-hidden input and identical standalone outputs. Real desktop browser and Android device acceptance testing remains outstanding; do not claim device testing has passed.
+
+
+## Preview renderer correction — 2026-12-02
+
+- Sphere mesh triangle winding is outward-facing for exterior rendering with back-face culling.
+- MatCap/HDRI modes fall back to Studio 3-point lighting when their respective local asset has not been loaded.
+- Preview asset controls expose Load MatCap and Load HDRI actions, use native local pickers and validate supported format, size and dimensions. HDRI input is an equirectangular LDR image (PNG/JPEG/WebP/AVIF), recommended 2:1; Radiance `.hdr` decoding and PMREM are not implemented.
+- Root and dist standalone documents contain the updated source payload. Browser/GPU visual validation remains required.
