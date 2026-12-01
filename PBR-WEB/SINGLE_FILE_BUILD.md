@@ -1,19 +1,34 @@
-# Single-file HTML build
+# Single-file HTML build — root index is the deliverable
 
 Run from repository root:
 
     node PBR-WEB/tools/build-single-file.mjs
 
-The script uses Node built-ins only. It reads PBR-WEB/index.html, src/app.css, src/pbr-core.js, src/gl-preview.js, src/app.js and SVG files from assets/icons. It replaces known markers with local content and writes dist/Seamless-Studio-PBR.html.
+## Source and output ownership
+- Editable HTML template: PBR-WEB/src/index.template.html
+- Editable styles: PBR-WEB/src/app.css
+- Editable pixel processing: PBR-WEB/src/pbr-core.js
+- Editable WebGL preview: PBR-WEB/src/gl-preview.js
+- Editable application state/events: PBR-WEB/src/app.js
+- Generated icon PNGs: PBR-WEB/assets/icons/*.png
+- Final directly-openable app: PBR-WEB/index.html
+- Identical distributable copy: PBR-WEB/dist/Seamless-Studio-PBR.html
 
-Build requirements:
-- Embed CSS in a style element.
-- Embed code in classic script tags; no ES modules or import statements.
-- Inline only trusted icons from assets/icons.
-- Reject unresolved markers and script/event-handler content in SVG files.
-- Never include absolute local paths, secrets, debug tokens or external CDN references.
-- Create dist/ if absent.
-- Leave editable source untouched.
-- Build should be deterministic for the same source files.
+The build helper uses Node built-ins only. It reads the template, CSS, core, preview, app and referenced generated PNG icons. It injects full CSS into a style element, all JavaScript into classic inline script tags and all icon images as inline data-URI CSS alpha masks. It writes both root index.html and dist/Seamless-Studio-PBR.html.
 
-After building, inspect output for placeholders, external URLs and required local assets. Test the exact output via file://. The dist output is generated and should not be hand-edited.
+## Mandatory checks
+- Each marker occurs exactly once in the template and is replaced.
+- Every data-icon-slot has a matching same-name PNG in assets/icons.
+- Each icon is a valid square PNG with an alpha channel, sensible dimensions and acceptable file size.
+- Reject SVG script/event-handler/foreignObject content if any legacy SVG is still used; production UI icons should be generated PNG masks.
+- No unresolved SINGLE_FILE marker, data-icon-slot, external URL, CSS url() to a local file, script src, stylesheet link, ES module import or runtime fetch remains.
+- No runtime dependency on PBR-WEB/src or PBR-WEB/assets.
+- Root index and dist output are byte-identical.
+- Build is deterministic for identical source files.
+- A missing generated icon is a build error, not a reason to silently fall back to emoji or text.
+
+## Validation
+
+Open root index.html directly with file:// and network disabled. Copy it alone to a clean folder and reopen. Repeat with the dist file. The app must still import local images, generate maps, edit and preview materials, save/export projects and use all generated icons without sibling files.
+
+A successful build command proves packaging only. It does not prove feature completeness, algorithm parity, browser rendering or GPU correctness.

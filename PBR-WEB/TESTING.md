@@ -1,21 +1,35 @@
-# PBR-WEB testing
+# PBR-WEB testing and acceptance
 
-## Build checks
-From repository root: node PBR-WEB/tools/build-single-file.mjs. Check that dist/Seamless-Studio-PBR.html exists and contains inlined CSS, JavaScript and icons. Search the built file for unresolved build markers and external network URLs.
+## Static and build tests
+- Run node PBR-WEB/tools/build-single-file.mjs from a clean checkout.
+- Verify root index.html and dist/Seamless-Studio-PBR.html both exist and are byte-identical.
+- Confirm CSS, JavaScript and every referenced generated PNG icon are embedded.
+- Confirm no SINGLE_FILE markers, data-icon-slot placeholders, script src, stylesheet links, ES module imports, local asset references or external HTTP(S) URLs remain.
+- Repeat build and compare output hashes for determinism.
 
-## Browser/file URL checks
-- Open the exact dist file through file:// with network disabled.
-- Import PNG, JPEG and WebP from disk.
-- Replace the source repeatedly and confirm memory/object URLs are released.
-- Generate each of five maps and inspect dimensions, alpha and edge wrap.
-- Export a PNG and open it independently.
-- Resize through compact phone width, tablet and desktop width.
-- Test WebGL2 absent/context lost fallback.
-- Import a MatCap and a 2:1 environment image; confirm modes are separate.
-- Confirm no request to remote domains, no analytics and no ads.
+## Pixel algorithms
+- Test each channel at 1×1, 2×N, N×2, non-square, large, transparent, fully opaque, black, white, grayscale ramp, gradient, noisy and wrapped-edge fixtures.
+- Test zero-valued parameters; saturation=0 must produce grayscale rather than defaulting back to 1.
+- Test normal +Y and -Y conventions, Sobel and Scharr, smoothing, levels and gamma.
+- Test alpha-preserving crop/scale/rotate and premultiplied-alpha resampling without coloured fringes.
+- Test homography with identity rectangle, rotated quad, perspective trapezoid, invalid concave/self-crossing quad and near-singular quad.
+- Compare each output with Android fixtures; report per-channel MAE/max error and approved tolerance. Do not claim parity without recorded comparisons.
 
-## Algorithm checks
-Pure functions should be deterministic for identical settings. Test wrapped edge samples, 1×1 images, small dimensions, large aspect ratios, transparent pixels, grayscale ramps and missing/invalid images. Add Android output fixtures before claiming parity.
+## POM and renderer
+- Use a high-contrast height map on Plane at an oblique view; relief must be visibly obvious.
+- Zero relief must match the no-POM baseline.
+- Test Sphere, Cube and Plane UV orientation, normal response and camera.
+- Test view-space MatCap rotation, HDRI orientation, exposure and intensity.
+- Verify roughness-aware environment response only if PMREM/prefiltered mips are implemented.
+- Force WebGL2 unavailable and context loss/restoration; 2D map editing must remain usable.
+- Verify all GPU resources are deleted on replacement and disposal.
 
-## Status honesty
-Build success is not browser validation. Browser file:// test is not GPU compatibility proof on all devices. Record browser and GPU used.
+## Browser and file://
+- Open root index.html and dist file directly through file:// with network disabled.
+- Copy each standalone file alone to a clean folder and retest.
+- Test Chromium and Firefox at desktop, tablet and narrow phone widths.
+- Test local import, repeated replacement, large images, transparent PNG, map export, project save/load, undo/redo and recovery.
+- Confirm no network request, telemetry, analytics or ad code.
+
+## Reporting
+Record commit, browser/version, operating system, GPU/driver, build result, test result and file:// result. Build success is not browser verification; a successful 2D fallback is not proof of WebGL2 correctness.

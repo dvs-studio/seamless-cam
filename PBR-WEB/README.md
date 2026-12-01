@@ -1,21 +1,25 @@
 # PBR-WEB — Seamless Studio offline PBR editor
 
-A standalone HTML/CSS/JavaScript PBR editor, developed directly in this folder. It is independent of Android, PBR-WINDOWS and the root Vite/AI Studio shell.
+PBR-WEB is an independent offline-first material editor. The checked-in app is an incomplete starter prototype; do not treat the existing five-tab page as the finished product.
 
-## Run locally
-Open PBR-WEB/dist/Seamless-Studio-PBR.html.
-Regenerate it from editable source with: node PBR-WEB/tools/build-single-file.mjs
-No package installation, development server, CDN or internet connection is required.
+## Run after completion
 
-## Initial implementation scope
-- Local source image import.
-- Five channel tabs: Base Color, Normal, Height, Roughness and Metallic.
-- A centred 2D map preview in the selected tab.
-- A WebGL 3D material preview with Studio/MatCap/equirectangular image modes where supported.
-- Browser-side map generation and local PNG download.
-- A one-file packaging script.
+Open PBR-WEB/index.html directly with file://, or open PBR-WEB/dist/Seamless-Studio-PBR.html. Rebuild both from editable sources using:
 
-The first map generators are an independent starter implementation, not an Android source port. Pixel parity must be measured against Android fixtures. The .ssmat archive, complete undo/redo, PMREM-quality HDRI and workspace presets remain tracked roadmap items.
+    node PBR-WEB/tools/build-single-file.mjs
 
-## Offline and privacy
-Images remain in the current browser session. There is no upload service, telemetry, analytics, ads SDK or remote font. Downloads are explicit user actions. This project has no GitHub Actions workflow.
+The build must inject CSS, JavaScript and generated Nano Banana 2.1 icon PNGs into root index.html and the dist copy. No server, internet, package installation or CDN is needed at runtime.
+
+## Required product
+
+- Full Edit workspace with crop/transform, independent U/V repeat preview, alpha-preserving PNG handling and four-corner Perspective Pins.
+- Full PBR workspace with Base Color, Normal, Height, Roughness and Metallic channels and Android-derived control semantics.
+- Real WebGL2 Sphere/Cube/Plane preview with perspective/orthographic camera, normal mapping, visible POM relief, MatCap and separate HDRI environment controls.
+- Five complete themes, accessible responsive controls, undo/redo, safe local recovery and versioned .ssmat import/export.
+- Individual generated transparent PNG icons embedded into standalone HTML.
+
+See COMPLETION_AUDIT_AND_REBUILD_PLAN.md for the source-audited gap list and phased completion plan, and AGENTS.md for mandatory implementation rules.
+
+## Privacy and offline behaviour
+
+No remote scripts, fonts, services, analytics, ads, telemetry or image uploads. All selected files remain local; all exports are explicit user actions. PBR-WEB has no GitHub Actions workflow.

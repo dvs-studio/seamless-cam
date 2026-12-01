@@ -203,3 +203,17 @@ h3 { margin-top:3px; font-size:15px; }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
 }
+
+
+/* Generated Nano Banana icon masks: PNG alpha defines shape; currentColor defines theme tint. */
+.icon-mask {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  background-color: currentColor;
+  -webkit-mask: var(--icon-mask) center / contain no-repeat;
+  mask: var(--icon-mask) center / contain no-repeat;
+}
+.icon-button .icon-mask { width: 18px; height: 18px; }
+.button .icon-mask { width: 16px; height: 16px; }

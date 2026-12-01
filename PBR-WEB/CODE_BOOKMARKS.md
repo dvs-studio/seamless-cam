@@ -1,6 +1,17 @@
-undefined
-## Planned bookmarks
-- index.html — Edit repeat U/X and V/Y controls; four-corner Perspective Pins overlay; transparent preview background controls.
-- src/app.js — independent editRepeatX/editRepeatY state, tile-grid preview, pin drag lifecycle, before/after and apply/cancel.
-- src/pbr-core.js — homography solve/inverse warp, alpha-aware resampling and validation.
-- src/gl-preview.js — PBR height texture slot, relief/POM controls, adaptive sample budget and context restoration.
+# PBR-WEB code bookmarks — current and required symbols
+
+## Existing starter entry points
+- src/index.template.html — final semantic UI template; root index.html is generated output.
+- src/app.js — importSourceFile, canvasFromImage, rebuildMaps, renderMapPreview, renderControls, selectChannel, downloadActiveMap, saveSession, loadPreviewImage, applyAppearance, initialiseUi.
+- src/pbr-core.js — makeBaseColor, makeHeight, makeNormal, makeRoughness, makeMetallic, generateAll.
+- src/gl-preview.js — PreviewRenderer, createSphere, perspective, makeTexture, setMaps, setMatcap, setEnvironment, draw, dispose.
+- tools/build-single-file.mjs — one-file CSS/JS/icon embedding.
+
+## Required future bookmarks
+- src/app.js — workspace routing, command history, recovery snapshot, worker orchestration, progress/cancel, Edit repeat state, pin drag lifecycle, map export-all.
+- src/pbr-core.js — crop/transform, alpha-aware resampling, homography solve/inverse, quad validation, Sobel/Scharr, levels/gamma and channel algorithms.
+- src/gl-preview.js — createCube, createPlane, orthographic matrix, camera orbit/pan/zoom, tangent basis, normal mapping, POM, view-space MatCap, HDRI controls, PMREM, context restore/dispose.
+- src/index.template.html — Edit workspace controls, full PBR tabs, generated icon slots, accessible state/status elements.
+- assets/icons/*.png — generated icon masks; see ICON_GENERATION_SPEC.md.
+- tools/build-single-file.mjs — root index and dist generation, PNG validation, marker and external-reference checks.
+- tests/ — deterministic generator, homography, alpha and Android comparison fixtures.
