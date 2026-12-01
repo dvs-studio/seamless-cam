@@ -56,3 +56,12 @@ Status labels distinguish implemented source + executed Node/build verification 
 - MatCap/HDRI modes fall back to Studio 3-point lighting when their respective local asset has not been loaded.
 - Preview asset controls expose Load MatCap and Load HDRI actions, use native local pickers and validate supported format, size and dimensions. HDRI input is an equirectangular LDR image (PNG/JPEG/WebP/AVIF), recommended 2:1; Radiance `.hdr` decoding and PMREM are not implemented.
 - Root and dist standalone documents contain the updated source payload. Browser/GPU visual validation remains required.
+
+## Planned Edit-mode paint layers — 2026-12-02
+
+- [ ] Add editable raster layers with create/rename/duplicate/delete/reorder/visibility and lock/unlock.
+- [ ] Add alpha-aware Eraser and Clone Stamp tools on the selected unlocked layer.
+- [ ] Add seamless wrap-around clone sampling/strokes, layer-aware undo/redo and persistent layer data.
+- [ ] Flatten the visible composite only at the canonical Edit-to-PBR handoff.
+
+See `../docs/EDIT_LAYER_TOOLS_SPEC.md`. These features are backlog items, not implemented.
