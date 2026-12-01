@@ -289,25 +289,78 @@
 
   async function importSourceFile(file) {
     if (!file) return;
-    if (file.size <= 0 || file.size > 48 * 1024 * 1024) {
-      setStatus("Choose a non-empty image up to 48 MiB.");
-      return;
-    }
-    const sigMime = await detectImageFileSignature(file);
-    if (!sigMime) {
-      setStatus("Unsupported file signature. Choose a real PNG, JPEG, WebP, GIF, BMP, or AVIF image.");
-      return;
-    }
     try {
-      setStatus("Decoding local image…");
+      if (file.size <= 0 || file.size > 48 * 1024 * 1024) throw new Error("Choose a non-empty image up to 48 MiB.");
+      setStatus("Checking local image…");
+      const sigMime = await detectImageFileSignature(file);
+      if (!sigMime) throw new Error("Unsupported image. Choose PNG, JPEG, WebP, GIF, BMP, or AVIF.");
+      setStatus("Decoding " + (file.name || "image") + "…");
       const img = await decodeBlobToImage(file);
       const buffer = imageToBuffer(img, 2048);
-      loadDecodedSource(buffer, file.name);
+      loadDecodedSource(buffer, file.name || "material-image");
       commitHistory("Import image");
-      setStatus("Loaded " + file.name + " (" + buffer.width + "×" + buffer.height + ") · local only");
+      setStatus("Loaded " + (file.name || "image") + " (" + buffer.width + "×" + buffer.height + ") · local only");
     } catch (err) {
-      setStatus(err.message || "Image import failed.");
+      setStatus(err && err.message ? err.message : "Image import failed.");
     }
+  }
+
+  function openImagePicker() {
+    const input = $("sourceFile");
+    if (!input) return;
+    input.value = "";
+    input.click();
+  }
+
+  function hasDraggedFiles(event) {
+    const transfer = event.dataTransfer;
+    return Boolean(transfer && ((transfer.files && transfer.files.length) ||
+      (transfer.types && Array.from(transfer.types).includes("Files"))));
+  }
+
+  function bindImageImportEvents() {
+    const input = $("sourceFile");
+    const shell = document.querySelector(".app-shell");
+    if (!input || !shell) return;
+
+    input.addEventListener("change", event => {
+      const selected = event.target.files && event.target.files[0];
+      event.target.value = "";
+      if (selected) void importSourceFile(selected);
+    });
+    document.querySelectorAll("[data-open-image]").forEach(button => button.addEventListener("click", openImagePicker));
+
+    const dropTargets = [$("modelFrame"), $("editViewportFrame")].filter(Boolean);
+    dropTargets.forEach(target => {
+      target.addEventListener("dragenter", event => {
+        if (!hasDraggedFiles(event)) return;
+        event.preventDefault();
+        target.classList.add("drag-over");
+      });
+      target.addEventListener("dragover", event => {
+        if (!hasDraggedFiles(event)) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+        target.classList.add("drag-over");
+      });
+      target.addEventListener("dragleave", event => {
+        if (!event.relatedTarget || !target.contains(event.relatedTarget)) target.classList.remove("drag-over");
+      });
+    });
+
+    document.addEventListener("dragover", event => {
+      if (hasDraggedFiles(event)) event.preventDefault();
+    });
+    document.addEventListener("drop", event => {
+      if (!hasDraggedFiles(event)) return;
+      event.preventDefault();
+      dropTargets.forEach(target => target.classList.remove("drag-over"));
+      if (!shell.contains(event.target)) return;
+      const files = Array.from(event.dataTransfer.files || []);
+      const selected = files.find(file => !file.type || file.type.startsWith("image/")) || files[0];
+      if (files.length > 1) setStatus("Multiple files dropped; importing the first image only.");
+      if (selected) void importSourceFile(selected);
+    });
   }
 
   function loadDecodedSource(buffer, name) {
@@ -1297,8 +1350,12 @@
       btn.addEventListener("click", () => switchWorkspace(btn.dataset.workspaceTab));
     });
 
-    $("sourceFile").addEventListener("change", e => importSourceFile(e.target.files[0]));
-    $("projectFile").addEventListener("change", e => loadProjectFile(e.target.files[0]));
+    bindImageImportEvents();
+    $("projectFile").addEventListener("change", e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (file) void loadProjectFile(file);
+    });
     $("undoButton").addEventListener("click", undo);
     $("redoButton").addEventListener("click", redo);
     $("saveSsmatButton").addEventListener("click", saveSsmatArchive);
