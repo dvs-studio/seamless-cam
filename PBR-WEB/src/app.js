@@ -268,8 +268,26 @@
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(blob);
       const img = new Image();
-      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not decode image.")); };
+      let settled = false;
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        URL.revokeObjectURL(url);
+        callback(value);
+      };
+      img.onload = () => finish(resolve, img);
+      img.onerror = async () => {
+        // Some mobile browsers decode formats through createImageBitmap even
+        // when HTMLImageElement decoding fails.
+        if (typeof createImageBitmap === "function") {
+          try {
+            const bitmap = await createImageBitmap(blob);
+            finish(resolve, bitmap);
+            return;
+          } catch (_) {}
+        }
+        finish(reject, new Error("This browser cannot decode the selected image. Try PNG or JPEG."));
+      };
       img.src = url;
     });
   }
@@ -296,7 +314,12 @@
       if (!sigMime) throw new Error("Unsupported image. Choose PNG, JPEG, WebP, GIF, BMP, or AVIF.");
       setStatus("Decoding " + (file.name || "image") + "…");
       const img = await decodeBlobToImage(file);
-      const buffer = imageToBuffer(img, 2048);
+      let buffer;
+      try {
+        buffer = imageToBuffer(img, 2048);
+      } finally {
+        if (img && typeof img.close === "function") img.close();
+      }
       loadDecodedSource(buffer, file.name || "material-image");
       commitHistory("Import image");
       setStatus("Loaded " + (file.name || "image") + " (" + buffer.width + "×" + buffer.height + ") · local only");
@@ -307,9 +330,27 @@
 
   function openImagePicker() {
     const input = $("sourceFile");
-    if (!input) return;
+    if (!input) {
+      setStatus("Image picker is unavailable: the file input is missing.");
+      return;
+    }
+    // Clear before opening so selecting the same file twice still emits change.
     input.value = "";
-    input.click();
+    // showPicker is preferred on supporting Chromium browsers, but must run
+    // synchronously inside this trusted click. Safari falls back to click().
+    if (typeof input.showPicker === "function") {
+      try {
+        input.showPicker();
+        return;
+      } catch (_) {
+        // Fall through to the cross-browser file-input click.
+      }
+    }
+    try {
+      input.click();
+    } catch (err) {
+      setStatus("Could not open the image picker. Try the browser's file menu or reload the editor.");
+    }
   }
 
   function hasDraggedFiles(event) {
@@ -324,11 +365,19 @@
     if (!input || !shell) return;
 
     input.addEventListener("change", event => {
-      const selected = event.target.files && event.target.files[0];
-      event.target.value = "";
+      const selected = event.currentTarget.files && event.currentTarget.files[0];
+      // Reset immediately after capturing the File object. This permits the
+      // exact same image to be selected again on desktop and mobile browsers.
+      event.currentTarget.value = "";
       if (selected) void importSourceFile(selected);
     });
-    document.querySelectorAll("[data-open-image]").forEach(button => button.addEventListener("click", openImagePicker));
+    input.addEventListener("cancel", () => setStatus("Image selection cancelled."));
+    document.querySelectorAll("[data-open-image]").forEach(button => {
+      button.addEventListener("click", event => {
+        event.preventDefault();
+        openImagePicker();
+      });
+    });
 
     const dropTargets = [document.querySelector(".model-frame"), $("editViewportFrame")].filter(Boolean);
     dropTargets.forEach(target => {
