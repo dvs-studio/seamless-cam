@@ -33,3 +33,13 @@
 
 ## Reporting
 Record commit, browser/version, operating system, GPU/driver, build result, test result and file:// result. Build success is not browser verification; a successful 2D fallback is not proof of WebGL2 correctness.
+
+## Texture import acceptance tests
+- Desktop Chromium/Firefox: click Open image and Choose image; verify picker opens and source loads into Edit and PBR workflows.
+- Desktop: drag PNG/JPEG/WebP into each viewport; confirm highlight, no navigation, decode and map generation.
+- Drop unsupported text/PDF and oversized images; confirm readable error and no navigation.
+- Import the same file twice; the second selection must reload.
+- Drop multiple images; confirm documented first-image-only behaviour.
+- Android Chrome: tap Open image and Choose image; verify native picker/gallery/document provider opens, select a supported texture and confirm PBR map generation.
+- Android: test picker cancel/back, device rotation and repeat selection. Touch devices use picker; drag-drop is not required.
+- Verify PNG alpha remains visible against the Edit checkerboard.
