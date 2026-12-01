@@ -95,3 +95,10 @@ Use semantic controls, keyboard operation, visible focus, reduced motion, adequa
 6. Open both via file:// with network disabled; verify they work when copied alone to a clean folder.
 7. Test Chromium and Firefox at desktop, tablet and narrow phone sizes; test WebGL2 unavailable and context restoration.
 8. Report source implementation, tests, packaging and browser/GPU validation separately. Never claim unperformed validation.
+
+## Mandatory texture import interaction contract
+- Keep one shared local image-import pipeline for every entry point. The toolbar Open image button and both empty-state Choose image buttons must call the native file input from a direct user click.
+- Desktop drag-and-drop must be accepted in both the PBR model viewport and Edit Tile viewport. Prevent the browser's default file-navigation behaviour and show a visible drag-over state.
+- Android and other touch browsers must use the native file/image picker; do not require drag-and-drop on touch devices.
+- Reset the file input value after each selection so the same file can be imported again. Catch signature, size and decode errors and show them in the app status area.
+- Keep all image handling local. Do not add upload services, remote image APIs or permissions.
