@@ -32,3 +32,10 @@ Status labels distinguish implemented source + executed Node/build verification 
 - Dropped files are handled locally; browser navigation is prevented. Multiple drops import the first image only with a status message.
 - Signature-checked inputs: PNG, JPEG, WebP, GIF, BMP and AVIF. Mobile picker availability and codec decoding depend on device/browser.
 - Source wiring inspected; browser/device interaction still requires manual acceptance testing.
+
+## Standalone icon packaging correction — 2026-12-02
+
+- A direct inspection of the current committed `index.html` and `dist/Seamless-Studio-PBR.html` found 0 embedded `.icon-mask` elements, although `src/index.template.html` contains 42 icon slots (33 unique icon names).
+- The two generated HTML files are byte-identical and contain no unresolved icon-slot markers, but their icon artwork was omitted from the generated copies. The original `assets/icons/*.png` files and `tools/build-single-file.mjs` remain present.
+- Therefore, the current committed standalone outputs must **not** be described as having the complete generated icon set. Rebuild both outputs from a clean checkout with the canonical builder and verify the embedded icon count before release.
+- This is a packaging/release blocker; it does not mean the source PNG artwork was deleted. Browser/device import verification also remains pending.
