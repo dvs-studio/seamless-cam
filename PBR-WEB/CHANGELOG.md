@@ -16,3 +16,11 @@
 - Unified picker and drop imports through one signature-checked local decode/PBR pipeline.
 - Reset file input after selection so the same image can be selected again; catch signature/decode errors and report them in the app status bar.
 - Android/touch browsers use the native image/document picker; desktop drag-and-drop is an additional path.
+
+
+## 2026-12-02 — Sphere orientation and preview asset loading
+
+- Corrected sphere triangle winding so the exterior faces outward; inward-facing indices could make the material preview appear hollow or black-hole-like under back-face culling.
+- MatCap and HDRI modes now fall back to Studio 3-point lighting when their respective local assets are absent.
+- Added explicit Load MatCap and Load HDRI buttons with native local file pickers, same-file reselection, decode/dimension checks, size limits and status feedback. Supported image formats are PNG, JPEG, WebP and AVIF. HDRI images should be equirectangular 2:1 panoramas. This is an LDR panorama preview, not Radiance .hdr decoding or PMREM lighting.
+- Updated both standalone HTML payloads. Desktop/browser visual and GPU acceptance testing remains outstanding.
