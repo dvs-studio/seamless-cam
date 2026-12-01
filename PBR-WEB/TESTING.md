@@ -43,3 +43,16 @@ Record commit, browser/version, operating system, GPU/driver, build result, test
 - Android Chrome: tap Open image and Choose image; verify native picker/gallery/document provider opens, select a supported texture and confirm PBR map generation.
 - Android: test picker cancel/back, device rotation and repeat selection. Touch devices use picker; drag-drop is not required.
 - Verify PNG alpha remains visible against the Edit checkerboard.
+
+
+## Preview renderer regression checks — 2026-12-02
+
+- [ ] Sphere exterior remains visible with back-face culling enabled; inspect front/rear views and confirm the material covers the outside rather than appearing hollow.
+- [ ] MatCap mode without a user image shows Studio 3-point fallback lighting and a clear status message.
+- [ ] HDRI mode without a panorama shows Studio 3-point fallback lighting and a clear status message.
+- [ ] Load a MatCap PNG/JPEG/WebP/AVIF; verify reflection appears and reselecting the same file works.
+- [ ] Load a 2:1 equirectangular panorama; verify rotation, exposure and intensity update the preview.
+- [ ] Unsupported, oversized and undecodable assets produce a visible status message.
+- [ ] Repeat on desktop Chromium and Android Chrome; verify local/offline operation.
+
+Source-level checks and standalone payload consistency are not substitutes for the browser/GPU checks above.
