@@ -31,3 +31,6 @@ No remote scripts, fonts, services, analytics, ads, telemetry or image uploads. 
 ## Current release caveat (2026-12-02)
 
 The committed standalone HTML copies are byte-identical, but a repository inspection found that they currently contain no embedded icon masks even though the editable template references 42 icon slots and the PNG source assets are present. Rebuild the outputs with `node PBR-WEB/tools/build-single-file.mjs` and verify the icon masks before treating either HTML file as release-ready. Desktop browser and Android picker acceptance tests also remain pending; source wiring alone is not device verification.
+
+## Image picker repair (2026-12-02)
+The native image input is kept off-screen rather than marked `hidden`, improving programmatic picker activation on mobile browsers. Open image / Choose image use `showPicker()` where supported and fall back to `click()`. The file input resets after each selection, and decoding has a `createImageBitmap()` fallback. Desktop and Android device acceptance tests are still required; source-level verification is not a substitute for testing on those devices.
