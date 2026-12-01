@@ -13,3 +13,11 @@
 - `src/app.js` — `importSourceFile`, `openImagePicker`, `hasDraggedFiles`, `bindImageImportEvents`, `detectImageFileSignature`, `imageToBuffer`.
 - `src/index.template.html` — `#sourceFile` accepts supported image MIME types; `[data-open-image]` buttons are shared by toolbar and both empty-state panels.
 - `src/app.css` — `.drag-over` visual state for the PBR and Edit viewport drop targets.
+
+
+## 2026-12-02 preview renderer fixes
+
+- Sphere geometry winding: `src/gl-preview.js` → `buildSphere()` triangle index order.
+- Missing reflection fallback: `PreviewRenderer.setPreviewMode()`, `uHasMatcap` uniform and fragment shader MatCap branch.
+- Local MatCap/HDRI loading: `src/index.template.html` preview toolbar and `src/app.js` `openPreviewAssetPicker()` / `loadPreviewAsset()`.
+- Standalone packaging: root `index.html` and `dist/Seamless-Studio-PBR.html` contain the updated source payload.
