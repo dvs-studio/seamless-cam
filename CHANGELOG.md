@@ -125,3 +125,12 @@
 - Added PBR-WEB as an independent direct-development project with a single-file offline HTML build.
 - Added PBR-WINDOWS as an independent WPF project with manual-only, disabled-by-default workflow.
 - No shared executable code is permitted between the three products.
+
+
+## 2026-12-01 — Android CI #56/#57 Kotlin syntax investigation
+
+- Investigated two consecutive failed Android CI runs: [#56](https://github.com/dvs-studio/seamless-cam/actions/runs/46629350662) and [#57](https://github.com/dvs-studio/seamless-cam/actions/runs/46632667537).
+- Both fail debug and release Kotlin compilation with `MainActivity.kt:425:1 — Syntax error: Expecting a top level declaration`.
+- Root cause identified: an extra closing brace after the screen-rotation `IconButton` in `TopWorkspaceBar()`, prematurely closing the inner toolbar `Row` before the Appearance and About buttons. Introduced in commit `5bab7b9`.
+- Recommended source fix and exact verification sequence are recorded in `BUILD_DIAGNOSTICS.md`, `BUILD_AND_RELEASE.md`, `DEVELOPMENT.md` and `AGENTS.md`.
+- **Documentation-only update:** Kotlin source and workflow YAML have not been changed. CI remains failing until the redundant brace is removed and a fresh run passes.

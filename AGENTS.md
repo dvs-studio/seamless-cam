@@ -6,3 +6,10 @@ undefined
 - Edit-mode horizontal and vertical repeat are independent preview-only state. Never bind them to `pbrUvTiling` or use them to rewrite source pixels/maps.
 - Perspective Pins is a four-corner planar homography with inverse resampling; it is not a 3D camera control and does not guarantee seamless edges.
 - Preserve PNG alpha through transforms and edge QA. Add regression tests and update root plus platform-specific bookmarks and feature indexes.
+
+## Android compile regression guard — 2026-12-01
+
+- Before changing `MainActivity.kt` Compose layout scopes, inspect the complete nested `TopWorkspaceBar()` structure. The confirmed CI failure at line 425 was caused by an extra closing brace immediately after the screen-rotation `IconButton`, prematurely closing the inner toolbar `Row` before the Appearance/About buttons.
+- Keep the logo, rotation, Appearance and About controls inside the same inner `Row`; close each IconButton, Row, Surface and function exactly once.
+- Do not attempt to fix this parser error by upgrading Gradle/JDK/AGP/Kotlin or changing signing. Runs #56 and #57 completed environment setup successfully and failed only at Kotlin compilation.
+- After source repair, compile debug and release variants, then run the complete Android CI task list. Confirm a new run on the corrected commit before recording CI as green. See `BUILD_DIAGNOSTICS.md`.

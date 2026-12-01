@@ -74,3 +74,14 @@ Photo Picker/SAF decoder behavior (including `*/*` extensionless/wrong-MIME plat
 
 Preserve the existing workflow, minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and GLES2. Do not introduce a new image codec dependency without separate API compatibility, licence, APK-size and release-package review. Full user-decision history is in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
 
+
+
+## Latest Kotlin compile blocker — 2026-12-01
+
+Android CI runs [#56](https://github.com/dvs-studio/seamless-cam/actions/runs/46629350662) and [#57](https://github.com/dvs-studio/seamless-cam/actions/runs/46632667537) both fail in `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` at `MainActivity.kt:425:1`: `Syntax error: Expecting a top level declaration.`
+
+The cause is a redundant closing brace in `TopWorkspaceBar()`, immediately after the screen-rotation `IconButton`. It prematurely closes the inner toolbar `Row` before the Appearance and About buttons. Remove that one brace and keep both buttons inside the same row. The diagnostic at line 425 is downstream; do not remove the reported final brace blindly.
+
+The extra brace entered with commit [`5bab7b9`](https://github.com/dvs-studio/seamless-cam/commit/5bab7b9cbf04c1e8c3ea09dbad1e48f5788ce9f9). JDK/SDK/Gradle setup and temporary signing succeed, so do not change toolchain versions or signing to fix this Kotlin syntax error. Gradle cache reservation warnings are secondary. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for run IDs, full diagnosis and verification sequence.
+
+**Documentation status:** diagnosis recorded; source correction still required; no passing CI run for the current failing head is claimed.

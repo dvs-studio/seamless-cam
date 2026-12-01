@@ -94,3 +94,10 @@ PBR-WEB uses plain HTML/CSS/JavaScript and a Node built-in one-file packaging sc
 PBR-WINDOWS uses C#/.NET WPF. WPF owns native menus, file access, controls, accessibility, project I/O and window layout. A local WebView2/WebGL surface is the first preview renderer. Its HTML/JS assets live inside PBR-WINDOWS and are not loaded from PBR-WEB. The Windows workflow is manual-only, disabled by default and never publishes a release automatically.
 
 Shared material format and PBR behaviour are documentation contracts only. See docs/PROJECT_BOUNDARIES.md, docs/CROSS_PLATFORM_PBR_SPEC.md and docs/SHARED_MATERIAL_FORMAT.md.
+
+
+## Android CI compile regression — 2026-12-01
+
+Runs #56 and #57 both identify the same Kotlin parser error in `MainActivity.kt:425:1`. The actual structural defect is an extra `}` after the screen-rotation `IconButton` inside `TopWorkspaceBar()`. Remove that brace so the Appearance and About actions remain children of the logo/action inner `Row`. The extra brace originated in commit `5bab7b9`; later UI layout commits did not remove it.
+
+This is a source-level brace/scope error, not a Kotlin/Compose compatibility or Gradle environment issue. Preserve the current toolchain. Compile both variants first, then run the complete CI Gradle task list. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md) for exact run links, the failure signature and acceptance checks. The docs update does not itself repair Kotlin source or make CI green.

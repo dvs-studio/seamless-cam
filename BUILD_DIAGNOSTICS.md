@@ -222,3 +222,54 @@ Run #35: https://github.com/dvs-studio/seamless-cam/actions/runs/46494751616
 Commit 55efb8b80a2362a92da7b4ccd99930fd49686bbe removes AnimatedVisibility from the two overlay branches and uses animateFloatAsState + a 225ms tween with alpha and directional graphicsLayer translation. This avoids the ColumnScope overload and keeps the side/bottom animation on one panel implementation.
 
 Do not claim build success based on an in-progress run or run for an older head. Check CI run head SHA against current main, compileDebug/Release, unit tests, lint, APK/AAB output and signing. Physical device testing is a separate requirement.
+
+
+## Latest Android Kotlin compile failure — CI runs #56 and #57 (2026-12-01)
+
+**Current diagnosis: confirmed source syntax error. The source correction is documented here but has not yet been applied.**
+
+- Android CI run #56: [46629350662](https://github.com/dvs-studio/seamless-cam/actions/runs/46629350662), commit `cfe487853c837ea1c449055e260a03a5cd37f2c9`.
+- Android CI run #57: [46632667537](https://github.com/dvs-studio/seamless-cam/actions/runs/46632667537), commit `7fc5109e85fc956cc98886c721b76a0582bd7868`.
+- Both runs fail in **Build and Test Android App**, step **Build and test application**.
+- Both `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` fail at `app/src/main/java/com/seamlesstexture/studio/MainActivity.kt:425:1` with `Syntax error: Expecting a top level declaration.`
+- Checkout, Java setup, Android SDK installation, Gradle setup, environment verification and temporary CI signing setup all succeed.
+
+### Exact source cause
+
+The error is in `TopWorkspaceBar()`, not in the Gradle toolchain. In the first inner `Row` (the row containing the logo and toolbar actions), there is an extra closing brace immediately after the screen-rotation `IconButton`. It prematurely closes that inner `Row` before the Appearance and About `IconButton` declarations. The remaining nested layout/function closing braces then become unbalanced; Kotlin reports the parser failure at the later closing brace on line 425.
+
+The stray brace was introduced with the theme/About toolbar additions in commit [`5bab7b9`](https://github.com/dvs-studio/seamless-cam/commit/5bab7b9cbf04c1e8c3ea09dbad1e48f5788ce9f9). Later layout/dialog corrections did not remove it. Runs #56 and #57 reproduce the same diagnostic, so this is not a transient runner failure.
+
+### Required source correction
+
+In `MainActivity.kt`, remove the single redundant `}` directly following the screen-rotation `IconButton` in `TopWorkspaceBar()`. Keep the Appearance and About buttons inside the same inner `Row` as the logo and rotation control. Do not remove the legitimate closing braces for the IconButton, inner Row, outer Row, Surface, or `TopWorkspaceBar` function.
+
+After editing, inspect the whole `TopWorkspaceBar` scope and verify that each Compose layout lambda is closed exactly once. The line-425 diagnostic is a downstream parser location; do not blindly delete the final brace at line 425 without correcting the earlier extra brace.
+
+### What is not the cause
+
+- Do not change JDK 17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10, Compose BOM, compile SDK 36 or Android Build Tools 36.0.0 to address this error.
+- Do not change signing configuration: signing setup succeeds and APK signing is skipped only because compilation prevents packaging.
+- Run #57's latest change to root `tsconfig.json` (excluding `app`, `gradle`, `PBR-WEB` and `PBR-WINDOWS`) is unrelated to Kotlin compilation.
+- Gradle cache `ReserveCacheError` messages occur during post-job cache saving after the compile failure. They are secondary cache contention warnings, not the build-stopping error.
+
+### Verification after the source fix
+
+Run from repository root:
+
+```bash
+./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin
+./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+```
+
+Then require a fresh GitHub Actions run on the corrected commit to confirm:
+1. Debug and release Kotlin compilation both pass.
+2. All JVM tests pass.
+3. `lintDebug` completes.
+4. Debug APK, release APK and release AAB are produced.
+5. The workflow's `apksigner verify --verbose` step passes for both APKs.
+6. The artifacts contain the expected APK/AAB, lint report and test XML.
+
+A green run must point to the corrected source commit, not an older commit. Physical-device CameraX/GLES checks and production signing remain separate from this CI compile fix.
+
+**Status:** two consecutive failing runs investigated; exact extra-brace source cause identified; documentation updated; Kotlin source not changed in this documentation-only update. Do not mark CI green until the source correction is committed and a new run passes.
