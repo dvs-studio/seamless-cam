@@ -365,6 +365,25 @@ h3 { margin-top: 2px; font-size: 15px; }
 }
 [data-open-image] { touch-action: manipulation; }
 
+
+/* Keep the native file input programmatically clickable on mobile Safari/Chrome.
+   Do not use the HTML hidden attribute or display:none for image pickers. */
+.native-image-input {
+  position: fixed !important;
+  left: -10000px !important;
+  top: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+}
+.model-frame.drag-over, .edit-viewport-frame.drag-over {
+  outline: 3px solid var(--accent);
+  outline-offset: -4px;
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
 </style>
 </head>
 <body data-theme="graphite" data-artwork="on" data-workspace="pbr">
@@ -388,7 +407,7 @@ h3 { margin-top: 2px; font-size: 15px; }
       </nav>
 
       <div class="toolbar">
-        <input id="sourceFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" hidden>
+        <input id="sourceFile" class="native-image-input" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif" aria-label="Choose a local texture image" tabindex="-1">
         <input id="projectFile" type="file" accept=".ssmat,.zip,.json" hidden>
         <button type="button" class="button primary" title="Open local PNG, JPEG, WebP, GIF, BMP, or AVIF image" data-open-image> Open image</button>
         <label class="button" for="projectFile" title="Open saved .ssmat archive or recovery JSON"> Load .ssmat</label>
@@ -3095,8 +3114,20 @@ h3 { margin-top: 2px; font-size: 15px; }
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(blob);
       const img = new Image();
-      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not decode image.")); };
+      let settled = false;
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        URL.revokeObjectURL(url);
+        callback(value);
+      };
+      img.onload = () => finish(resolve, img);
+      img.onerror = async () => {
+        if (typeof createImageBitmap === "function") {
+          try { finish(resolve, await createImageBitmap(blob)); return; } catch (_) {}
+        }
+        finish(reject, new Error("This browser cannot decode the selected image. Try PNG or JPEG."));
+      };
       img.src = url;
     });
   }
@@ -3123,7 +3154,9 @@ h3 { margin-top: 2px; font-size: 15px; }
       if (!sigMime) throw new Error("Unsupported image. Choose PNG, JPEG, WebP, GIF, BMP, or AVIF.");
       setStatus("Decoding " + (file.name || "image") + "…");
       const img = await decodeBlobToImage(file);
-      const buffer = imageToBuffer(img, 2048);
+      let buffer;
+      try { buffer = imageToBuffer(img, 2048); }
+      finally { if (img && typeof img.close === "function") img.close(); }
       loadDecodedSource(buffer, file.name || "material-image");
       commitHistory("Import image");
       setStatus("Loaded " + (file.name || "image") + " (" + buffer.width + "×" + buffer.height + ") · local only");
@@ -3134,9 +3167,16 @@ h3 { margin-top: 2px; font-size: 15px; }
 
   function openImagePicker() {
     const input = $("sourceFile");
-    if (!input) return;
+    if (!input) {
+      setStatus("Image picker is unavailable: the file input is missing.");
+      return;
+    }
     input.value = "";
-    input.click();
+    if (typeof input.showPicker === "function") {
+      try { input.showPicker(); return; } catch (_) {}
+    }
+    try { input.click(); }
+    catch (_) { setStatus("Could not open the image picker. Try the browser's file menu or reload the editor."); }
   }
 
   function hasDraggedFiles(event) {
@@ -3151,11 +3191,14 @@ h3 { margin-top: 2px; font-size: 15px; }
     if (!input || !shell) return;
 
     input.addEventListener("change", event => {
-      const selected = event.target.files && event.target.files[0];
-      event.target.value = "";
+      const selected = event.currentTarget.files && event.currentTarget.files[0];
+      event.currentTarget.value = "";
       if (selected) void importSourceFile(selected);
     });
-    document.querySelectorAll("[data-open-image]").forEach(button => button.addEventListener("click", openImagePicker));
+    input.addEventListener("cancel", () => setStatus("Image selection cancelled."));
+    document.querySelectorAll("[data-open-image]").forEach(button => {
+      button.addEventListener("click", event => { event.preventDefault(); openImagePicker(); });
+    });
 
     const dropTargets = [document.querySelector(".model-frame"), $("editViewportFrame")].filter(Boolean);
     dropTargets.forEach(target => {
