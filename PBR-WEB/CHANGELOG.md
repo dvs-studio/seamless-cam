@@ -9,3 +9,10 @@
 
 ## 2026-12-01 — Incomplete Web starter audited; single-file delivery and icon pipeline specified
 - Audited initial starter files, confirmed zero-saturation/accent-cascade/fake-zoom/lifecycle defects, wrote `COMPLETION_AUDIT_AND_REBUILD_PLAN.md` and `ICON_GENERATION_SPEC.md`, and switched `build-single-file.mjs` to `src/index.template.html`.
+
+## 2026-12-01 — Desktop and Android-compatible local texture import
+- Replaced label-only picker activation with explicit buttons invoking the native file input during a user click.
+- Added desktop drag-and-drop to both PBR model and Edit Tile viewports; prevents browser navigation to dropped files.
+- Unified picker and drop imports through one signature-checked local decode/PBR pipeline.
+- Reset file input after selection so the same image can be selected again; catch signature/decode errors and report them in the app status bar.
+- Android/touch browsers use the native image/document picker; desktop drag-and-drop is an additional path.
