@@ -8,3 +8,8 @@
 - `assets/icons/*.png` — 40 monochrome `128x128` RGBA transparent PNG icon masks generated via Nano Banana 2.1 and converted cleanly via ImageMagick.
 - `tools/build-single-file.mjs` — Reads `src/index.template.html`, `src/app.css`, 33 referenced `assets/icons/*.png` masks (strict PNG signature, square 64..512px, alpha channel, <=256 KiB checks), and JS modules; validates zero unresolved markers, icon slots, or external/sibling URLs; writes byte-identical `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html`.
 - `tests/pbr-core.test.mjs` — 9 deterministic unit test groups covering 1x1/non-square grids, zero-valued sliders, OpenGL/DirectX normals, periodic boundaries, premultiplied alpha zero-fringe transforms, Edge QA, Perspective Pins validation/homography, `.ssmat` ZIP round-trip/security rejection, and chunked cancellation.
+
+## Texture import / drag-drop
+- `src/app.js` — `importSourceFile`, `openImagePicker`, `hasDraggedFiles`, `bindImageImportEvents`, `detectImageFileSignature`, `imageToBuffer`.
+- `src/index.template.html` — `#sourceFile` accepts supported image MIME types; `[data-open-image]` buttons are shared by toolbar and both empty-state panels.
+- `src/app.css` — `.drag-over` visual state for the PBR and Edit viewport drop targets.
