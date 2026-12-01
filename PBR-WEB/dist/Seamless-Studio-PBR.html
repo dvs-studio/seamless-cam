@@ -640,10 +640,10 @@ h3 { margin-top: 2px; font-size: 15px; }
               <option value="4">4×4</option>
             </select>
           </label>
-          <input id="matcapFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-          <label class="button subtle small" for="matcapFile"> MatCap</label>
-          <input id="hdriFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-          <label class="button subtle small" for="hdriFile"> HDRI</label>
+          <input id="matcapFile" class="native-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" aria-label="Choose a MatCap image" tabindex="-1">
+          <button type="button" class="button subtle small" id="openMatcapButton">Load MatCap</button>
+          <input id="hdriFile" class="native-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" aria-label="Choose an equirectangular HDRI image" tabindex="-1">
+          <button type="button" class="button subtle small" id="openHdriButton">Load HDRI</button>
           <button class="button subtle small" id="resetCamera"> Reset</button>
         </div>
 
@@ -2050,6 +2050,7 @@ h3 { margin-top: 2px; font-size: 15px; }
 
   uniform int uMode;            // 0 = studio, 1 = matcap, 2 = hdri (unprefiltered preview)
   uniform int uHasEnvironment;
+  uniform int uHasMatcap;
   uniform vec3 uCameraPos;
   uniform vec2 uUvTiling;
   uniform float uReliefDepth;   // Calibrated depth [0.0 .. 0.22], 0 disables POM
@@ -2162,7 +2163,7 @@ h3 { margin-top: 2px; font-size: 15px; }
     }
     vec3 N = normalize(TBN * mapN);
 
-    if (uMode == 1) {
+    if (uMode == 1 && uHasMatcap == 1) {
       vec3 viewN = normalize(vViewNormal + (N - geomN) * 0.65);
       vec2 matUv = clamp(viewN.xy * 0.49 + 0.5, vec2(0.002), vec2(0.998));
       vec3 matcap = pow(texture(uMatcap, matUv).rgb, vec3(2.2));
@@ -2310,7 +2311,8 @@ h3 { margin-top: 2px; font-size: 15px; }
       for (let x = 0; x < segments; x += 1) {
         const a = y * (segments + 1) + x;
         const b = a + segments + 1;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);
+        // Correct outward-facing winding for the sphere surface.
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
     return {
@@ -2417,6 +2419,8 @@ h3 { margin-top: 2px; font-size: 15px; }
       this.disposed = false;
       this.contextLost = false;
       this.cachedSources = { matcap: null, env: null, maps: null };
+      this.hasMatcap = false;
+      this.hasEnvironment = false;
 
       this.geometry = "sphere";
       this.projection = "perspective";
@@ -2487,7 +2491,7 @@ h3 { margin-top: 2px; font-size: 15px; }
       const names = [
         "uMvp", "uModel", "uView", "uNormalMatrix",
         "uBaseColor", "uNormalMap", "uHeightMap", "uRoughness", "uMetallic",
-        "uMatcap", "uEnvironment", "uMode", "uHasEnvironment", "uCameraPos",
+        "uMatcap", "uEnvironment", "uMode", "uHasEnvironment", "uHasMatcap", "uCameraPos",
         "uUvTiling", "uReliefDepth", "uReliefMidpoint",
         "uReliefSamplesMin", "uReliefSamplesMax", "uNormalConvention",
         "uEnvExposure", "uEnvRotation", "uEnvIntensity", "uLightKeyIntensity", "uAlphaCutoff"
@@ -2681,6 +2685,9 @@ h3 { margin-top: 2px; font-size: 15px; }
     }
     setPreviewMode(mode) {
       this.mode = ["studio", "matcap", "hdri"].includes(mode) ? mode : "studio";
+      if (this.mode === "matcap" && !this.hasMatcap) this.setStatus("No custom MatCap loaded · using Studio 3-point lighting fallback");
+      else if (this.mode === "hdri" && !this.hasEnvironment) this.setStatus("No HDRI loaded · using Studio 3-point lighting fallback");
+      else if (this.mode === "studio") this.setStatus("Studio 3-point lighting active");
       this.draw();
     }
     setFov(fov) {
@@ -2710,6 +2717,7 @@ h3 { margin-top: 2px; font-size: 15px; }
     }
     setMatcap(image) {
       this.cachedSources.matcap = image;
+      this.hasMatcap = Boolean(image);
       if (!this.gl || this.contextLost) return;
       const next = this.makeCanvasOrImageTexture(image, true);
       if (this.textures.matcap) this.gl.deleteTexture(this.textures.matcap);
@@ -2718,6 +2726,7 @@ h3 { margin-top: 2px; font-size: 15px; }
     }
     setEnvironment(image) {
       this.cachedSources.env = image;
+      this.hasEnvironment = Boolean(image);
       this.hasEnvironment = true;
       if (!this.gl || this.contextLost) return;
       const next = this.makeCanvasOrImageTexture(image, false);
@@ -2782,6 +2791,7 @@ h3 { margin-top: 2px; font-size: 15px; }
       gl.uniform1i(this.uniforms.uNormalConvention, this.normalConvention === "directx" ? 1 : 0);
       gl.uniform1i(this.uniforms.uMode, this.mode === "matcap" ? 1 : this.mode === "hdri" ? 2 : 0);
       gl.uniform1i(this.uniforms.uHasEnvironment, this.hasEnvironment ? 1 : 0);
+      gl.uniform1i(this.uniforms.uHasMatcap, this.hasMatcap ? 1 : 0);
       gl.uniform1f(this.uniforms.uEnvExposure, this.envExposure);
       gl.uniform1f(this.uniforms.uEnvRotation, (this.envRotation * Math.PI) / 180);
       gl.uniform1f(this.uniforms.uEnvIntensity, this.envIntensity);
@@ -3123,8 +3133,14 @@ h3 { margin-top: 2px; font-size: 15px; }
       };
       img.onload = () => finish(resolve, img);
       img.onerror = async () => {
+        // Some mobile browsers decode formats through createImageBitmap even
+        // when HTMLImageElement decoding fails.
         if (typeof createImageBitmap === "function") {
-          try { finish(resolve, await createImageBitmap(blob)); return; } catch (_) {}
+          try {
+            const bitmap = await createImageBitmap(blob);
+            finish(resolve, bitmap);
+            return;
+          } catch (_) {}
         }
         finish(reject, new Error("This browser cannot decode the selected image. Try PNG or JPEG."));
       };
@@ -3155,8 +3171,11 @@ h3 { margin-top: 2px; font-size: 15px; }
       setStatus("Decoding " + (file.name || "image") + "…");
       const img = await decodeBlobToImage(file);
       let buffer;
-      try { buffer = imageToBuffer(img, 2048); }
-      finally { if (img && typeof img.close === "function") img.close(); }
+      try {
+        buffer = imageToBuffer(img, 2048);
+      } finally {
+        if (img && typeof img.close === "function") img.close();
+      }
       loadDecodedSource(buffer, file.name || "material-image");
       commitHistory("Import image");
       setStatus("Loaded " + (file.name || "image") + " (" + buffer.width + "×" + buffer.height + ") · local only");
@@ -3171,12 +3190,23 @@ h3 { margin-top: 2px; font-size: 15px; }
       setStatus("Image picker is unavailable: the file input is missing.");
       return;
     }
+    // Clear before opening so selecting the same file twice still emits change.
     input.value = "";
+    // showPicker is preferred on supporting Chromium browsers, but must run
+    // synchronously inside this trusted click. Safari falls back to click().
     if (typeof input.showPicker === "function") {
-      try { input.showPicker(); return; } catch (_) {}
+      try {
+        input.showPicker();
+        return;
+      } catch (_) {
+        // Fall through to the cross-browser file-input click.
+      }
     }
-    try { input.click(); }
-    catch (_) { setStatus("Could not open the image picker. Try the browser's file menu or reload the editor."); }
+    try {
+      input.click();
+    } catch (err) {
+      setStatus("Could not open the image picker. Try the browser's file menu or reload the editor.");
+    }
   }
 
   function hasDraggedFiles(event) {
@@ -3192,12 +3222,17 @@ h3 { margin-top: 2px; font-size: 15px; }
 
     input.addEventListener("change", event => {
       const selected = event.currentTarget.files && event.currentTarget.files[0];
+      // Reset immediately after capturing the File object. This permits the
+      // exact same image to be selected again on desktop and mobile browsers.
       event.currentTarget.value = "";
       if (selected) void importSourceFile(selected);
     });
     input.addEventListener("cancel", () => setStatus("Image selection cancelled."));
     document.querySelectorAll("[data-open-image]").forEach(button => {
-      button.addEventListener("click", event => { event.preventDefault(); openImagePicker(); });
+      button.addEventListener("click", event => {
+        event.preventDefault();
+        openImagePicker();
+      });
     });
 
     const dropTargets = [document.querySelector(".model-frame"), $("editViewportFrame")].filter(Boolean);
@@ -4371,25 +4406,48 @@ h3 { margin-top: 2px; font-size: 15px; }
     $("envRotation").addEventListener("input", syncEnv);
     $("envIntensity").addEventListener("input", syncEnv);
 
-    const loadPreviewAsset = async (file, kind) => {
-      if (!file) return;
+    const openPreviewAssetPicker = id => {
+      const input = $(id);
+      if (!input) { setStatus("Preview asset input is unavailable."); return; }
+      input.value = "";
       try {
-        const img = await decodeBlobToImage(file);
-        if (kind === "matcap") {
-          state.previewRenderer?.setMatcap(img);
-          $("previewMode").value = "matcap";
-        } else {
-          state.previewRenderer?.setEnvironment(img);
-          $("previewMode").value = "hdri";
-        }
-        $("previewMode").dispatchEvent(new Event("change"));
-        setStatus(kind === "matcap" ? "MatCap loaded locally (view-space shading)" : "Equirectangular HDRI loaded (unprefiltered preview)");
-      } catch (err) {
-        setStatus(err.message || "Preview asset failed.");
+        if (typeof input.showPicker === "function") input.showPicker();
+        else input.click();
+      } catch (_) {
+        try { input.click(); }
+        catch (err) { setStatus("Could not open the local file picker: " + String(err.message || err)); }
       }
     };
-    $("matcapFile").addEventListener("change", e => loadPreviewAsset(e.target.files[0], "matcap"));
-    $("hdriFile").addEventListener("change", e => loadPreviewAsset(e.target.files[0], "hdri"));
+    const loadPreviewAsset = async (file, kind) => {
+      if (!file) return;
+      if (!state.previewRenderer) { setStatus("3D preview is not available in this browser."); return; }
+      if (file.size <= 0 || file.size > 128 * 1024 * 1024) { setStatus("Preview image must be between 1 byte and 128 MiB."); return; }
+      if (!/^image\/(png|jpeg|webp|avif)$/i.test(file.type || "")) {
+        setStatus("Choose a PNG, JPEG, WebP or AVIF image. HDR panoramas should be equirectangular (2:1)."); return;
+      }
+      let img = null;
+      try {
+        img = await decodeBlobToImage(file);
+        const width = Number(img.width || img.naturalWidth || 0), height = Number(img.height || img.naturalHeight || 0);
+        if (!width || !height || width > 16384 || height > 16384) throw new Error("Preview image dimensions are invalid or exceed 16384 px.");
+        if (kind === "hdri" && Math.abs(width / height - 2) > 0.12) setStatus("Loaded panorama is not close to 2:1; HDRI projection may look distorted.");
+        if (kind === "matcap") { state.previewRenderer.setMatcap(img); $("previewMode").value = "matcap"; }
+        else { state.previewRenderer.setEnvironment(img); $("previewMode").value = "hdri"; }
+        $("previewMode").dispatchEvent(new Event("change"));
+        setStatus(kind === "matcap" ? "MatCap loaded · view-space reflection active" : "HDRI panorama loaded · unprefiltered environment preview active");
+      } catch (err) { setStatus(err.message || "Preview asset could not be loaded."); }
+      finally { if (img && typeof img.close === "function") img.close(); }
+    };
+    $("openMatcapButton").addEventListener("click", () => openPreviewAssetPicker("matcapFile"));
+    $("openHdriButton").addEventListener("click", () => openPreviewAssetPicker("hdriFile"));
+    $("matcapFile").addEventListener("change", e => {
+      const input = e.currentTarget, file = input.files && input.files[0]; input.value = "";
+      if (file) void loadPreviewAsset(file, "matcap");
+    });
+    $("hdriFile").addEventListener("change", e => {
+      const input = e.currentTarget, file = input.files && input.files[0]; input.value = "";
+      if (file) void loadPreviewAsset(file, "hdri");
+    });
 
     // Appearance & Collapse
     $("appearanceButton").addEventListener("click", () => $("appearanceDialog").showModal());
