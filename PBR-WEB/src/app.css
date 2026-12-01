@@ -356,3 +356,22 @@ h3 { margin-top: 2px; font-size: 15px; }
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
 }
 [data-open-image] { touch-action: manipulation; }
+
+
+/* Keep the native file input programmatically clickable on mobile Safari/Chrome.
+   Do not use the HTML hidden attribute or display:none for image pickers. */
+.native-image-input {
+  position: fixed !important;
+  left: -10000px !important;
+  top: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+}
+.model-frame.drag-over, .edit-viewport-frame.drag-over {
+  outline: 3px solid var(--accent);
+  outline-offset: -4px;
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
