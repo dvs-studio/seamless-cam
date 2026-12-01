@@ -55,3 +55,16 @@ Next engineering phase:
 - Web and Windows independent implementations validated against Android output fixtures, not shared executable source.
 
 PBR-WEB is direct-development only with one-file offline output and no GitHub Actions. PBR-WINDOWS is a WPF app with a manual Windows workflow disabled by default.
+
+
+## Planned Edit-mode layer painting tools — 2026-12-02
+
+See [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md). These are backlog items, not implemented features:
+
+- [ ] **Android / SEAMLESS-CAM:** Add a layer editor to Edit mode with a layer stack, create/rename/duplicate/delete/reorder, visibility and lock/unlock controls.
+- [ ] **Android / SEAMLESS-CAM:** Add a brush eraser that clears alpha on the selected unlocked layer, preserving other layers and the original source.
+- [ ] **Android / SEAMLESS-CAM:** Add a clone-stamp brush with source-point selection, offset sampling, brush size/softness/opacity and seamless edge-wrapping when tile-wrap editing is active.
+- [ ] **Android / SEAMLESS-CAM:** Integrate paint/erase/clone strokes with undo/redo, WIP recovery and project persistence; flatten the visible composite only at the canonical Edit-to-PBR handoff.
+- [ ] **Windows / PBR-WINDOWS:** Implement the same layer stack, lock semantics, eraser and clone-stamp workflow in the desktop Edit workspace.
+- [ ] **Web / PBR-WEB:** Implement equivalent tools so the independent web editor does not diverge from Android/Windows editing behaviour.
+- [ ] Add shared fixtures and cross-platform tests for alpha preservation, locked-layer protection, clone sampling, wrap-around strokes, undo/redo and flattened handoff.
