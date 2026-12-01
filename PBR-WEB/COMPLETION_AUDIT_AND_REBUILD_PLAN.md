@@ -110,3 +110,6 @@ Current index.html is a template containing SINGLE_FILE_STYLES and SINGLE_FILE_S
 ## Completion definition
 
 The application is complete only when full Edit and PBR workflows are implemented, all channel controls have correct semantics, generated icons are integrated, .ssmat and recovery work, root index is fully inlined, deterministic tests pass and exact output is verified via file:// with network disabled. A successful Node packaging command alone is not feature completion.
+
+## 2026-12-01 import interaction correction
+Source inspection found that image decoding existed but the UI relied on hidden-input label activation and had no drag-and-drop event path. The correction uses explicit buttons to activate the native file picker, adds one shared drop handler for both preview viewports, prevents browser navigation when files are dropped, resets the input so the same file can be selected again, and reports validation/decode errors in the status bar. This is source implementation; desktop browser and Android device verification remains pending. Regenerate the standalone HTML with `node PBR-WEB/tools/build-single-file.mjs` after source changes.
