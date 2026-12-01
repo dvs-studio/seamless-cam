@@ -1550,25 +1550,48 @@
     $("envRotation").addEventListener("input", syncEnv);
     $("envIntensity").addEventListener("input", syncEnv);
 
-    const loadPreviewAsset = async (file, kind) => {
-      if (!file) return;
+    const openPreviewAssetPicker = id => {
+      const input = $(id);
+      if (!input) { setStatus("Preview asset input is unavailable."); return; }
+      input.value = "";
       try {
-        const img = await decodeBlobToImage(file);
-        if (kind === "matcap") {
-          state.previewRenderer?.setMatcap(img);
-          $("previewMode").value = "matcap";
-        } else {
-          state.previewRenderer?.setEnvironment(img);
-          $("previewMode").value = "hdri";
-        }
-        $("previewMode").dispatchEvent(new Event("change"));
-        setStatus(kind === "matcap" ? "MatCap loaded locally (view-space shading)" : "Equirectangular HDRI loaded (unprefiltered preview)");
-      } catch (err) {
-        setStatus(err.message || "Preview asset failed.");
+        if (typeof input.showPicker === "function") input.showPicker();
+        else input.click();
+      } catch (_) {
+        try { input.click(); }
+        catch (err) { setStatus("Could not open the local file picker: " + String(err.message || err)); }
       }
     };
-    $("matcapFile").addEventListener("change", e => loadPreviewAsset(e.target.files[0], "matcap"));
-    $("hdriFile").addEventListener("change", e => loadPreviewAsset(e.target.files[0], "hdri"));
+    const loadPreviewAsset = async (file, kind) => {
+      if (!file) return;
+      if (!state.previewRenderer) { setStatus("3D preview is not available in this browser."); return; }
+      if (file.size <= 0 || file.size > 128 * 1024 * 1024) { setStatus("Preview image must be between 1 byte and 128 MiB."); return; }
+      if (!/^image\/(png|jpeg|webp|avif)$/i.test(file.type || "")) {
+        setStatus("Choose a PNG, JPEG, WebP or AVIF image. HDR panoramas should be equirectangular (2:1)."); return;
+      }
+      let img = null;
+      try {
+        img = await decodeBlobToImage(file);
+        const width = Number(img.width || img.naturalWidth || 0), height = Number(img.height || img.naturalHeight || 0);
+        if (!width || !height || width > 16384 || height > 16384) throw new Error("Preview image dimensions are invalid or exceed 16384 px.");
+        if (kind === "hdri" && Math.abs(width / height - 2) > 0.12) setStatus("Loaded panorama is not close to 2:1; HDRI projection may look distorted.");
+        if (kind === "matcap") { state.previewRenderer.setMatcap(img); $("previewMode").value = "matcap"; }
+        else { state.previewRenderer.setEnvironment(img); $("previewMode").value = "hdri"; }
+        $("previewMode").dispatchEvent(new Event("change"));
+        setStatus(kind === "matcap" ? "MatCap loaded · view-space reflection active" : "HDRI panorama loaded · unprefiltered environment preview active");
+      } catch (err) { setStatus(err.message || "Preview asset could not be loaded."); }
+      finally { if (img && typeof img.close === "function") img.close(); }
+    };
+    $("openMatcapButton").addEventListener("click", () => openPreviewAssetPicker("matcapFile"));
+    $("openHdriButton").addEventListener("click", () => openPreviewAssetPicker("hdriFile"));
+    $("matcapFile").addEventListener("change", e => {
+      const input = e.currentTarget, file = input.files && input.files[0]; input.value = "";
+      if (file) void loadPreviewAsset(file, "matcap");
+    });
+    $("hdriFile").addEventListener("change", e => {
+      const input = e.currentTarget, file = input.files && input.files[0]; input.value = "";
+      if (file) void loadPreviewAsset(file, "hdri");
+    });
 
     // Appearance & Collapse
     $("appearanceButton").addEventListener("click", () => $("appearanceDialog").showModal());
