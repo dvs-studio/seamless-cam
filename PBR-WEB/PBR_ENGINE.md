@@ -1,23 +1,8 @@
-# PBR-WEB processing and renderer notes
+undefined
+## Height relief and POM
 
-## Five starter map channels
-- Base Color: original colour with brightness, contrast and saturation adjustments.
-- Height: source luminance transformed to a single-channel value.
-- Normal: wrapped finite-difference gradients from height, normalised to RGB.
-- Roughness: user-selected baseline plus a local luminance-variation heuristic.
-- Metallic: threshold/softness/amount mask derived from source luminance.
+Keep generated height pixels independent from the preview relief amount. Add a visibly adjustable POM path in the WebGL2 shader, with adaptive view-angle sample count, interpolated ray intersection, grazing-angle clamp and consistent displaced UV sampling for all material channels. Zero relief must exactly match the baseline. POM shifts texture lookup and cannot change the mesh silhouette. A later true geometry-displacement mode requires subdivided mesh geometry and must be optional. Follow the root displacement specification and do not cap user-authored height-map/export resolution merely to bound interactive preview cost; manage preview quality separately.
 
-Roughness and metallic heuristics are editable starting maps, not physically inferred truth. They must not be labelled equivalent to Android generators until the Android algorithm version, parameter mapping, wrap behaviour, transfer functions and output fixtures are matched.
+## Edit repeat and perspective correction
 
-## Normal convention
-Target tangent-space +Y/OpenGL metadata. Keep convention explicit; never silently flip the green channel. Tests should include horizontal and vertical ramp fixtures.
-
-## MatCap and HDRI
-MatCap samples a user-selected image from view-space surface normal. It is view dependent and stylised; it is not physical IBL. Supply a local built-in default for offline startup.
-Equirectangular HDRI samples a 2:1 panorama by reflection direction. A simple single panorama lookup is preliminary only; production-quality roughness response requires prefiltered mip levels/PMREM or equivalent. Environment changes must not change generated map pixels.
-
-## Memory
-Initial working-image maximum edge target: 2048px. Retain original file only while the session needs it and report any downscale. Avoid multiple full-size ImageData copies. Dispose ImageBitmap, WebGL textures and Object URLs when replaced.
-
-## Parity
-Exact parity requires porting Android edge wrapping, settings, clamp order, transfer functions, normal convention, seed/noise and algorithm version. Compare against fixtures exported from Android.
+Edit preview has separate U/X and V/Y repeat booleans, including all four on/off combinations. This is not PBR UV repeat. Transparent PNG alpha is preserved and composited over a checkerboard. Perspective Pins solves a four-corner homography for a planar region and inverse-warps output pixels with alpha-aware reconstruction. It does not itself guarantee seamless edges.

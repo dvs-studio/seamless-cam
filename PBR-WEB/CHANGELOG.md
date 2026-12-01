@@ -1,6 +1,4 @@
-# PBR-WEB changelog
-
-## Initial independent project scaffold
-- Added its own agent instructions, architecture, feature index, code bookmarks and engine documentation.
-- Defined no-CI, offline file:// and single-file HTML development boundaries.
-- Starter map algorithms are explicitly marked heuristic until parity is tested.
+undefined
+## Displacement and Edit preview requirements documented
+- Added shared specification for visible POM relief, independent Edit U/V repeat, transparent PNG tiles and four-corner Perspective Pins.
+- Updated Web agent boundaries, feature index, bookmarks and renderer notes. No Web source implementation is claimed.
