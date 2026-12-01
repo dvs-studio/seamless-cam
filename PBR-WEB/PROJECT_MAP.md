@@ -25,3 +25,9 @@
 - dist/Seamless-Studio-PBR.html — identical generated distribution copy; do not hand-edit.
 - COMPLETION_AUDIT_AND_REBUILD_PLAN.md — source-audited gaps and phased completion gates.
 - ICON_GENERATION_SPEC.md — Nano Banana 2.1 icon generation and verification instructions.
+
+## Texture import entry points
+- `src/index.template.html`: `#sourceFile` and `[data-open-image]` buttons in the toolbar, PBR empty state and Edit empty state.
+- `src/app.js`: `openImagePicker()` activates the native picker; `bindImageImportEvents()` binds picker changes and desktop drops to both preview viewports; `importSourceFile()` performs signature validation, decode, working-buffer conversion and PBR load.
+- `src/app.css`: `.drag-over` feedback on `.model-frame` and `.edit-viewport-frame`.
+- `index.html` and `dist/Seamless-Studio-PBR.html`: generated standalone runtime copies; regenerate after source changes.
