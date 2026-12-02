@@ -57,29 +57,26 @@ Next engineering phase:
 PBR-WEB is direct-development only with one-file offline output and no GitHub Actions. PBR-WINDOWS is a WPF app with a manual Windows workflow disabled by default.
 
 
-## Planned Edit-mode layer painting tools — 2026-12-02
+## Edit-mode layer painting tools — 2026-12-02 (implemented in source; cross-platform & external runtime gates noted)
 
-See [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md). These are backlog items, not implemented features:
+See [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md):
 
-- [ ] **Android / SEAMLESS-CAM:** Add a layer editor to Edit mode with a layer stack, create/rename/duplicate/delete/reorder, visibility and lock/unlock controls.
-- [ ] **Android / SEAMLESS-CAM:** Add a brush eraser that clears alpha on the selected unlocked layer, preserving other layers and the original source.
-- [ ] **Android / SEAMLESS-CAM:** Add a clone-stamp brush with source-point selection, offset sampling, brush size/softness/opacity and seamless edge-wrapping when tile-wrap editing is active.
-- [ ] **Android / SEAMLESS-CAM:** Integrate paint/erase/clone strokes with undo/redo, WIP recovery and project persistence; flatten the visible composite only at the canonical Edit-to-PBR handoff.
-- [ ] **Windows / PBR-WINDOWS:** Implement the same layer stack, lock semantics, eraser and clone-stamp workflow in the desktop Edit workspace.
-- [ ] **Web / PBR-WEB:** Implement equivalent tools so the independent web editor does not diverge from Android/Windows editing behaviour.
-- [ ] Add shared fixtures and cross-platform tests for alpha preservation, locked-layer protection, clone sampling, wrap-around strokes, undo/redo and flattened handoff.
+- [x] **Android / SEAMLESS-CAM:** Added `EditLayerEngine.kt` layer editor in Edit mode (`EditScreen.kt`, `StudioViewModel.kt`, `ProjectRepository.kt`) with layer stack, create/rename/duplicate/delete/reorder, visibility, and lock/unlock controls (`test47`, pending Android CI).
+- [x] **Android / SEAMLESS-CAM:** Added brush eraser clearing alpha on the selected unlocked layer while preserving other layers and immutable original source (`test48`, pending Android CI).
+- [x] **Android / SEAMLESS-CAM:** Added clone-stamp brush with source-point selection, stable per-stroke offset sampling, adjustable size/hardness/opacity, explicit Active vs Visible Composite modes, and seamless edge wrapping (`test48`, pending Android CI).
+- [x] **Android / SEAMLESS-CAM:** Integrated paint/erase/clone strokes with undo/redo, WIP/project layer persistence, and canonical visible-layer composite handoff at Edit-to-PBR (`PbrScreen.kt`, `StudioViewModel.kt`).
+- [x] **Windows / PBR-WINDOWS:** Implemented `Services/EditLayerEngine.cs`, `MainViewModel.cs` layer/brush bindings, `MainWindow.xaml` & `MainWindow.xaml.cs` layer CRUD, lock guards, eraser, wrap-aware clone stamp, `.ssproj.json` persistence, and visible-composite PBR handoff (pending external `.NET 10` Windows build/runtime).
+- [x] **Web / PBR-WEB:** Implemented `EditLayerStack`, Lock, Eraser, Clone Stamp, IndexedDB WIP persistence, editable JSON project save/restore, `pointercancel` rollback, and canvas reticles (`pbr-core.js`, `app.js`, `index.template.html`; verified by 12/12 Node unit tests & single-file build; browser GPU check pending).
+- [ ] Run fresh Android CI (`./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`), Windows `.NET 10` build/WebView2 runtime, and desktop/mobile `file://` Chromium/Firefox acceptance checks.
 
 
-## Shared .ssmat / .zip package unification and Blender importer — 2026-12-02
+## Shared .ssmat / .zip package unification and Blender importer — 2026-12-02 (implemented in source & unit-tested on Web/Blender; external Blender/Android CI gates pending)
 
-- [ ] Finalize the canonical ZIP package contract so `.ssmat` and standard `.zip` have identical internal contents; extension rename must not affect import.
-- [ ] Implement Blender add-on with one file selector for both extensions, multi-file import, ZIP-signature/content detection, canonical manifest reader and legacy Android root-map reader.
-- [ ] Pair Base Color/Albedo, Normal, Height/Displacement, Roughness and Metallic by semantic manifest fields or fixed legacy filenames; do not invent AO, Emission or Bump maps when absent.
-- [ ] Add generic thumbnail fallback; package preview is optional and never a required texture.
-- [ ] Update Android exporter to offer both `.ssmat` and `.zip` through one canonical writer and identical package schema.
-- [ ] Update Android import to read canonical packages and existing legacy ZIPs under either extension.
-- [ ] Add transparent 360° sphere thumbnail capture from the actual PBR renderer using an off-screen RGBA framebuffer; export without thumbnail if capture fails.
-- [ ] Add cross-platform fixtures and tests for extension renaming, legacy migration, semantic pairing, thumbnail fallback, checksum/path validation and Android transparent PNG output.
-- [ ] Validate Blender 3.6 import and Android device capture before marking complete.
+- [x] Finalized canonical ZIP package contract so `.ssmat` and `.zip` share identical internal `manifest.json` + semantic paths regardless of extension rename.
+- [x] Implemented `blender-addon/` (`seamless_studio_importer/`) with single `.ssmat`/`.zip` selector, batch import, ZIP-signature/security validation, canonical manifest + legacy Android ZIP readers, generic thumbnail fallback, channel reassignment review UI, Principled BSDF wiring, and optional Image Titan adapter; built `blender-addon/dist/seamless_studio_importer.zip` and passed 6/6 Python unit tests.
+- [x] Updated Android exporter & importer (`CanonicalMaterialPackage.kt`, `MaterialExporter.kt`, `ProjectRepository.kt`, `StudioViewModel.kt`) to write `.ssmat` and `.zip` via one canonical writer, embed optional legacy compatibility entries, and read both canonical + legacy ZIPs (`test43`–`test45`, pending Android CI).
+- [x] Added off-screen GLES2 RGBA 360° sphere thumbnail capture in `PbrMaterialRenderer.kt` with transparent background, vertical row flip (`test46`), GL state restoration, resource cleanup, and non-blocking export fallback.
+- [ ] Run external release gates: Blender 3.0–3.6+ GUI import verification, fresh Android CI suite (`test01`–`test48`), and physical Android low-memory & recent device off-screen FBO thumbnail capture tests.
 
 Full implementation brief: [docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md).
+

@@ -1,13 +1,14 @@
 # PBR-WEB testing and acceptance
 
 ## Static and build tests
-- Run node PBR-WEB/tools/build-single-file.mjs from a clean checkout.
-- Verify root index.html and dist/Seamless-Studio-PBR.html both exist and are byte-identical.
-- Confirm CSS, JavaScript and every referenced generated PNG icon are embedded.
-- Confirm no SINGLE_FILE markers, data-icon-slot placeholders, script src, stylesheet links, ES module imports, local asset references or external HTTP(S) URLs remain.
-- Repeat build and compare output hashes for determinism.
+- Run `node PBR-WEB/tools/build-single-file.mjs` from a clean checkout (`iconMasks=49`, `dataSlots=0`, `httpUrls=0` verified).
+- Verify root `index.html` and `dist/Seamless-Studio-PBR.html` both exist and are byte-identical (`sha256: be2b290cd1ff2695341b01395772be9055c10cc7e76776345f4760c1ff0e3850`).
+- Confirm CSS, JavaScript and every referenced generated PNG icon are embedded (`dataSlots=0`).
+- Confirm no `SINGLE_FILE` markers, `data-icon-slot` placeholders, `script src`, stylesheet links, ES module imports, local asset references or external HTTP(S) URLs remain.
+- Repeat build and compare output hashes for determinism; run `node --check` on `src/pbr-core.js`, `src/gl-preview.js`, `src/app.js`.
 
-## Pixel algorithms
+## Pixel algorithms & Edit Paint Layers
+- Run `node PBR-WEB/tests/pbr-core.test.mjs` (**12/12 Node unit tests pass**, covering 1×1/non-square grids, zero-valued sliders, OpenGL/DirectX normals, periodic boundaries, premultiplied alpha crop/transform/seamBlend, Edge QA, Perspective Pins, `.ssmat` ZIP security, chunked cancellation, Edit layer CRUD/lock guards/compositing, Eraser alpha + border wrap, and Clone Stamp offset/sampling modes/wrap).
 - Test each channel at 1×1, 2×N, N×2, non-square, large, transparent, fully opaque, black, white, grayscale ramp, gradient, noisy and wrapped-edge fixtures.
 - Test zero-valued parameters; saturation=0 must produce grayscale rather than defaulting back to 1.
 - Test normal +Y and -Y conventions, Sobel and Scharr, smoothing, levels and gamma.

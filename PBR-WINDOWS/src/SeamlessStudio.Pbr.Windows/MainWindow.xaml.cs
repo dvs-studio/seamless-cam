@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
@@ -23,11 +24,24 @@ public partial class MainWindow : Window
     private byte[]? _activeBgra;
     private int _srcWidth;
     private int _srcHeight;
+    private EditLayerStack? _layerStack;
+
+    private readonly List<EditSnapshot> _undoStack = new();
+    private readonly List<EditSnapshot> _redoStack = new();
+    private bool _suppressLayerSelectionEvent;
+
+    private PixelPoint? _cloneSourcePoint;
+    private EditLayerStack? _strokePreStack;
+    private string? _strokeLayerId;
+    private PixelPoint? _strokeSourcePoint;
+    private readonly List<PixelPoint> _strokePoints = new();
 
     private NormalizedPoint _pinTL = new(0.12, 0.12);
     private NormalizedPoint _pinTR = new(0.88, 0.12);
     private NormalizedPoint _pinBR = new(0.88, 0.88);
     private NormalizedPoint _pinBL = new(0.12, 0.88);
+
+    private sealed record EditSnapshot(EditLayerStack LayerStack, int SourceRevision, string Label);
 
     public MainWindow()
     {
@@ -39,8 +53,32 @@ public partial class MainWindow : Window
         StatusText.SetBinding(TextBlock.TextProperty, "Status");
         Loaded += MainWindow_Loaded;
         Closed += (_, _) => _bridge?.Dispose();
-        EditPreviewHost.SizeChanged += (_, _) => UpdatePinVisuals();
-        EditTileImage.SizeChanged += (_, _) => UpdatePinVisuals();
+        PreviewKeyDown += MainWindow_PreviewKeyDown;
+        EditPreviewHost.SizeChanged += (_, _) => { UpdatePinVisuals(); UpdateBrushReticles(null); };
+        EditTileImage.SizeChanged += (_, _) => { UpdatePinVisuals(); UpdateBrushReticles(null); };
+    }
+
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _strokePreStack is not null)
+        {
+            CancelActiveStroke();
+            e.Handled = true;
+            return;
+        }
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            if (e.Key == Key.Z && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.None)
+            {
+                Undo_Click(this, new RoutedEventArgs());
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Y || (e.Key == Key.Z && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift))
+            {
+                Redo_Click(this, new RoutedEventArgs());
+                e.Handled = true;
+            }
+        }
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -121,6 +159,8 @@ public partial class MainWindow : Window
 
             DecodeBgraForEdit(bytes);
             RefreshEditPreviewBitmap();
+            RefreshLayerListUi();
+            PushInitialHistory();
 
             if (_previewReady && _bridge is not null)
             {
@@ -130,6 +170,7 @@ public partial class MainWindow : Window
             _viewModel.SourceName = Path.GetFileName(dialog.FileName);
             _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px (RGBA alpha preserved)";
             _viewModel.Status = "Loaded local image · no upload or network request";
+            SaveProjectButton.IsEnabled = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
         {
@@ -139,29 +180,149 @@ public partial class MainWindow : Window
 
     private void DecodeBgraForEdit(byte[] bytes)
     {
-        using var ms = new MemoryStream(bytes);
-        var decoder = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        var frame = decoder.Frames[0];
-        var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-        _srcWidth = converted.PixelWidth;
-        _srcHeight = converted.PixelHeight;
-        int stride = _srcWidth * 4;
-        var buf = new byte[_srcHeight * stride];
-        converted.CopyPixels(buf, stride, 0);
+        var (buf, w, h) = DecodePngOrImageBytesToBgra32(bytes);
+        _srcWidth = w;
+        _srcHeight = h;
         _originalBgra = buf;
-        _activeBgra = (byte[])buf.Clone();
+        _layerStack = EditLayerStack.Create(buf, _srcWidth, _srcHeight, "Base Texture");
+        _activeBgra = _layerStack.FlattenVisible();
+        _cloneSourcePoint = null;
+        _viewModel.SourceRevision = 1;
         _viewModel.PinOutWidth = _srcWidth;
         _viewModel.PinOutHeight = _srcHeight;
     }
 
+    private static (byte[] bgra, int width, int height) DecodePngOrImageBytesToBgra32(byte[] bytes)
+    {
+        using var ms = new MemoryStream(bytes);
+        var decoder = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames[0];
+        var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+        int w = converted.PixelWidth;
+        int h = converted.PixelHeight;
+        int stride = w * 4;
+        var buf = new byte[h * stride];
+        converted.CopyPixels(buf, stride, 0);
+        return (buf, w, h);
+    }
+
+    private static byte[] EncodeBgra32ToPngBytes(byte[] bgra, int w, int h)
+    {
+        var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+        wb.WritePixels(new Int32Rect(0, 0, w, h), bgra, w * 4, 0);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(wb));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        return ms.ToArray();
+    }
+
+    private void PushInitialHistory()
+    {
+        _undoStack.Clear();
+        _redoStack.Clear();
+        UpdateUndoRedoUi();
+    }
+
+    private void CommitLayerSnapshot(EditLayerStack preState, string label)
+    {
+        _undoStack.Add(new EditSnapshot(preState.Clone(), _viewModel.SourceRevision, label));
+        if (_undoStack.Count > 20) _undoStack.RemoveAt(0);
+        _redoStack.Clear();
+        _viewModel.SourceRevision += 1;
+        UpdateUndoRedoUi();
+    }
+
+    private void UpdateUndoRedoUi()
+    {
+        _viewModel.CanUndo = _undoStack.Count > 0;
+        _viewModel.CanRedo = _redoStack.Count > 0;
+        if (UndoButton is not null) UndoButton.IsEnabled = _viewModel.CanUndo;
+        if (RedoButton is not null) RedoButton.IsEnabled = _viewModel.CanRedo;
+    }
+
+    private void Undo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack is null || _undoStack.Count == 0) return;
+        var prev = _undoStack[^1];
+        _undoStack.RemoveAt(_undoStack.Count - 1);
+        _redoStack.Add(new EditSnapshot(_layerStack.Clone(), _viewModel.SourceRevision, prev.Label));
+        _layerStack = prev.LayerStack.Clone();
+        _viewModel.SourceRevision = prev.SourceRevision;
+        RefreshEditPreviewBitmap();
+        RefreshLayerListUi();
+        UpdateUndoRedoUi();
+        _viewModel.Status = "Undid " + prev.Label;
+    }
+
+    private void Redo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack is null || _redoStack.Count == 0) return;
+        var next = _redoStack[^1];
+        _redoStack.RemoveAt(_redoStack.Count - 1);
+        _undoStack.Add(new EditSnapshot(_layerStack.Clone(), _viewModel.SourceRevision, next.Label));
+        _layerStack = next.LayerStack.Clone();
+        _viewModel.SourceRevision += 1;
+        RefreshEditPreviewBitmap();
+        RefreshLayerListUi();
+        UpdateUndoRedoUi();
+        _viewModel.Status = "Redid " + next.Label;
+    }
+
+    private void RefreshLayerListUi()
+    {
+        if (EditLayersList is null) return;
+        _suppressLayerSelectionEvent = true;
+        try
+        {
+            _viewModel.Layers.Clear();
+            if (_layerStack is null)
+            {
+                if (EditActiveLayerBadge is not null) EditActiveLayerBadge.Text = "Layer: None";
+                if (EditLockedBadge is not null) EditLockedBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+            for (int i = _layerStack.Layers.Count - 1; i >= 0; i--)
+            {
+                var l = _layerStack.Layers[i];
+                _viewModel.Layers.Add(new EditLayerItemViewModel(
+                    l.Id, l.Name, l.Width, l.Height, l.Visible, l.Locked, l.Id == _layerStack.ActiveLayerId));
+            }
+            EditLayersList.ItemsSource = _viewModel.Layers;
+            int selIdx = -1;
+            for (int i = 0; i < _viewModel.Layers.Count; i++)
+            {
+                if (_viewModel.Layers[i].IsSelected) { selIdx = i; break; }
+            }
+            EditLayersList.SelectedIndex = selIdx;
+            var active = _layerStack.GetActiveLayer();
+            if (active is not null)
+            {
+                _viewModel.ActiveLayerSummary = "Layer: " + active.Name;
+                _viewModel.ActiveLayerLocked = active.Locked;
+                if (EditActiveLayerBadge is not null) EditActiveLayerBadge.Text = "Layer: " + active.Name;
+                if (EditLockedBadge is not null) EditLockedBadge.Visibility = active.Locked ? Visibility.Visible : Visibility.Collapsed;
+                if (RenameLayerBox is not null) RenameLayerBox.Text = active.Name;
+            }
+        }
+        finally
+        {
+            _suppressLayerSelectionEvent = false;
+        }
+    }
+
     private void RefreshEditPreviewBitmap()
     {
+        if (_layerStack is not null)
+        {
+            _activeBgra = _layerStack.FlattenVisible();
+        }
         if (_activeBgra is null || _srcWidth <= 0 || _srcHeight <= 0) return;
         int rx = _viewModel.EditRepeatH ? _viewModel.EditTileCountX : 1;
         int ry = _viewModel.EditRepeatV ? _viewModel.EditTileCountY : 1;
         EditRepeatLabel.Text = (rx, ry) switch
         {
-            (1, 1) => "EDIT PREVIEW · 1×1 SINGLE (PREVIEW ONLY)",
+            (1, 1) => $"EDIT PREVIEW · 1×1 SINGLE (REV {_viewModel.SourceRevision})",
             (> 1, 1) => $"EDIT PREVIEW · {rx}×1 H-STRIP (PREVIEW ONLY)",
             (1, > 1) => $"EDIT PREVIEW · 1×{ry} V-STRIP (PREVIEW ONLY)",
             _ => $"EDIT PREVIEW · {rx}×{ry} 2D GRID (PREVIEW ONLY)"
@@ -194,6 +355,107 @@ public partial class MainWindow : Window
             EditTileImage.Source = rtb;
         }
         UpdatePinVisuals();
+        UpdateBrushReticles(null);
+    }
+
+    private void SendCompositeToPbr_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack is null) { _viewModel.Status = "Open an image first."; return; }
+        _activeBgra = _layerStack.FlattenVisible();
+        if (_previewReady && _bridge is not null)
+        {
+            var png = EncodeBgra32ToPngBytes(_activeBgra, _srcWidth, _srcHeight);
+            var url = "data:image/png;base64," + Convert.ToBase64String(png);
+            _bridge.Send(new PreviewMessage(1, "loadImage", DataUrl: url, FileName: _viewModel.SourceName));
+        }
+        _viewModel.Status = $"Sent visible layer composite (Rev {_viewModel.SourceRevision}) to PBR preview";
+    }
+
+    private async void SaveProject_Click(object sender, RoutedEventArgs e)
+    {
+        if (_originalBgra is null || _layerStack is null) { _viewModel.Status = "Open an image before saving."; return; }
+        var dlg = new SaveFileDialog
+        {
+            Title = "Save editable layered project",
+            Filter = "Seamless Studio Project JSON|*.ssproj.json|JSON file|*.json",
+            FileName = Path.GetFileNameWithoutExtension(_viewModel.SourceName) + ".ssproj.json"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var layerDtos = new List<EditableLayerDocumentDto>(_layerStack.Layers.Count);
+            foreach (var layer in _layerStack.Layers)
+            {
+                var pngBytes = EncodeBgra32ToPngBytes(layer.BgraPixels, layer.Width, layer.Height);
+                layerDtos.Add(new EditableLayerDocumentDto(
+                    layer.Id, layer.Name, layer.Width, layer.Height, layer.Visible, layer.Locked, Convert.ToBase64String(pngBytes)));
+            }
+            var origPng = EncodeBgra32ToPngBytes(_originalBgra, _srcWidth, _srcHeight);
+            var doc = new EditableProjectDocumentDto(
+                "seamless-studio-windows-project",
+                1,
+                _viewModel.SourceName,
+                _srcWidth,
+                _srcHeight,
+                Convert.ToBase64String(origPng),
+                _layerStack.ActiveLayerId,
+                _layerStack.NextId,
+                _viewModel.SourceRevision,
+                layerDtos);
+            await File.WriteAllTextAsync(dlg.FileName, EditableProjectDocumentDto.Serialize(doc));
+            _viewModel.Status = $"Saved editable project with {layerDtos.Count} layer(s)";
+        }
+        catch (Exception ex)
+        {
+            _viewModel.Status = "Failed to save project: " + ex.Message;
+        }
+    }
+
+    private async void LoadProject_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Load editable layered project",
+            Filter = "Seamless Studio Project|*.ssproj.json;*.json|All files|*.*",
+            CheckFileExists = true
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var json = await File.ReadAllTextAsync(dlg.FileName);
+            var doc = EditableProjectDocumentDto.Deserialize(json)
+                ?? throw new InvalidDataException("Invalid project JSON.");
+            if (!string.Equals(doc.Format, "seamless-studio-windows-project", StringComparison.Ordinal))
+                throw new InvalidDataException("Unsupported project format.");
+
+            var origBytes = Convert.FromBase64String(doc.OriginalPngBase64);
+            var (origBgra, ow, oh) = DecodePngOrImageBytesToBgra32(origBytes);
+            var layers = new List<EditLayer>(doc.Layers.Count);
+            foreach (var l in doc.Layers)
+            {
+                var lBytes = Convert.FromBase64String(l.PngBase64);
+                var (lBgra, lw, lh) = DecodePngOrImageBytesToBgra32(lBytes);
+                layers.Add(new EditLayer(l.Id, l.Name, lw, lh, lBgra, l.Visible, l.Locked));
+            }
+            _srcWidth = ow;
+            _srcHeight = oh;
+            _originalBgra = origBgra;
+            _layerStack = EditLayerStack.FromSerialized(ow, oh, doc.ActiveLayerId, doc.NextId, layers);
+            _viewModel.SourceName = doc.SourceName;
+            _viewModel.Dimensions = $"{ow} × {oh} px ({layers.Count} layer(s))";
+            _viewModel.SourceRevision = Math.Max(1, doc.SourceRevision);
+            _cloneSourcePoint = null;
+            SaveProjectButton.IsEnabled = true;
+            RefreshEditPreviewBitmap();
+            RefreshLayerListUi();
+            PushInitialHistory();
+            SendCompositeToPbr_Click(this, new RoutedEventArgs());
+            _viewModel.Status = $"Loaded {Path.GetFileName(dlg.FileName)} ({layers.Count} layer(s))";
+        }
+        catch (Exception ex)
+        {
+            _viewModel.Status = "Could not load project: " + ex.Message;
+        }
     }
 
     private void ExportTilePng_Click(object sender, RoutedEventArgs e)
@@ -201,13 +463,337 @@ public partial class MainWindow : Window
         if (_activeBgra is null) { _viewModel.Status = "Open an image before exporting."; return; }
         var dlg = new SaveFileDialog { Filter = "PNG Image|*.png", FileName = Path.GetFileNameWithoutExtension(_viewModel.SourceName) + "_edited.png" };
         if (dlg.ShowDialog(this) != true) return;
-        var wb = new WriteableBitmap(_srcWidth, _srcHeight, 96, 96, PixelFormats.Bgra32, null);
-        wb.WritePixels(new Int32Rect(0, 0, _srcWidth, _srcHeight), _activeBgra, _srcWidth * 4, 0);
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(wb));
-        using var fs = File.Create(dlg.FileName);
-        enc.Save(fs);
+        File.WriteAllBytes(dlg.FileName, EncodeBgra32ToPngBytes(_activeBgra, _srcWidth, _srcHeight));
         _viewModel.Status = "Exported RGBA PNG preserving alpha";
+    }
+
+    private void EditTool_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ToolInspectRadio is null) return;
+        if (ToolEraserRadio.IsChecked == true) _viewModel.ActiveBrushTool = EditCanvasTool.Eraser;
+        else if (ToolCloneRadio.IsChecked == true) _viewModel.ActiveBrushTool = EditCanvasTool.CloneStamp;
+        else _viewModel.ActiveBrushTool = EditCanvasTool.NavigateOrPins;
+
+        _viewModel.PickingCloneSource = false;
+        if (PickCloneSourceButton is not null)
+        {
+            PickCloneSourceButton.Visibility = _viewModel.ActiveBrushTool == EditCanvasTool.CloneStamp
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        UpdateBrushReticles(null);
+    }
+
+    private void PickCloneSource_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.PickingCloneSource = !_viewModel.PickingCloneSource;
+        _viewModel.Status = _viewModel.PickingCloneSource
+            ? "Click on the Edit canvas to choose the Clone Stamp source point."
+            : "Clone source selection cancelled.";
+    }
+
+    private void BrushSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (BrushSizeSlider is null || BrushHardnessSlider is null || BrushOpacitySlider is null) return;
+        _viewModel.BrushSize = BrushSizeSlider.Value;
+        _viewModel.BrushHardness = BrushHardnessSlider.Value;
+        _viewModel.BrushOpacity = BrushOpacitySlider.Value;
+        if (BrushSizeLabel is not null) BrushSizeLabel.Text = $"Brush Size: {_viewModel.BrushSize:0} px";
+        if (BrushHardnessLabel is not null) BrushHardnessLabel.Text = $"Hardness: {_viewModel.BrushHardness:0.00}";
+        if (BrushOpacityLabel is not null) BrushOpacityLabel.Text = $"Opacity: {_viewModel.BrushOpacity * 100:0}%";
+    }
+
+    private void BrushOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (BrushWrapEdgesCheck is null) return;
+        _viewModel.BrushWrapEdges = BrushWrapEdgesCheck.IsChecked == true;
+    }
+
+    private void CloneSampleMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CloneSampleModeCombo?.SelectedItem is ComboBoxItem item)
+        {
+            _viewModel.CloneSampleMode = string.Equals(item.Tag?.ToString(), "composite", StringComparison.OrdinalIgnoreCase)
+                ? CloneSampleMode.VisibleComposite
+                : CloneSampleMode.ActiveLayer;
+        }
+    }
+
+    private void EditLayersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressLayerSelectionEvent || _layerStack is null) return;
+        if (EditLayersList.SelectedItem is EditLayerItemViewModel item)
+        {
+            _layerStack.SelectLayer(item.Id);
+            RefreshLayerListUi();
+        }
+    }
+
+    private void AddLayer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack is null) return;
+        var before = _layerStack.Clone();
+        var res = _layerStack.AddEmptyLayer();
+        if (res.Ok)
+        {
+            CommitLayerSnapshot(before, "Add layer");
+            RefreshEditPreviewBitmap();
+            RefreshLayerListUi();
+            _viewModel.Status = "Added new transparent layer.";
+        }
+    }
+
+    private void ResetSourceLayers_Click(object sender, RoutedEventArgs e)
+    {
+        if (_originalBgra is null || _layerStack is null) return;
+        var before = _layerStack.Clone();
+        _layerStack = EditLayerStack.Create((byte[])_originalBgra.Clone(), _srcWidth, _srcHeight, "Base Texture");
+        CommitLayerSnapshot(before, "Reset to original source");
+        RefreshEditPreviewBitmap();
+        RefreshLayerListUi();
+        _viewModel.Status = "Restored immutable original source to base layer.";
+    }
+
+    private void ToggleLayerVisibility_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack?.GetActiveLayer() is not { } active) return;
+        var before = _layerStack.Clone();
+        _layerStack.ToggleVisibility(active.Id);
+        CommitLayerSnapshot(before, "Toggle layer visibility");
+        RefreshEditPreviewBitmap();
+        RefreshLayerListUi();
+    }
+
+    private void ToggleLayerLock_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack?.GetActiveLayer() is not { } active) return;
+        var before = _layerStack.Clone();
+        _layerStack.ToggleLock(active.Id);
+        CommitLayerSnapshot(before, active.Locked ? "Lock layer" : "Unlock layer");
+        RefreshLayerListUi();
+        _viewModel.Status = active.Locked
+            ? $"Locked {active.Name} (edits blocked)"
+            : $"Unlocked {active.Name}";
+    }
+
+    private void DuplicateLayer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack?.GetActiveLayer() is not { } active) return;
+        var before = _layerStack.Clone();
+        if (_layerStack.DuplicateLayer(active.Id).Ok)
+        {
+            CommitLayerSnapshot(before, "Duplicate layer");
+            RefreshEditPreviewBitmap();
+            RefreshLayerListUi();
+        }
+    }
+
+    private void MoveLayerUp_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack?.GetActiveLayer() is not { } active) return;
+        var before = _layerStack.Clone();
+        var res = _layerStack.MoveLayer(active.Id, +1);
+        if (!res.Ok) { _viewModel.Status = res.Reason; return; }
+        CommitLayerSnapshot(before, "Move layer up");
+        RefreshEditPreviewBitmap();
+        RefreshLayerListUi();
+    }
+
+    private void MoveLayerDown_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack?.GetActiveLayer() is not { } active) return;
+        var before = _layerStack.Clone();
+        var res = _layerStack.MoveLayer(active.Id, -1);
+        if (!res.Ok) { _viewModel.Status = res.Reason; return; }
+        CommitLayerSnapshot(before, "Move layer down");
+        RefreshEditPreviewBitmap();
+        RefreshLayerListUi();
+    }
+
+    private void DeleteLayer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack?.GetActiveLayer() is not { } active) return;
+        var before = _layerStack.Clone();
+        var res = _layerStack.DeleteLayer(active.Id);
+        if (!res.Ok) { _viewModel.Status = res.Reason; return; }
+        CommitLayerSnapshot(before, "Delete layer");
+        RefreshEditPreviewBitmap();
+        RefreshLayerListUi();
+    }
+
+    private void RenameLayer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack?.GetActiveLayer() is not { } active || RenameLayerBox is null) return;
+        var before = _layerStack.Clone();
+        var res = _layerStack.RenameLayer(active.Id, RenameLayerBox.Text);
+        if (!res.Ok) { _viewModel.Status = res.Reason; return; }
+        CommitLayerSnapshot(before, "Rename layer");
+        RefreshLayerListUi();
+    }
+
+    private PixelPoint? TryMapMouseToImagePixel(MouseEventArgs e)
+    {
+        if (_layerStack is null || EditTileImage.ActualWidth <= 1 || EditTileImage.ActualHeight <= 1) return null;
+        var pos = e.GetPosition(EditTileImage);
+        int rx = _viewModel.EditRepeatH ? _viewModel.EditTileCountX : 1;
+        int ry = _viewModel.EditRepeatV ? _viewModel.EditTileCountY : 1;
+        double u = (pos.X / EditTileImage.ActualWidth) * rx;
+        double v = (pos.Y / EditTileImage.ActualHeight) * ry;
+        if (u < 0 || u > rx || v < 0 || v > ry)
+        {
+            if (!_viewModel.BrushWrapEdges) return null;
+        }
+        u = u - Math.Floor(u);
+        v = v - Math.Floor(v);
+        return new PixelPoint(u * _srcWidth, v * _srcHeight);
+    }
+
+    private void UpdateBrushReticles(Point? mousePosOnOverlay)
+    {
+        if (BrushReticle is null || CloneSourceReticle is null) return;
+        if (_layerStack is null || _viewModel.ActiveBrushTool == EditCanvasTool.NavigateOrPins)
+        {
+            BrushReticle.Visibility = Visibility.Collapsed;
+            CloneSourceReticle.Visibility = Visibility.Collapsed;
+            return;
+        }
+        double scale = EditTileImage.ActualWidth > 1 && _srcWidth > 0
+            ? EditTileImage.ActualWidth / (_srcWidth * (_viewModel.EditRepeatH ? _viewModel.EditTileCountX : 1))
+            : 1.0;
+        double dia = Math.Max(8.0, _viewModel.BrushSize * scale);
+        if (mousePosOnOverlay is Point p)
+        {
+            BrushReticle.Width = dia;
+            BrushReticle.Height = dia;
+            BrushReticle.Stroke = _viewModel.ActiveBrushTool == EditCanvasTool.Eraser ? Brushes.OrangeRed : Brushes.DeepSkyBlue;
+            Canvas.SetLeft(BrushReticle, p.X - dia * 0.5);
+            Canvas.SetTop(BrushReticle, p.Y - dia * 0.5);
+            BrushReticle.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BrushReticle.Visibility = Visibility.Collapsed;
+        }
+
+        if (_viewModel.ActiveBrushTool == EditCanvasTool.CloneStamp && _cloneSourcePoint is PixelPoint sp && EditTileImage.ActualWidth > 1)
+        {
+            int rx = _viewModel.EditRepeatH ? _viewModel.EditTileCountX : 1;
+            int ry = _viewModel.EditRepeatV ? _viewModel.EditTileCountY : 1;
+            var origin = EditTileImage.TranslatePoint(new Point(0, 0), BrushOverlayCanvas);
+            double tileW = EditTileImage.ActualWidth / rx;
+            double tileH = EditTileImage.ActualHeight / ry;
+            double sx = origin.X + (sp.X / _srcWidth) * tileW;
+            double sy = origin.Y + (sp.Y / _srcHeight) * tileH;
+            CloneSourceReticle.Width = dia;
+            CloneSourceReticle.Height = dia;
+            Canvas.SetLeft(CloneSourceReticle, sx - dia * 0.5);
+            Canvas.SetTop(CloneSourceReticle, sy - dia * 0.5);
+            CloneSourceReticle.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CloneSourceReticle.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private EditBrushSettings CurrentBrushSettings() => new(
+        _viewModel.BrushSize,
+        _viewModel.BrushHardness,
+        _viewModel.BrushOpacity,
+        _viewModel.BrushWrapEdges,
+        _viewModel.CloneSampleMode);
+
+    private void EditTileImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_layerStack is null || _viewModel.ActiveBrushTool == EditCanvasTool.NavigateOrPins) return;
+        var pt = TryMapMouseToImagePixel(e);
+        if (pt is null) return;
+
+        bool altPressed = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+        if (_viewModel.ActiveBrushTool == EditCanvasTool.CloneStamp && (_viewModel.PickingCloneSource || altPressed))
+        {
+            _cloneSourcePoint = pt.Value;
+            _viewModel.PickingCloneSource = false;
+            UpdateBrushReticles(e.GetPosition(BrushOverlayCanvas));
+            _viewModel.Status = $"Clone source set at ({pt.Value.X:0}, {pt.Value.Y:0})";
+            return;
+        }
+
+        var active = _layerStack.GetActiveLayer();
+        if (active is null || active.Locked)
+        {
+            _viewModel.Status = "Selected layer is locked. Unlock before painting.";
+            return;
+        }
+        if (_viewModel.ActiveBrushTool == EditCanvasTool.CloneStamp && _cloneSourcePoint is null)
+        {
+            _viewModel.Status = "Pick a Clone Stamp source point first (Alt+Click or Pick Clone Source button).";
+            return;
+        }
+
+        _strokePreStack = _layerStack.Clone();
+        _strokeLayerId = active.Id;
+        _strokeSourcePoint = _cloneSourcePoint;
+        _strokePoints.Clear();
+        _strokePoints.Add(pt.Value);
+        EditTileImage.CaptureMouse();
+        ApplyCurrentStrokePreview();
+    }
+
+    private void EditTileImage_MouseMove(object sender, MouseEventArgs e)
+    {
+        UpdateBrushReticles(e.GetPosition(BrushOverlayCanvas));
+        if (_strokePreStack is null || _strokeLayerId is null) return;
+        var pt = TryMapMouseToImagePixel(e);
+        if (pt is null) return;
+        _strokePoints.Add(pt.Value);
+        ApplyCurrentStrokePreview();
+    }
+
+    private void EditTileImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_strokePreStack is null || _strokeLayerId is null || _layerStack is null) return;
+        if (EditTileImage.IsMouseCaptured) EditTileImage.ReleaseMouseCapture();
+        var pre = _strokePreStack;
+        string label = _viewModel.ActiveBrushTool == EditCanvasTool.Eraser ? "Eraser stroke" : "Clone Stamp stroke";
+        _strokePreStack = null;
+        _strokeLayerId = null;
+        _strokePoints.Clear();
+        CommitLayerSnapshot(pre, label);
+        RefreshEditPreviewBitmap();
+        _viewModel.Status = $"{label} applied (Rev {_viewModel.SourceRevision})";
+    }
+
+    private void EditTileImage_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (_strokePreStack is null) UpdateBrushReticles(null);
+    }
+
+    private void CancelActiveStroke()
+    {
+        if (_strokePreStack is null) return;
+        if (EditTileImage.IsMouseCaptured) EditTileImage.ReleaseMouseCapture();
+        _layerStack = _strokePreStack;
+        _strokePreStack = null;
+        _strokeLayerId = null;
+        _strokePoints.Clear();
+        RefreshEditPreviewBitmap();
+        _viewModel.Status = "Stroke cancelled";
+    }
+
+    private void ApplyCurrentStrokePreview()
+    {
+        if (_strokePreStack is null || _strokeLayerId is null) return;
+        var working = _strokePreStack.Clone();
+        var brush = CurrentBrushSettings();
+        var res = _viewModel.ActiveBrushTool == EditCanvasTool.Eraser
+            ? working.ApplyEraserStroke(_strokeLayerId, _strokePoints, brush)
+            : working.ApplyCloneStampStroke(_strokeLayerId, _strokePoints, _strokeSourcePoint ?? _strokePoints[0], brush);
+        if (res.Ok)
+        {
+            _layerStack = working;
+            RefreshEditPreviewBitmap();
+        }
     }
 
     private void EditRepeat_Changed(object sender, RoutedEventArgs e)
@@ -299,34 +885,34 @@ public partial class MainWindow : Window
         _pinTR = new(0.88, 0.12);
         _pinBR = new(0.88, 0.88);
         _pinBL = new(0.12, 0.88);
-        if (_originalBgra is not null) _activeBgra = (byte[])_originalBgra.Clone();
+        if (_originalBgra is not null && _layerStack is not null)
+        {
+            var before = _layerStack.Clone();
+            _layerStack = EditLayerStack.Create((byte[])_originalBgra.Clone(), _srcWidth, _srcHeight, "Base Texture");
+            CommitLayerSnapshot(before, "Reset pins & source");
+            RefreshLayerListUi();
+        }
         RefreshEditPreviewBitmap();
     }
 
     private void ApplyPins_Click(object sender, RoutedEventArgs e)
     {
-        if (_originalBgra is null) { _viewModel.Status = "Open an image first."; return; }
+        if (_originalBgra is null || _layerStack is null) { _viewModel.Status = "Open an image first."; return; }
         var check = PerspectivePinEngine.ValidateQuad(_pinTL, _pinTR, _pinBR, _pinBL);
         if (!check.IsValid) { PinValidationText.Text = check.Reason; return; }
         try
         {
+            var before = _layerStack.Clone();
             bool transparentOut = PinTransparentOutsideCheck.IsChecked == true;
-            _activeBgra = PerspectivePinEngine.RectifyBgra32(
+            var rectified = PerspectivePinEngine.RectifyBgra32(
                 _originalBgra, _srcWidth, _srcHeight,
                 _pinTL, _pinTR, _pinBR, _pinBL,
                 _srcWidth, _srcHeight, transparentOut);
+            _layerStack = EditLayerStack.Create(rectified, _srcWidth, _srcHeight, "Rectified Base");
+            CommitLayerSnapshot(before, "Apply Perspective Pins");
             RefreshEditPreviewBitmap();
-            if (_previewReady && _bridge is not null)
-            {
-                var wb = new WriteableBitmap(_srcWidth, _srcHeight, 96, 96, PixelFormats.Bgra32, null);
-                wb.WritePixels(new Int32Rect(0, 0, _srcWidth, _srcHeight), _activeBgra, _srcWidth * 4, 0);
-                var enc = new PngBitmapEncoder();
-                enc.Frames.Add(BitmapFrame.Create(wb));
-                using var ms = new MemoryStream();
-                enc.Save(ms);
-                var url = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
-                _bridge.Send(new PreviewMessage(1, "loadImage", DataUrl: url, FileName: _viewModel.SourceName));
-            }
+            RefreshLayerListUi();
+            SendCompositeToPbr_Click(this, new RoutedEventArgs());
             _viewModel.Status = "Perspective Pins rectified via 3×3 planar homography.";
         }
         catch (Exception ex) { _viewModel.Status = "Rectification failed: " + ex.Message; }

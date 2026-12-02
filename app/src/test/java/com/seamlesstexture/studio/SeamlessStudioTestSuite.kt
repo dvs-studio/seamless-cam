@@ -1,12 +1,17 @@
 package com.seamlesstexture.studio
 
+import com.seamlesstexture.studio.export.CanonicalPackageCodec
 import com.seamlesstexture.studio.export.ZipExportWriter
 import com.seamlesstexture.studio.gl.GlTextureLayout
 import com.seamlesstexture.studio.gl.PbrMeshBuilder
+import com.seamlesstexture.studio.gl.SphereThumbnailReadback
 import com.seamlesstexture.studio.model.AlbedoParams
 import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.CameraSettingsState
+import com.seamlesstexture.studio.model.CloneSampleMode
 import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.EditBrushSettings
+import com.seamlesstexture.studio.model.EditBrushTool
 import com.seamlesstexture.studio.model.EditTilePreviewSettings
 import com.seamlesstexture.studio.model.HeightParams
 import com.seamlesstexture.studio.model.ImageTransformSpec
@@ -32,6 +37,7 @@ import com.seamlesstexture.studio.model.WipManifest
 import com.seamlesstexture.studio.model.WipStage
 import com.seamlesstexture.studio.processing.core.CropEngine
 import com.seamlesstexture.studio.processing.core.DetectedImageFormat
+import com.seamlesstexture.studio.processing.core.EditLayerStack
 import com.seamlesstexture.studio.processing.core.ImageFormatInspector
 import com.seamlesstexture.studio.processing.core.ImageTransformEngine
 import com.seamlesstexture.studio.processing.core.PeriodicDeformation
@@ -1435,7 +1441,225 @@ class SeamlessStudioTestSuite {
         assertEquals(tilePreview, decodedSaved.editTilePreviewSettings)
     }
 
+    @Test
+    fun test43_canonicalPackageCodecByteParityAndIntegrity() {
+        val dummyPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02)
+        val entries = CanonicalPackageCodec.buildCanonicalPackageEntries(
+            materialName = "StoneWall",
+            sourceWidth = 512,
+            sourceHeight = 512,
+            sourceRevision = 4L,
+            pbrRevision = 7L,
+            mapWidth = 512,
+            mapHeight = 512,
+            cropSpec = CropSpec(),
+            seamlessParams = SeamlessParams(),
+            pbrSettings = PbrMaterialSettings(),
+            transformSpec = ImageTransformSpec(),
+            perspectivePinSpec = PerspectivePinSpec(),
+            albedoExt = "png",
+            baseColorBytes = dummyPng,
+            normalBytes = dummyPng + 1,
+            heightBytes = dummyPng + 2,
+            roughnessBytes = dummyPng + 3,
+            metallicBytes = dummyPng + 4,
+            thumbnailPngBytes = dummyPng + 5,
+            thumbnailWidth = 512,
+            thumbnailHeight = 512
+        )
+
+        val baos1 = ByteArrayOutputStream()
+        val baos2 = ByteArrayOutputStream()
+        CanonicalPackageCodec.writeDeterministicZip(baos1, entries)
+        CanonicalPackageCodec.writeDeterministicZip(baos2, entries)
+        assertArrayEquals("Deterministic .ssmat/.zip archives must be byte-identical", baos1.toByteArray(), baos2.toByteArray())
+
+        val decoded = CanonicalPackageCodec.readPackage(ByteArrayInputStream(baos1.toByteArray()))
+        assertEquals("canonical", decoded.layoutKind)
+        assertEquals("StoneWall", decoded.materialName)
+        assertTrue(decoded.mapBytes.containsKey("baseColor"))
+        assertTrue(decoded.mapBytes.containsKey("height"))
+        assertNotNull(decoded.thumbnailBytes)
+    }
+
+    @Test
+    fun test44_legacyAndroidZipImportDisplacementToHeightAndMissingSettingsResilience() {
+        val dummy = byteArrayOf(1, 2, 3, 4)
+        val baos = ByteArrayOutputStream()
+        ZipExportWriter.writePackageToZipStream(
+            outputStream = baos,
+            settingsJson = null,
+            encodedEntries = mapOf(
+                "Albedo.png" to dummy,
+                "Normal.png" to dummy,
+                "Displacement.png" to byteArrayOf(9, 8, 7, 6),
+                "Roughness.png" to dummy,
+                "Metallic.png" to dummy
+            )
+        )
+        val decoded = CanonicalPackageCodec.readPackage(ByteArrayInputStream(baos.toByteArray()), fallbackName = "LegacyBrick")
+        assertEquals("legacy_android", decoded.layoutKind)
+        assertEquals("LegacyBrick", decoded.materialName)
+        assertArrayEquals(byteArrayOf(9, 8, 7, 6), decoded.mapBytes["height"])
+        assertEquals(null, decoded.settings)
+        assertTrue(decoded.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun test45_canonicalPackageRejectsTraversalAndSha256Mismatch() {
+        val traversal = ByteArrayOutputStream()
+        CanonicalPackageCodec.writeDeterministicZip(
+            traversal,
+            mapOf("../evil.png" to byteArrayOf(1, 2, 3))
+        )
+        var threwTraversal = false
+        try {
+            CanonicalPackageCodec.readPackage(ByteArrayInputStream(traversal.toByteArray()))
+        } catch (_: IllegalArgumentException) {
+            threwTraversal = true
+        }
+        assertTrue("Path traversal entry must be rejected", threwTraversal)
+
+        val entries = CanonicalPackageCodec.buildCanonicalPackageEntries(
+            materialName = "TamperTest",
+            sourceWidth = 64,
+            sourceHeight = 64,
+            sourceRevision = 1L,
+            pbrRevision = 1L,
+            mapWidth = 64,
+            mapHeight = 64,
+            cropSpec = CropSpec(),
+            seamlessParams = SeamlessParams(),
+            pbrSettings = PbrMaterialSettings(),
+            transformSpec = ImageTransformSpec(),
+            perspectivePinSpec = PerspectivePinSpec(),
+            albedoExt = "png",
+            baseColorBytes = byteArrayOf(10, 20, 30),
+            normalBytes = byteArrayOf(11, 21, 31),
+            heightBytes = byteArrayOf(12, 22, 32),
+            roughnessBytes = byteArrayOf(13, 23, 33),
+            metallicBytes = byteArrayOf(14, 24, 34)
+        ).toMutableMap()
+        entries["textures/height.png"] = byteArrayOf(99, 99, 99) // Corrupt payload after manifest SHA computed
+        val tampered = ByteArrayOutputStream()
+        CanonicalPackageCodec.writeDeterministicZip(tampered, entries)
+        var threwHash = false
+        try {
+            CanonicalPackageCodec.readPackage(ByteArrayInputStream(tampered.toByteArray()))
+        } catch (_: IllegalArgumentException) {
+            threwHash = true
+        }
+        assertTrue("SHA-256 tamper must fail verification", threwHash)
+    }
+
+    @Test
+    fun test46_sphereThumbnailReadbackVerticalFlipAndTransparentCorners() {
+        // 2x2 OpenGL bottom-up RGBA: row 0 (bottom) = green opaque, row 1 (top) = transparent corners
+        val rgbaBottomUp = byteArrayOf(
+            0, 255.toByte(), 0, 255.toByte(),   10, 20, 30, 255.toByte(), // bottom row
+            0, 0, 0, 0,                          255.toByte(), 0, 0, 255.toByte() // top row
+        )
+        val topDownArgb = SphereThumbnailReadback.rgbaBottomUpToArgbTopDown(rgbaBottomUp, 2, 2)
+        // Top-left (0,0) in top-down came from bottom-up row 1 col 0 -> transparent
+        assertEquals(0, (topDownArgb[0] ushr 24) and 0xFF)
+        // Top-right (1,0) -> opaque Red
+        assertEquals(255, (topDownArgb[1] ushr 24) and 0xFF)
+        assertEquals(255, (topDownArgb[1] ushr 16) and 0xFF)
+        // Bottom-left (0,1) -> opaque Green
+        assertEquals(255, (topDownArgb[2] ushr 8) and 0xFF)
+    }
+
+    @Test
+    fun test47_editLayerCrudLockGuardsAndVisibleFlattening() {
+        val basePixels = IntArray(16 * 16) { PixelBuffer.argb(255, 80, 90, 100) }
+        val base = PixelBuffer(16, 16, basePixels)
+        var stack = EditLayerStack.fromSource(base, "Background")
+        val addRes = stack.addEmptyLayer("Paint")
+        assertTrue(addRes.changed)
+        stack = addRes.stack
+        assertEquals(2, stack.layers.size)
+        val paintId = stack.activeLayerId
+
+        // Lock paint layer and verify all mutating operations are rejected
+        stack = stack.toggleLock(paintId).stack
+        assertFalse(stack.renameLayer(paintId, "Blocked").changed)
+        assertFalse(stack.deleteLayer(paintId).changed)
+        assertFalse(stack.moveLayer(paintId, -1).changed)
+        assertFalse(
+            stack.applyEraserStroke(
+                listOf(8f to 8f),
+                EditBrushSettings(tool = EditBrushTool.ERASER, sizePx = 6f, hardness = 1f, opacity = 1f)
+            ).changed
+        )
+
+        // Unlock, rename, duplicate, hide bottom layer, verify flattenVisible excludes hidden layers
+        stack = stack.toggleLock(paintId).stack
+        stack = stack.renameLayer(paintId, "Details").stack
+        assertEquals("Details", stack.activeLayer?.name)
+        stack = stack.toggleVisibility(stack.layers.first().id).stack
+        val flat = stack.flattenVisible()
+        assertEquals("Hidden base layer must be excluded from visible composite", 0, PixelBuffer.alpha(flat.pixels[0]))
+        assertEquals("Editable layer stack must keep original bottom layer intact", 2, stack.layers.size)
+    }
+
+    @Test
+    fun test48_editLayerEraserAlphaAndCloneStampSeamlessWrap() {
+        // Construct 32x32 image with bright red patch around x=2,y=16 so seamless wrap samples across left edge
+        val w = 32
+        val h = 32
+        val px = IntArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            if (x in 2..6 && y in 12..20) PixelBuffer.argb(255, 220, 40, 40)
+            else PixelBuffer.argb(255, 20, 40, 180)
+        }
+        val stack = EditLayerStack.fromSource(PixelBuffer(w, h, px), "Base")
+
+        // Eraser creates genuine alpha=0 transparency without painting any background color
+        val erasedRes = stack.applyEraserStroke(
+            points = listOf(16f to 16f),
+            settings = EditBrushSettings(tool = EditBrushTool.ERASER, sizePx = 8f, hardness = 1f, opacity = 1f, wrapSeamless = true)
+        )
+        assertTrue(erasedRes.changed)
+        assertEquals(0, PixelBuffer.alpha(erasedRes.stack.activeLayer!!.buffer.pixels[16 * w + 16]))
+
+        // Add overlay layer for Clone Stamp using VISIBLE_COMPOSITE vs ACTIVE_LAYER
+        val withOverlay = erasedRes.stack.addEmptyLayer("Overlay").stack
+        val cloneBlocked = withOverlay.applyCloneStampStroke(
+            points = listOf(16f to 16f),
+            sourceX = 4f,
+            sourceY = 16f,
+            settings = EditBrushSettings(
+                tool = EditBrushTool.CLONE_STAMP,
+                sizePx = 6f,
+                hardness = 1f,
+                opacity = 1f,
+                sampleMode = CloneSampleMode.ACTIVE_LAYER,
+                wrapSeamless = true
+            )
+        )
+        assertEquals(0, PixelBuffer.alpha(cloneBlocked.stack.activeLayer!!.buffer.pixels[16 * w + 16]))
+
+        val cloneVisible = withOverlay.applyCloneStampStroke(
+            points = listOf(30f to 16f, 31f to 16f, 0f to 16f),
+            sourceX = 4f,
+            sourceY = 16f,
+            settings = EditBrushSettings(
+                tool = EditBrushTool.CLONE_STAMP,
+                sizePx = 6f,
+                hardness = 1f,
+                opacity = 1f,
+                sampleMode = CloneSampleMode.VISIBLE_COMPOSITE,
+                wrapSeamless = true
+            )
+        )
+        assertTrue(cloneVisible.changed)
+        val stampedAtRight = cloneVisible.stack.activeLayer!!.buffer.pixels[16 * w + 30]
+        assertTrue("Clone stamp from red patch must stamp red pixels (r=${PixelBuffer.red(stampedAtRight)})", PixelBuffer.red(stampedAtRight) > 160)
+    }
+
 }
+
 
 
 

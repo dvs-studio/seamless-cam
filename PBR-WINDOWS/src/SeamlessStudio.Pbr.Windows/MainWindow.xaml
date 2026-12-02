@@ -17,7 +17,10 @@
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
           <Button Content="Open Texture" Click="OpenTexture_Click"/>
-          <Button Content="Save Project" IsEnabled="False" ToolTip="Material .ssmat archive export is planned"/>
+          <Button x:Name="UndoButton" Content="Undo" Click="Undo_Click" IsEnabled="False"/>
+          <Button x:Name="RedoButton" Content="Redo" Click="Redo_Click" IsEnabled="False"/>
+          <Button x:Name="SaveProjectButton" Content="Save Project" Click="SaveProject_Click" IsEnabled="False" ToolTip="Save editable layer project JSON"/>
+          <Button Content="Load Project" Click="LoadProject_Click" ToolTip="Open saved editable layer project JSON"/>
           <Button Content="Export Tile PNG" Click="ExportTilePng_Click"/>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -106,12 +109,33 @@
         </Grid>
       </TabItem>
 
-      <TabItem Header="Edit Tile &amp; Perspective Pins">
+      <TabItem Header="Edit Tile, Layers &amp; Pins">
         <Grid Margin="2,8,2,2">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="360"/></Grid.ColumnDefinitions>
-          <Border x:Name="EditPreviewHost" Grid.Column="0" Background="#252A32" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Margin="0,0,10,0" ClipToBounds="True">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="390"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+          <Border Grid.Column="0" Grid.Row="0" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="10" Padding="8,6" Margin="0,0,10,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <RadioButton x:Name="ToolInspectRadio" Content="Inspect / Pins" GroupName="EditBrushTool" IsChecked="True" Foreground="{StaticResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
+              <RadioButton x:Name="ToolEraserRadio" Content="Eraser" GroupName="EditBrushTool" Foreground="{StaticResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
+              <RadioButton x:Name="ToolCloneRadio" Content="Clone Stamp" GroupName="EditBrushTool" Foreground="{StaticResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
+              <Button x:Name="PickCloneSourceButton" Content="Pick Clone Source" Click="PickCloneSource_Click" Visibility="Collapsed" Margin="0,0,10,0"/>
+              <TextBlock x:Name="EditActiveLayerBadge" Text="Layer: None" Foreground="{StaticResource StudioMuted}" VerticalAlignment="Center" FontSize="11" Margin="6,0"/>
+              <TextBlock x:Name="EditLockedBadge" Text="LOCKED" Foreground="#F59E0B" FontWeight="Bold" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed" Margin="6,0"/>
+            </StackPanel>
+          </Border>
+
+          <Border x:Name="EditPreviewHost" Grid.Column="0" Grid.Row="1" Background="#252A32" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Margin="0,0,10,0" ClipToBounds="True">
             <Grid>
-              <Image x:Name="EditTileImage" Stretch="Uniform" Margin="16"/>
+              <Image x:Name="EditTileImage" Stretch="Uniform" Margin="16"
+                     MouseLeftButtonDown="EditTileImage_MouseLeftButtonDown"
+                     MouseMove="EditTileImage_MouseMove"
+                     MouseLeftButtonUp="EditTileImage_MouseLeftButtonUp"
+                     MouseLeave="EditTileImage_MouseLeave"/>
+              <Canvas x:Name="BrushOverlayCanvas" IsHitTestVisible="False">
+                <Ellipse x:Name="BrushReticle" Width="32" Height="32" Stroke="#38BDF8" StrokeThickness="1.5" StrokeDashArray="3 2" Visibility="Collapsed"/>
+                <Ellipse x:Name="CloneSourceReticle" Width="24" Height="24" Stroke="#F59E0B" StrokeThickness="1.5" Visibility="Collapsed"/>
+              </Canvas>
               <Canvas x:Name="PinCanvas" Visibility="Collapsed" Background="Transparent">
                 <Polygon x:Name="PinPolygon" Stroke="#38BDF8" StrokeThickness="2" Fill="#2638BDF8"/>
                 <Thumb x:Name="PinTL" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="TL" Cursor="SizeAll"/>
@@ -123,31 +147,77 @@
             </Grid>
           </Border>
 
-          <Border Grid.Column="1" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Padding="14">
-            <StackPanel>
-              <TextBlock Text="INDEPENDENT EDIT PREVIEW REPEAT" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
-              <CheckBox x:Name="EditRepeatHCheck" Content="Repeat horizontally (U/X)" Foreground="{StaticResource StudioText}" Margin="0,8,0,4" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
-              <CheckBox x:Name="EditRepeatVCheck" Content="Repeat vertically (V/Y)" Foreground="{StaticResource StudioText}" Margin="0,0,0,8" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
-              <DockPanel Margin="0,0,0,10">
-                <TextBlock Text="Backdrop:" VerticalAlignment="Center" Foreground="{StaticResource StudioMuted}" Margin="0,0,8,0"/>
-                <ComboBox x:Name="EditBackdropCombo" SelectedIndex="0" SelectionChanged="EditBackdrop_SelectionChanged">
-                  <ComboBoxItem Content="Checkerboard (Transparent PNG)" Tag="checker"/>
-                  <ComboBoxItem Content="Neutral Grey" Tag="grey"/>
-                  <ComboBoxItem Content="Dark Slate" Tag="dark"/>
-                  <ComboBoxItem Content="Light Porcelain" Tag="light"/>
-                </ComboBox>
-              </DockPanel>
-              <Separator Background="{StaticResource StudioBorder}" Margin="0,6"/>
-              <TextBlock Text="PERSPECTIVE PINS (PLANAR HOMOGRAPHY)" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
-              <TextBlock Text="Places TL/TR/BR/BL handles onto one planar surface and inverse-resamples with premultiplied alpha." Foreground="{StaticResource StudioMuted}" FontSize="10" TextWrapping="Wrap"/>
-              <CheckBox x:Name="TogglePinsCheck" Content="Show TL/TR/BR/BL Pins Overlay" Foreground="{StaticResource StudioText}" Margin="0,8,0,4" Checked="TogglePins_Changed" Unchecked="TogglePins_Changed"/>
-              <CheckBox x:Name="PinTransparentOutsideCheck" Content="Transparent outside quad (PNG alpha)" IsChecked="True" Foreground="{StaticResource StudioText}" Margin="0,0,0,8"/>
-              <StackPanel Orientation="Horizontal" Margin="0,4">
-                <Button Content="Reset Pins" Click="ResetPins_Click"/>
-                <Button Content="Apply Rectification" Click="ApplyPins_Click" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold"/>
+          <Border Grid.Column="1" Grid.Row="0" Grid.RowSpan="2" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Padding="12">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel>
+                <TextBlock Text="RASTER LAYER STACK" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                  <Button Content="+ Add Layer" Click="AddLayer_Click" Margin="0,0,6,0"/>
+                  <Button Content="Reset Source" Click="ResetSourceLayers_Click" Margin="0,0,6,0"/>
+                  <Button Content="Use Composite in PBR" Click="SendCompositeToPbr_Click" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold"/>
+                </StackPanel>
+                <ListBox x:Name="EditLayersList" MinHeight="120" MaxHeight="200" Background="#151A20" BorderBrush="{StaticResource StudioBorder}" SelectionChanged="EditLayersList_SelectionChanged" Margin="0,0,0,6">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding DisplayTitle}" Foreground="{StaticResource StudioText}" FontWeight="SemiBold" Margin="2"/>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <WrapPanel Margin="0,0,0,6">
+                  <Button Content="Show/Hide" Click="ToggleLayerVisibility_Click" Margin="0,0,4,4"/>
+                  <Button Content="Lock/Unlock" Click="ToggleLayerLock_Click" Margin="0,0,4,4"/>
+                  <Button Content="Duplicate" Click="DuplicateLayer_Click" Margin="0,0,4,4"/>
+                  <Button Content="Up" Click="MoveLayerUp_Click" Margin="0,0,4,4"/>
+                  <Button Content="Down" Click="MoveLayerDown_Click" Margin="0,0,4,4"/>
+                  <Button Content="Delete" Click="DeleteLayer_Click" Margin="0,0,4,4"/>
+                </WrapPanel>
+                <DockPanel Margin="0,0,0,8">
+                  <TextBox x:Name="RenameLayerBox" Width="210" Margin="0,0,6,0"/>
+                  <Button Content="Rename" Click="RenameLayer_Click"/>
+                </DockPanel>
+
+                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
+                <TextBlock Text="ERASER &amp; CLONE STAMP BRUSH" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
+                <TextBlock x:Name="BrushSizeLabel" Text="Brush Size: 32 px" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
+                <Slider x:Name="BrushSizeSlider" Minimum="4" Maximum="180" Value="32" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
+                <TextBlock x:Name="BrushHardnessLabel" Text="Hardness: 0.75" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
+                <Slider x:Name="BrushHardnessSlider" Minimum="0" Maximum="1" Value="0.75" TickFrequency="0.05" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
+                <TextBlock x:Name="BrushOpacityLabel" Text="Opacity: 100%" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
+                <Slider x:Name="BrushOpacitySlider" Minimum="0.05" Maximum="1" Value="1" TickFrequency="0.05" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
+                <CheckBox x:Name="BrushWrapEdgesCheck" Content="Wrap strokes &amp; sampling across tile borders" IsChecked="True" Foreground="{StaticResource StudioText}" Checked="BrushOption_Changed" Unchecked="BrushOption_Changed" Margin="0,2,0,6"/>
+                <DockPanel Margin="0,0,0,8">
+                  <TextBlock Text="Clone Sample:" VerticalAlignment="Center" Foreground="{StaticResource StudioMuted}" Margin="0,0,8,0"/>
+                  <ComboBox x:Name="CloneSampleModeCombo" SelectedIndex="0" SelectionChanged="CloneSampleMode_SelectionChanged">
+                    <ComboBoxItem Content="Active Layer Only" Tag="active"/>
+                    <ComboBoxItem Content="Visible Composite" Tag="composite"/>
+                  </ComboBox>
+                </DockPanel>
+
+                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
+                <TextBlock Text="INDEPENDENT EDIT PREVIEW REPEAT" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,0"/>
+                <CheckBox x:Name="EditRepeatHCheck" Content="Repeat horizontally (U/X)" Foreground="{StaticResource StudioText}" Margin="0,6,0,4" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
+                <CheckBox x:Name="EditRepeatVCheck" Content="Repeat vertically (V/Y)" Foreground="{StaticResource StudioText}" Margin="0,0,0,6" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
+                <DockPanel Margin="0,0,0,8">
+                  <TextBlock Text="Backdrop:" VerticalAlignment="Center" Foreground="{StaticResource StudioMuted}" Margin="0,0,8,0"/>
+                  <ComboBox x:Name="EditBackdropCombo" SelectedIndex="0" SelectionChanged="EditBackdrop_SelectionChanged">
+                    <ComboBoxItem Content="Checkerboard (Transparent PNG)" Tag="checker"/>
+                    <ComboBoxItem Content="Neutral Grey" Tag="grey"/>
+                    <ComboBoxItem Content="Dark Slate" Tag="dark"/>
+                    <ComboBoxItem Content="Light Porcelain" Tag="light"/>
+                  </ComboBox>
+                </DockPanel>
+
+                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
+                <TextBlock Text="PERSPECTIVE PINS (PLANAR HOMOGRAPHY)" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
+                <CheckBox x:Name="TogglePinsCheck" Content="Show TL/TR/BR/BL Pins Overlay" Foreground="{StaticResource StudioText}" Margin="0,4" Checked="TogglePins_Changed" Unchecked="TogglePins_Changed"/>
+                <CheckBox x:Name="PinTransparentOutsideCheck" Content="Transparent outside quad (PNG alpha)" IsChecked="True" Foreground="{StaticResource StudioText}" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4">
+                  <Button Content="Reset Pins" Click="ResetPins_Click" Margin="0,0,6,0"/>
+                  <Button Content="Apply Rectification" Click="ApplyPins_Click" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold"/>
+                </StackPanel>
+                <TextBlock x:Name="PinValidationText" Text="Planar pins ready." Foreground="{StaticResource StudioMuted}" FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"/>
               </StackPanel>
-              <TextBlock x:Name="PinValidationText" Text="Planar pins ready." Foreground="{StaticResource StudioMuted}" FontSize="10" Margin="0,8,0,0" TextWrapping="Wrap"/>
-            </StackPanel>
+            </ScrollViewer>
           </Border>
         </Grid>
       </TabItem>

@@ -372,14 +372,72 @@ enum class AlbedoFormat(val label: String, val extension: String) {
     JPEG("JPEG (Albedo only)", "jpg")
 }
 
+@Serializable
+enum class MaterialPackageFormat(val label: String, val extension: String) {
+    SSMAT("Seamless Material (.ssmat)", "ssmat"),
+    ZIP("Standard ZIP (.zip)", "zip")
+}
+
 data class ExportConfig(
     val materialName: String = "SurfaceMaterial",
+    val packageFormat: MaterialPackageFormat = MaterialPackageFormat.SSMAT,
     val resolution: ExportResolution = ExportResolution.RES_1024,
     val albedoFormat: AlbedoFormat = AlbedoFormat.PNG,
     val includeOriginalSource: Boolean = false,
     val includeMaterialSettings: Boolean = true,
     val includePreviewImage: Boolean = true
 )
+
+@Serializable
+enum class EditBrushTool(val label: String) {
+    NONE("Navigate / Crop"),
+    ERASER("Eraser"),
+    CLONE_STAMP("Clone Stamp")
+}
+
+@Serializable
+enum class CloneSampleMode(val label: String) {
+    ACTIVE_LAYER("Active Layer"),
+    VISIBLE_COMPOSITE("Visible Composite")
+}
+
+@Serializable
+data class EditLayerMetadata(
+    val id: String,
+    val name: String,
+    val visible: Boolean = true,
+    val locked: Boolean = false,
+    val width: Int,
+    val height: Int,
+    val assetFileName: String = ""
+)
+
+data class EditLayerUiItem(
+    val id: String,
+    val name: String,
+    val visible: Boolean,
+    val locked: Boolean,
+    val isActive: Boolean
+)
+
+@Serializable
+data class EditBrushSettings(
+    val tool: EditBrushTool = EditBrushTool.NONE,
+    val sizePx: Float = 36f,
+    val hardness: Float = 0.65f,
+    val opacity: Float = 0.90f,
+    val sampleMode: CloneSampleMode = CloneSampleMode.VISIBLE_COMPOSITE,
+    val wrapSeamless: Boolean = true,
+    val cloneSourceX: Float? = null,
+    val cloneSourceY: Float? = null,
+    val isPickingCloneSource: Boolean = false
+) {
+    fun clamped(): EditBrushSettings = copy(
+        sizePx = sizePx.coerceIn(2f, 256f),
+        hardness = hardness.coerceIn(0.0f, 1.0f),
+        opacity = opacity.coerceIn(0.05f, 1.0f)
+    )
+}
 
 @Serializable
 enum class ReliefPreviewQuality(
@@ -527,6 +585,99 @@ data class PerspectivePinSpec(
 }
 
 @Serializable
+data class CanonicalFormatVersion(
+    val major: Int = 1,
+    val minor: Int = 0
+)
+
+@Serializable
+data class CanonicalApplicationInfo(
+    val name: String = "Seamless Texture Studio",
+    val version: String = "1.0.0",
+    val platform: String = "android"
+)
+
+@Serializable
+data class CanonicalMaterialMetadata(
+    val name: String,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val notes: String = ""
+)
+
+@Serializable
+data class CanonicalSourceMetadata(
+    val width: Int,
+    val height: Int,
+    val originalPath: String? = null,
+    val sourceRevision: Long = 0L,
+    val cropSpec: CropSpec = CropSpec(),
+    val transformSpec: ImageTransformSpec = ImageTransformSpec(),
+    val perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec()
+)
+
+@Serializable
+data class CanonicalSeamlessMetadata(
+    val algorithm: String = "seamless-frequency-band-blend",
+    val version: Int = 1,
+    val params: SeamlessParams = SeamlessParams()
+)
+
+@Serializable
+data class CanonicalMapDescriptor(
+    val path: String,
+    val width: Int,
+    val height: Int,
+    val bitDepth: Int = 8,
+    val pixelFormat: String = "RGBA8",
+    val colorSpace: String,
+    val normalConvention: String? = null,
+    val heightScale: Float? = null,
+    val heightMidpoint: Float? = null,
+    val wrapMode: String = "repeat",
+    val sourceRevision: Long = 0L,
+    val sha256: String
+)
+
+@Serializable
+data class CanonicalPreviewInfo(
+    val thumbnailPath: String? = null,
+    val thumbnailWidth: Int? = null,
+    val thumbnailHeight: Int? = null,
+    val thumbnailSha256: String? = null,
+    val transparentBackground: Boolean = true,
+    val geometry: String = "sphere",
+    val projection: String = "perspective",
+    val pbrRevision: Long = 0L,
+    val tiledPreviewPath: String? = null
+)
+
+@Serializable
+data class CanonicalEnvironmentInfo(
+    val mode: String = "studio"
+)
+
+@Serializable
+data class CanonicalPortabilityInfo(
+    val relativePathsOnly: Boolean = true
+)
+
+@Serializable
+data class CanonicalMaterialManifest(
+    val format: String = "seamless-studio-material",
+    val formatVersion: CanonicalFormatVersion = CanonicalFormatVersion(),
+    val application: CanonicalApplicationInfo = CanonicalApplicationInfo(),
+    val material: CanonicalMaterialMetadata,
+    val source: CanonicalSourceMetadata,
+    val seamless: CanonicalSeamlessMetadata = CanonicalSeamlessMetadata(),
+    val maps: Map<String, CanonicalMapDescriptor>,
+    val preview: CanonicalPreviewInfo = CanonicalPreviewInfo(),
+    val environment: CanonicalEnvironmentInfo = CanonicalEnvironmentInfo(),
+    val portability: CanonicalPortabilityInfo = CanonicalPortabilityInfo(),
+    val pbrSettings: PbrMaterialSettings = PbrMaterialSettings()
+)
+
+@Serializable
 data class MaterialSettingsPackage(
     val materialName: String,
     val outputWidth: Int,
@@ -555,7 +706,9 @@ data class SavedProjectRecord(
     val previewFovDegrees: Float = 50f,
     val perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec(),
     val reliefSettings: PbrReliefSettings = PbrReliefSettings(),
-    val editTilePreviewSettings: EditTilePreviewSettings = EditTilePreviewSettings()
+    val editTilePreviewSettings: EditTilePreviewSettings = EditTilePreviewSettings(),
+    val layers: List<EditLayerMetadata> = emptyList(),
+    val activeLayerId: String? = null
 )
 
 @Serializable
@@ -597,6 +750,8 @@ data class WipManifest(
     val perspectivePinSpec: PerspectivePinSpec = PerspectivePinSpec(),
     val reliefSettings: PbrReliefSettings = PbrReliefSettings(),
     val editTilePreviewSettings: EditTilePreviewSettings = EditTilePreviewSettings(),
+    val layers: List<EditLayerMetadata> = emptyList(),
+    val activeLayerId: String? = null,
     val isProcessingInProgress: Boolean = false,
     val updatedAtEpochMs: Long = System.currentTimeMillis()
 )

@@ -283,3 +283,10 @@ A green run must point to the corrected source commit, not an older commit. Phys
 5. **Tests:** Extended `SeamlessStudioTestSuite.kt` to **42 pure-JVM tests** (`test37`–`test42`).
 
 **Current CI status:** Pending fresh GitHub Actions Android CI run (`./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` + `apksigner verify`), because JDK 17 and Android Gradle are unavailable inside this container.
+
+## Canonical `.ssmat`/`.zip`, sphere FBO thumbnail & Edit paint layers added — 2026-12-02 (Pending Android CI)
+
+- **Canonical packaging & legacy import (`CanonicalMaterialPackage.kt`, `MaterialExporter.kt`, `ProjectRepository.kt`, `StudioViewModel.kt`):** Unified `.ssmat` and `.zip` export under one deterministic canonical ZIP writer while retaining legacy Android ZIP import/fallback compatibility.
+- **Off-screen 360° sphere thumbnail (`PbrMaterialRenderer.kt`):** Added GL-thread off-screen RGBA FBO + depth attachment capture with transparent clear, vertical PNG row flip, GL state restoration, resource cleanup, and non-blocking export fallback.
+- **Edit Paint Layers (`EditLayerEngine.kt`, `BitmapBridge.kt`, `EditScreen.kt`, `PbrScreen.kt`, `StudioModels.kt`, `StudioViewModel.kt`):** Added layer stack CRUD, Layer Lock, alpha-clearing Eraser, wrap-aware Clone Stamp (`Active`/`Composite`), Undo/Redo, WIP/project layer persistence, and canonical visible-layer composite handoff to PBR.
+- **Preserved guards & test suite:** Left `MainActivity.kt` `TopWorkspaceBar()` and `PbrMaterialRenderer.kt` `parallaxOcclusionMap()` untouched; checked brace/paren balance across all `.kt` files; extended `SeamlessStudioTestSuite.kt` to **48 pure-JVM tests** (`test43`–`test48`), awaiting fresh Android CI and physical-device verification.

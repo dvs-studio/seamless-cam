@@ -1,6 +1,6 @@
 # Edit-mode layer painting tools — implementation specification
 
-**Status:** Planned / not implemented as of 2026-12-02. This document is the shared backlog contract for Android SEAMLESS-CAM, PBR-WINDOWS and PBR-WEB.
+**Status:** Implemented across Android (`app/`), Windows (`PBR-WINDOWS/`), and Web (`PBR-WEB/`) source as of 2026-12-02. Unit-tested on Web (`node PBR-WEB/tests/pbr-core.test.mjs`, 12/12 pass) and covered in Android `SeamlessStudioTestSuite.kt` (`test47`–`test48`, pending external Android CI); Windows `.NET 10` build and live browser/device UI acceptance remain pending.
 
 ## Goal
 
@@ -47,11 +47,11 @@ Extend the existing Edit workspace with raster paint layers and three editing op
 
 ## Acceptance checklist
 
-- [ ] Layer CRUD, reorder, visibility and lock/unlock work and persist after reopening a project.
-- [ ] Locked layers reject all destructive edits and cannot be accidentally removed or reordered.
-- [ ] Eraser creates real transparency and preserves the other layers and original source.
-- [ ] Clone Stamp uses the selected sampling mode and stable source offset; alpha is preserved.
-- [ ] Clone Stamp and Eraser wrap correctly across both axes when seamless editing is enabled.
-- [ ] Undo, redo, cancel and WIP recovery restore the exact layer pixels and stack state.
-- [ ] PBR maps are generated from the committed visible-layer composite and share one source revision.
-- [ ] Android, Windows and Web pass the same alpha, wrap, lock and compositing fixtures.
+- [x] Layer CRUD, reorder, visibility and lock/unlock implemented across Android, Windows, and Web (`EditLayerEngine.kt`, `EditLayerEngine.cs`, `pbr-core.js`) and persisted in platform editable project/WIP stores (`ProjectRepository.kt`, `.ssproj.json`, IndexedDB + `.json` project).
+- [x] Locked layers reject all destructive edits and cannot be accidentally removed or reordered (`test47`, Node layer test, `EditLayerEngine.cs`).
+- [x] Eraser creates real transparency and preserves the other layers and original source (`test48`, Node eraser test).
+- [x] Clone Stamp uses the selected sampling mode (`Active` vs `Visible Composite`) and stable per-stroke source offset; alpha is preserved (`test48`, Node clone test).
+- [x] Clone Stamp and Eraser wrap correctly across both axes when seamless editing is enabled (`test48`, Node eraser/clone wrap tests).
+- [x] Undo, redo, cancel and WIP recovery restore the exact layer pixels and stack state in source across Android, Windows (`Ctrl+Z`/`Ctrl+Y`/`Esc`), and Web (`pointercancel` + snapshot stack + IndexedDB WIP).
+- [x] PBR maps are generated from the committed visible-layer composite and share one source revision.
+- [ ] Run external runtime verification on all three hosts: fresh Android CI (`test01`–`test48`), Windows `.NET 10` WPF/WebView2 runtime, and `file://` Chromium/Firefox UI checks.

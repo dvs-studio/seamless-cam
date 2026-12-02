@@ -165,6 +165,63 @@ class ProjectRepository(private val context: Context) {
         return if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
     }
 
+    private fun sanitizeLayerFileName(fileName: String): String {
+        val cleaned = fileName.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return if (cleaned.endsWith(".png", ignoreCase = true)) cleaned else "$cleaned.png"
+    }
+
+    fun saveWipLayerPng(fileName: String, bitmap: Bitmap): File {
+        val layerDir = File(wipDir, "wip_layers").apply { mkdirs() }
+        val target = File(layerDir, sanitizeLayerFileName(fileName))
+        AtomicFileStore.writeBytesAtomic(target) { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        return target
+    }
+
+    fun loadWipLayerFile(fileName: String): File? {
+        if (fileName.isBlank()) return null
+        val f = File(File(wipDir, "wip_layers"), sanitizeLayerFileName(fileName))
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun pruneWipLayersExcept(keepFileNames: Set<String>) {
+        val layerDir = File(wipDir, "wip_layers")
+        if (!layerDir.exists()) return
+        val normalizedKeep = keepFileNames.map { sanitizeLayerFileName(it) }.toSet()
+        layerDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name !in normalizedKeep) {
+                f.delete()
+            }
+        }
+    }
+
+    fun saveProjectLayerPng(projectId: String, fileName: String, bitmap: Bitmap): File {
+        val layerDir = File(File(projectsRoot, projectId), "layers").apply { mkdirs() }
+        val target = File(layerDir, sanitizeLayerFileName(fileName))
+        AtomicFileStore.writeBytesAtomic(target) { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        return target
+    }
+
+    fun loadProjectLayerFile(projectId: String, fileName: String): File? {
+        if (fileName.isBlank()) return null
+        val f = File(File(projectsRoot, projectId), "layers/${sanitizeLayerFileName(fileName)}")
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+
+    fun pruneProjectLayersExcept(projectId: String, keepFileNames: Set<String>) {
+        val layerDir = File(File(projectsRoot, projectId), "layers")
+        if (!layerDir.exists()) return
+        val normalizedKeep = keepFileNames.map { sanitizeLayerFileName(it) }.toSet()
+        layerDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name !in normalizedKeep) {
+                f.delete()
+            }
+        }
+    }
+
     fun deleteProject(projectId: String) {
         File(projectsRoot, projectId).deleteRecursively()
     }

@@ -1,7 +1,22 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using SeamlessStudio.Pbr.Windows.Services;
 
 namespace SeamlessStudio.Pbr.Windows.ViewModels;
+
+public sealed record EditLayerItemViewModel(
+    string Id,
+    string Name,
+    int Width,
+    int Height,
+    bool Visible,
+    bool Locked,
+    bool IsSelected)
+{
+    public string DisplayTitle =>
+        (Visible ? "" : "[Hidden] ") + Name + (Locked ? " [Locked]" : "");
+}
 
 public sealed class MainViewModel : INotifyPropertyChanged
 {
@@ -29,6 +44,21 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private int _pinOutWidth = 1024;
     private int _pinOutHeight = 1024;
 
+    private EditCanvasTool _activeBrushTool = EditCanvasTool.NavigateOrPins;
+    private double _brushSize = 32.0;
+    private double _brushHardness = 0.75;
+    private double _brushOpacity = 1.0;
+    private bool _brushWrapEdges = true;
+    private CloneSampleMode _cloneSampleMode = CloneSampleMode.ActiveLayer;
+    private bool _pickingCloneSource;
+    private int _sourceRevision;
+    private string _activeLayerSummary = "Layer: None";
+    private bool _activeLayerLocked;
+    private bool _canUndo;
+    private bool _canRedo;
+
+    public ObservableCollection<EditLayerItemViewModel> Layers { get; } = new();
+
     public string SourceName { get => _sourceName; set => Set(ref _sourceName, value); }
     public string Dimensions { get => _dimensions; set => Set(ref _dimensions, value); }
     public string Status { get => _status; set => Set(ref _status, value); }
@@ -52,6 +82,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool PinLockAspect { get => _pinLockAspect; set => Set(ref _pinLockAspect, value); }
     public int PinOutWidth { get => _pinOutWidth; set => Set(ref _pinOutWidth, Math.Clamp(value, 64, 4096)); }
     public int PinOutHeight { get => _pinOutHeight; set => Set(ref _pinOutHeight, Math.Clamp(value, 64, 4096)); }
+
+    public EditCanvasTool ActiveBrushTool { get => _activeBrushTool; set => Set(ref _activeBrushTool, value); }
+    public double BrushSize { get => _brushSize; set => Set(ref _brushSize, Math.Clamp(value, 2.0, 256.0)); }
+    public double BrushHardness { get => _brushHardness; set => Set(ref _brushHardness, Math.Clamp(value, 0.0, 1.0)); }
+    public double BrushOpacity { get => _brushOpacity; set => Set(ref _brushOpacity, Math.Clamp(value, 0.05, 1.0)); }
+    public bool BrushWrapEdges { get => _brushWrapEdges; set => Set(ref _brushWrapEdges, value); }
+    public CloneSampleMode CloneSampleMode { get => _cloneSampleMode; set => Set(ref _cloneSampleMode, value); }
+    public bool PickingCloneSource { get => _pickingCloneSource; set => Set(ref _pickingCloneSource, value); }
+    public int SourceRevision { get => _sourceRevision; set => Set(ref _sourceRevision, value); }
+    public string ActiveLayerSummary { get => _activeLayerSummary; set => Set(ref _activeLayerSummary, value); }
+    public bool ActiveLayerLocked { get => _activeLayerLocked; set => Set(ref _activeLayerLocked, value); }
+    public bool CanUndo { get => _canUndo; set => Set(ref _canUndo, value); }
+    public bool CanRedo { get => _canRedo; set => Set(ref _canRedo, value); }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

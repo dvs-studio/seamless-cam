@@ -79,13 +79,20 @@
     }
   };
 
+  const WIP_DB_NAME = "seamless_studio_pbr_wip_db";
+  const WIP_STORE_NAME = "drafts";
+  const WIP_RECORD_KEY = "active_wip";
+
   const state = {
     workspace: "pbr",
     activeChannel: "baseColor",
     editSubTab: "crop",
     sourceName: "",
-    originalBuffer: null,     // Imported decoded canonical buffer (<= 2048px working cap)
+    sourceRevision: 0,
+    originalBuffer: null,     // Imported decoded canonical buffer (<= 2048px working cap, kept immutable)
     rectifiedBuffer: null,    // Result after applying Perspective Pins (null = none)
+    layerStack: null,         // Editable RGBA layer stack above original source
+    editingRenameLayerId: null,
     workingTileBuffer: null,  // Edit-processed buffer fed into PBR generators
     workingTileCanvas: null,
     mapBuffers: {},
@@ -94,6 +101,20 @@
     pendingTask: null,
     previewRenderer: null,
     extraManifestMetadata: null,
+    wipSaveTimer: null,
+
+    brush: {
+      tool: "inspect",        // "inspect" | "eraser" | "clone"
+      size: 32,
+      hardness: 0.75,
+      opacity: 1,
+      wrapEdges: true,
+      sampleMode: "active",   // "active" | "composite"
+      pickingSource: false,
+      cloneSource: null,      // { x, y } in layer pixels
+      hoverPoint: null,       // { x, y } in layer pixels
+      liveSourcePoint: null   // { x, y } during clone stroke
+    },
 
     edit: {
       cropZoom: 1,
@@ -156,14 +177,15 @@
 
     history: [],
     future: [],
-    lastCommittedJson: ""
+    lastCommittedSnap: null,
+    lastCommittedMetaJson: ""
   };
 
   function setStatus(msg) {
     $("statusMessage").textContent = msg;
   }
 
-  function cloneSnapshot() {
+  function cloneMetaSnapshot() {
     return JSON.parse(JSON.stringify({
       settings: state.settings,
       edit: {
@@ -181,20 +203,29 @@
         outWidth: state.edit.outWidth,
         outHeight: state.edit.outHeight
       },
-      pins: state.pins
+      pins: state.pins,
+      sourceRevision: state.sourceRevision
     }));
   }
 
-  function commitHistory(label) {
-    const snap = cloneSnapshot();
-    const serialized = JSON.stringify(snap);
-    if (serialized === state.lastCommittedJson) return;
-    if (state.lastCommittedJson) {
-      state.history.push({ snap: JSON.parse(state.lastCommittedJson), label: label || "Edit" });
-      if (state.history.length > 40) state.history.shift();
+  function cloneFullSnapshot() {
+    const snap = cloneMetaSnapshot();
+    snap.layerStack = Core.cloneLayerStack(state.layerStack);
+    snap.rectifiedBuffer = state.rectifiedBuffer ? Core.cloneBuffer(state.rectifiedBuffer) : null;
+    return snap;
+  }
+
+  function commitHistory(label, forcePixelCommit) {
+    const meta = cloneMetaSnapshot();
+    const metaJson = JSON.stringify(meta);
+    if (!forcePixelCommit && metaJson === state.lastCommittedMetaJson) return;
+    if (state.lastCommittedSnap) {
+      state.history.push({ snap: state.lastCommittedSnap, label: label || "Edit" });
+      if (state.history.length > 20) state.history.shift();
     }
     state.future = [];
-    state.lastCommittedJson = serialized;
+    state.lastCommittedMetaJson = metaJson;
+    state.lastCommittedSnap = cloneFullSnapshot();
     updateUndoRedoButtons();
     saveAutosaveDraft();
   }
@@ -203,13 +234,24 @@
     state.settings = Object.assign(Core.defaultPbrSettings(), snap.settings || {});
     Object.assign(state.edit, snap.edit || {});
     state.pins = Object.assign({}, state.pins, snap.pins || {});
-    state.lastCommittedJson = JSON.stringify(cloneSnapshot());
+    state.sourceRevision = Number.isFinite(snap.sourceRevision) ? snap.sourceRevision : state.sourceRevision;
+    if (snap.layerStack) {
+      state.layerStack = Core.cloneLayerStack(snap.layerStack);
+    }
+    if (snap.rectifiedBuffer !== undefined) {
+      state.rectifiedBuffer = snap.rectifiedBuffer ? Core.cloneBuffer(snap.rectifiedBuffer) : null;
+    }
+    state.editingRenameLayerId = null;
+    state.lastCommittedMetaJson = JSON.stringify(cloneMetaSnapshot());
+    state.lastCommittedSnap = cloneFullSnapshot();
     syncEditInputsFromState();
+    renderLayerPanel();
     reprocessWorkingTile();
     markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
     renderControls();
     rebuildDirtyMaps();
     updateUndoRedoButtons();
+    saveAutosaveDraft();
   }
 
   function updateUndoRedoButtons() {
@@ -219,20 +261,20 @@
 
   function undo() {
     if (!state.history.length) return;
-    const current = cloneSnapshot();
+    const current = cloneFullSnapshot();
     const prev = state.history.pop();
     state.future.push({ snap: current, label: prev.label });
     applySnapshot(prev.snap);
-    setStatus("Undid change");
+    setStatus("Undid " + (prev.label || "change"));
   }
 
   function redo() {
     if (!state.future.length) return;
-    const current = cloneSnapshot();
+    const current = cloneFullSnapshot();
     const next = state.future.pop();
     state.history.push({ snap: current, label: next.label });
     applySnapshot(next.snap);
-    setStatus("Redid change");
+    setStatus("Redid " + (next.label || "change"));
   }
 
   function bufferToCanvas(buf) {
@@ -412,20 +454,195 @@
     });
   }
 
-  function loadDecodedSource(buffer, name) {
+  function bumpSourceRevision() {
+    state.sourceRevision += 1;
+    const revChip = $("editRevisionChip");
+    if (revChip) revChip.textContent = "Rev " + state.sourceRevision;
+  }
+
+  function updateBrushHeaderStatus() {
+    const active = Core.getActiveLayer(state.layerStack);
+    const badge = $("editActiveLayerBadge");
+    const lockedBanner = $("editLockedBanner");
+    const pickBtn = $("pickCloneSourceBtn");
+    if (badge) {
+      badge.textContent = active ? ("Layer: " + active.name + (active.visible ? "" : " (Hidden)")) : "Layer: None";
+    }
+    if (lockedBanner) {
+      lockedBanner.hidden = !(active && active.locked);
+    }
+    if (pickBtn) {
+      pickBtn.hidden = state.brush.tool !== "clone";
+      pickBtn.classList.toggle("active", state.brush.pickingSource);
+    }
+  }
+
+  function renderLayerPanel() {
+    const list = $("editLayerList");
+    if (!list) return;
+    list.replaceChildren();
+    updateBrushHeaderStatus();
+    if (!state.layerStack || !state.layerStack.layers.length) {
+      list.innerHTML = '<p class="empty-controls">Open a source image to edit raster layers.</p>';
+      return;
+    }
+
+    const layers = state.layerStack.layers;
+    for (let vi = layers.length - 1; vi >= 0; vi -= 1) {
+      const layer = layers[vi];
+      const isActive = layer.id === state.layerStack.activeLayerId;
+      const card = document.createElement("div");
+      card.className = "layer-card" + (isActive ? " active" : "") + (layer.locked ? " locked" : "");
+      card.setAttribute("role", "listitem");
+
+      const top = document.createElement("div");
+      top.className = "layer-card-top";
+
+      if (state.editingRenameLayerId === layer.id) {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = layer.name;
+        input.maxLength = 64;
+        input.className = "layer-select-btn";
+        input.style.border = "1px solid var(--accent)";
+        const commitRename = () => {
+          const nextName = input.value.trim();
+          state.editingRenameLayerId = null;
+          if (nextName && nextName !== layer.name) {
+            const res = Core.renameLayer(state.layerStack, layer.id, nextName);
+            if (!res.ok) setStatus(res.reason);
+            else {
+              commitHistory("Rename layer", true);
+              setStatus("Renamed layer to " + res.layer.name);
+            }
+          }
+          renderLayerPanel();
+        };
+        input.addEventListener("keydown", ev => {
+          if (ev.key === "Enter") { ev.preventDefault(); commitRename(); }
+          else if (ev.key === "Escape") { state.editingRenameLayerId = null; renderLayerPanel(); }
+        });
+        input.addEventListener("blur", commitRename);
+        top.append(input);
+        setTimeout(() => { input.focus(); input.select(); }, 0);
+      } else {
+        const selectBtn = document.createElement("button");
+        selectBtn.type = "button";
+        selectBtn.className = "layer-select-btn";
+        selectBtn.textContent = layer.name + (layer.locked ? " [Locked]" : "");
+        selectBtn.title = "Select " + layer.name + " (" + layer.width + "×" + layer.height + ")";
+        selectBtn.addEventListener("click", () => {
+          state.layerStack.activeLayerId = layer.id;
+          renderLayerPanel();
+        });
+        top.append(selectBtn);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "layer-card-actions";
+
+      const makeMini = (label, title, cls, disabled, onClick) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "layer-mini-btn" + (cls ? " " + cls : "");
+        b.textContent = label;
+        b.title = title;
+        b.disabled = Boolean(disabled);
+        b.addEventListener("click", onClick);
+        return b;
+      };
+
+      actions.append(
+        makeMini(layer.visible ? "Hide" : "Show", "Toggle layer visibility", layer.visible ? "" : "hidden-layer", false, () => {
+          Core.toggleLayerVisibility(state.layerStack, layer.id);
+          bumpSourceRevision();
+          reprocessWorkingTile();
+          markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
+          renderLayerPanel();
+          commitHistory("Toggle layer visibility", true);
+        }),
+        makeMini(layer.locked ? "Unlock" : "Lock", "Lock or unlock layer edits", layer.locked ? "active-lock" : "", false, () => {
+          const res = Core.toggleLayerLock(state.layerStack, layer.id);
+          renderLayerPanel();
+          commitHistory(res.locked ? "Lock layer" : "Unlock layer", true);
+          setStatus((res.locked ? "Locked " : "Unlocked ") + layer.name);
+        }),
+        makeMini("Rename", "Rename unlocked layer", "", layer.locked, () => {
+          state.editingRenameLayerId = layer.id;
+          renderLayerPanel();
+        }),
+        makeMini("Dup", "Duplicate layer", "", false, () => {
+          const res = Core.duplicateLayer(state.layerStack, layer.id);
+          if (res.ok) {
+            bumpSourceRevision();
+            reprocessWorkingTile();
+            markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
+            renderLayerPanel();
+            commitHistory("Duplicate layer", true);
+            setStatus("Duplicated " + layer.name);
+          }
+        }),
+        makeMini("Up", "Move layer up in stack", "", layer.locked || vi === layers.length - 1, () => {
+          const res = Core.moveLayer(state.layerStack, layer.id, +1);
+          if (!res.ok) { setStatus(res.reason); return; }
+          bumpSourceRevision();
+          reprocessWorkingTile();
+          markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
+          renderLayerPanel();
+          commitHistory("Move layer up", true);
+        }),
+        makeMini("Down", "Move layer down in stack", "", layer.locked || vi === 0, () => {
+          const res = Core.moveLayer(state.layerStack, layer.id, -1);
+          if (!res.ok) { setStatus(res.reason); return; }
+          bumpSourceRevision();
+          reprocessWorkingTile();
+          markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
+          renderLayerPanel();
+          commitHistory("Move layer down", true);
+        }),
+        makeMini("Del", "Delete unlocked layer", "", layer.locked || layers.length <= 1, () => {
+          const res = Core.deleteLayer(state.layerStack, layer.id);
+          if (!res.ok) { setStatus(res.reason); return; }
+          bumpSourceRevision();
+          reprocessWorkingTile();
+          markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
+          renderLayerPanel();
+          commitHistory("Delete layer", true);
+        })
+      );
+
+      card.append(top, actions);
+      list.append(card);
+    }
+  }
+
+  function loadDecodedSource(buffer, name, preservedState) {
     state.sourceName = name || "material.png";
-    state.originalBuffer = buffer;
-    state.rectifiedBuffer = null;
-    state.pins.applied = false;
-    state.edit.outWidth = buffer.width;
-    state.edit.outHeight = buffer.height;
-    state.pins.outWidth = buffer.width;
-    state.pins.outHeight = buffer.height;
+    state.originalBuffer = Core.cloneBuffer(buffer);
+    state.rectifiedBuffer = preservedState && preservedState.rectifiedBuffer
+      ? Core.cloneBuffer(preservedState.rectifiedBuffer)
+      : null;
+    state.layerStack = preservedState && preservedState.layerStack
+      ? Core.cloneLayerStack(preservedState.layerStack)
+      : Core.createLayerStack(Core.cloneBuffer(buffer), "Base Texture");
+    state.sourceRevision = preservedState && Number.isFinite(preservedState.sourceRevision)
+      ? preservedState.sourceRevision
+      : 1;
+    state.editingRenameLayerId = null;
+    state.brush.cloneSource = null;
+    state.brush.pickingSource = false;
+    state.pins.applied = Boolean(preservedState && preservedState.pinsApplied);
+    if (!preservedState) {
+      state.edit.outWidth = buffer.width;
+      state.edit.outHeight = buffer.height;
+      state.pins.outWidth = buffer.width;
+      state.pins.outHeight = buffer.height;
+      resetPinsToInset();
+    }
     state.edit.beforeAfterOriginal = false;
     state.edit.viewZoom = 0;
     state.edit.viewPanX = 0;
     state.edit.viewPanY = 0;
-    resetPinsToInset();
     syncEditInputsFromState();
 
     $("emptyHint").hidden = true;
@@ -435,21 +652,34 @@
     $("exportAllButton").disabled = false;
     $("editDownloadPng").disabled = false;
     $("editSendToPbr").disabled = false;
+    if ($("editSaveProjectJson")) $("editSaveProjectJson").disabled = false;
+    if ($("editRevisionChip")) $("editRevisionChip").textContent = "Rev " + state.sourceRevision;
     $("sourceInfo").textContent = state.sourceName + " · " + buffer.width + "×" + buffer.height;
     $("sourceInfo").title = state.sourceName;
     $("editAlphaChip").hidden = !Core.hasTransparency(buffer);
 
+    renderLayerPanel();
     reprocessWorkingTile();
     markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
     renderControls();
     renderEditViewport();
     rebuildDirtyMaps();
-    state.lastCommittedJson = JSON.stringify(cloneSnapshot());
+    state.history = [];
+    state.future = [];
+    state.lastCommittedMetaJson = JSON.stringify(cloneMetaSnapshot());
+    state.lastCommittedSnap = cloneFullSnapshot();
     updateUndoRedoButtons();
+    saveAutosaveDraft();
   }
 
   function getActiveEditSource() {
-    if (state.pins.applied && state.rectifiedBuffer && !state.edit.beforeAfterOriginal) {
+    if (state.edit.beforeAfterOriginal && state.originalBuffer) {
+      return state.originalBuffer;
+    }
+    if (state.layerStack && state.layerStack.layers.length) {
+      return Core.flattenVisibleLayers(state.layerStack);
+    }
+    if (state.pins.applied && state.rectifiedBuffer) {
       return state.rectifiedBuffer;
     }
     return state.originalBuffer;
@@ -599,7 +829,86 @@
       : Math.round((drawScale / dpr) * 100) + "%";
   }
 
-  // Real Edit Tile Preview Viewport with Independent H / V Repeat Switches + Alpha Backdrop
+  // Real Edit Tile Preview Viewport with Independent H / V Repeat Switches + Alpha Backdrop + Brush Overlays
+  function layerPointToTileUv(lx, ly) {
+    if (!state.layerStack) return [0.5, 0.5];
+    const srcW = state.layerStack.width;
+    const srcH = state.layerStack.height;
+    const outW = state.workingTileCanvas ? state.workingTileCanvas.width : srcW;
+    const outH = state.workingTileCanvas ? state.workingTileCanvas.height : srcH;
+    const rx = (lx + 0.5) / srcW;
+    const ry = (ly + 0.5) / srcH;
+    const rotRad = (state.edit.rotationDegrees || 0) * (Math.PI / 180);
+    const cosA = Math.cos(rotRad);
+    const sinA = Math.sin(rotRad);
+    const scale = state.edit.scale || 1;
+    const dx = (rx - 0.5) * cosA - (ry - 0.5) * sinA;
+    const dy = (rx - 0.5) * sinA + (ry - 0.5) * cosA;
+    const uCrop = dx * scale + 0.5 + (state.edit.offsetX || 0) * 0.5;
+    const vCrop = dy * scale + 0.5 + (state.edit.offsetY || 0) * 0.5;
+    const zoom = state.edit.cropZoom || 1;
+    const srcAspect = srcW / srcH;
+    const dstAspect = outW / outH;
+    let cropSpanU = 1 / zoom;
+    let cropSpanV = 1 / zoom;
+    if (srcAspect > dstAspect) cropSpanU = cropSpanV * (dstAspect / srcAspect);
+    else cropSpanV = cropSpanU * (srcAspect / dstAspect);
+    const nu = (uCrop - 0.5 - (state.edit.cropPanX || 0) * 0.5) / cropSpanU;
+    const nv = (vCrop - 0.5 - (state.edit.cropPanY || 0) * 0.5) / cropSpanV;
+    return [nu + 0.5, nv + 0.5];
+  }
+
+  function clientPointToLayerPoint(clientX, clientY) {
+    const r = state.editTileScreenRect;
+    if (!r || !state.layerStack || r.tileW <= 1 || r.tileH <= 1) return null;
+    const frameRect = $("editViewportFrame").getBoundingClientRect();
+    const cx = clientX - frameRect.left;
+    const cy = clientY - frameRect.top;
+    let u = (cx - r.startX) / r.tileW;
+    let v = (cy - r.startY) / r.tileH;
+    // If multi-tile grid is visible, fold into tile [0..1] when inside displayed grid
+    if (u >= 0 && u <= r.repX && v >= 0 && v <= r.repY) {
+      u = u - Math.floor(u);
+      v = v - Math.floor(v);
+    } else if (!state.brush.wrapEdges) {
+      return null;
+    } else {
+      u = ((u % 1) + 1) % 1;
+      v = ((v % 1) + 1) % 1;
+    }
+    const srcW = state.layerStack.width;
+    const srcH = state.layerStack.height;
+    const outW = r.tileSrcW || srcW;
+    const outH = r.tileSrcH || srcH;
+    const zoom = state.edit.cropZoom || 1;
+    const srcAspect = srcW / srcH;
+    const dstAspect = outW / outH;
+    let cropSpanU = 1 / zoom;
+    let cropSpanV = 1 / zoom;
+    if (srcAspect > dstAspect) cropSpanU = cropSpanV * (dstAspect / srcAspect);
+    else cropSpanV = cropSpanU * (srcAspect / dstAspect);
+
+    const nu = u - 0.5;
+    const nv = v - 0.5;
+    const uCrop = 0.5 + (state.edit.cropPanX || 0) * 0.5 + nu * cropSpanU;
+    const vCrop = 0.5 + (state.edit.cropPanY || 0) * 0.5 + nv * cropSpanV;
+    const scale = state.edit.scale || 1;
+    const rotRad = -(state.edit.rotationDegrees || 0) * (Math.PI / 180);
+    const cosA = Math.cos(rotRad);
+    const sinA = Math.sin(rotRad);
+    const dx = (uCrop - 0.5 - (state.edit.offsetX || 0) * 0.5) / scale;
+    const dy = (vCrop - 0.5 - (state.edit.offsetY || 0) * 0.5) / scale;
+    const rx = dx * cosA - dy * sinA + 0.5;
+    const ry = dx * sinA + dy * cosA + 0.5;
+    let lx = rx * srcW - 0.5;
+    let ly = ry * srcH - 0.5;
+    if (state.brush.wrapEdges) {
+      lx = ((lx % srcW) + srcW) % srcW;
+      ly = ((ly % srcH) + srcH) % srcH;
+    }
+    return { x: lx, y: ly };
+  }
+
   function renderEditViewport() {
     const frame = $("editViewportFrame");
     frame.dataset.bg = state.edit.backdrop;
@@ -651,7 +960,8 @@
     // Highlight centre tile so H/V repeat axis is unmistakable
     const centerIx = Math.floor(repX / 2);
     const centerIy = Math.floor(repY / 2);
-    ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--accent").trim() || "#38bdf8";
+    const accentColor = getComputedStyle(document.body).getPropertyValue("--accent").trim() || "#38bdf8";
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = Math.max(1.5, 2 * dpr);
     ctx.strokeRect(
       startX + centerIx * tileDrawW,
@@ -660,6 +970,52 @@
       tileDrawH
     );
 
+    state.editTileScreenRect = {
+      startX: startX / dpr,
+      startY: startY / dpr,
+      tileW: tileDrawW / dpr,
+      tileH: tileDrawH / dpr,
+      repX: repX,
+      repY: repY,
+      tileSrcW: tile.width,
+      tileSrcH: tile.height
+    };
+
+    // Draw brush reticle & clone source marker when paint tool is active
+    if (state.editSubTab !== "pins" && state.layerStack && (state.brush.tool === "eraser" || state.brush.tool === "clone")) {
+      const centerOffsetX = startX + centerIx * tileDrawW;
+      const centerOffsetY = startY + centerIy * tileDrawH;
+      const markerSrc = state.brush.liveSourcePoint || state.brush.cloneSource;
+      if (state.brush.tool === "clone" && markerSrc) {
+        const [su, sv] = layerPointToTileUv(markerSrc.x, markerSrc.y);
+        const cx = centerOffsetX + su * tileDrawW;
+        const cy = centerOffsetY + sv * tileDrawH;
+        ctx.save();
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = Math.max(1.5, 2 * dpr);
+        const arm = 8 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(cx - arm, cy); ctx.lineTo(cx + arm, cy);
+        ctx.moveTo(cx, cy - arm); ctx.lineTo(cx, cy + arm);
+        ctx.arc(cx, cy, Math.max(4 * dpr, (state.brush.size * 0.5) * pxScale), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (state.brush.hoverPoint) {
+        const [hu, hv] = layerPointToTileUv(state.brush.hoverPoint.x, state.brush.hoverPoint.y);
+        const hx = centerOffsetX + hu * tileDrawW;
+        const hy = centerOffsetY + hv * tileDrawH;
+        ctx.save();
+        ctx.strokeStyle = state.brush.tool === "eraser" ? "#ef4444" : accentColor;
+        ctx.lineWidth = Math.max(1.5, 1.8 * dpr);
+        ctx.setLineDash([4 * dpr, 3 * dpr]);
+        ctx.beginPath();
+        ctx.arc(hx, hy, Math.max(4 * dpr, (state.brush.size * 0.5) * pxScale), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     const axisLabel = !state.edit.repeatH && !state.edit.repeatV
       ? "1×1 SINGLE"
       : state.edit.repeatH && state.edit.repeatV
@@ -667,7 +1023,8 @@
         : state.edit.repeatH
           ? repX + "×1 H-STRIP (PREVIEW ONLY)"
           : "1×" + repY + " V-STRIP (PREVIEW ONLY)";
-    $("editOverlayMode").textContent = state.editSubTab === "pins" ? "PERSPECTIVE PINS (TL / TR / BR / BL)" : "EDIT PREVIEW · " + axisLabel;
+    const toolTag = state.brush.tool === "eraser" ? " · ERASER" : state.brush.tool === "clone" ? " · CLONE STAMP" : "";
+    $("editOverlayMode").textContent = state.editSubTab === "pins" ? "PERSPECTIVE PINS (TL / TR / BR / BL)" : "EDIT PREVIEW · " + axisLabel + toolTag;
 
     // Position Perspective Pin handles relative to displayed tile rect
     if (state.editSubTab === "pins") {
@@ -725,15 +1082,18 @@
       });
       state.rectifiedBuffer = rectified;
       state.pins.applied = true;
+      state.layerStack = Core.createLayerStack(Core.cloneBuffer(rectified), "Rectified Base");
+      bumpSourceRevision();
       state.edit.outWidth = rectified.width;
       state.edit.outHeight = rectified.height;
       state.editSubTab = "crop";
       syncEditTabs();
       syncEditInputsFromState();
+      renderLayerPanel();
       reprocessWorkingTile();
       markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
       rebuildDirtyMaps();
-      commitHistory("Apply Perspective Pins");
+      commitHistory("Apply Perspective Pins", true);
       setStatus("Perspective pins rectified (" + rectified.width + "×" + rectified.height + ") · run edge check before export");
     } catch (err) {
       setStatus(err.message || "Perspective rectification failed.");
@@ -1051,23 +1411,128 @@
     }
   }
 
+  function bufferToPngDataUrl(buf) {
+    return bufferToCanvas(buf).toDataURL("image/png");
+  }
+
+  function decodeDataUrlToBuffer(dataUrl) {
+    const m = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl || "");
+    if (!m) throw new Error("Project image data URL is malformed or unsafe.");
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return decodeBlobToImage(new Blob([bytes], { type: m[1] })).then(img => {
+      try { return imageToBuffer(img, 2048); }
+      finally { if (img && typeof img.close === "function") img.close(); }
+    });
+  }
+
+  async function serializeEditableProject() {
+    if (!state.originalBuffer || !state.layerStack) return null;
+    const layers = [];
+    for (const l of state.layerStack.layers) {
+      const buf = Core.createBuffer(l.width, l.height, l.data);
+      layers.push({
+        id: l.id,
+        name: l.name,
+        width: l.width,
+        height: l.height,
+        visible: Boolean(l.visible),
+        locked: Boolean(l.locked),
+        dataUrl: bufferToPngDataUrl(buf)
+      });
+    }
+    return {
+      format: "seamless-studio-web-project",
+      version: 2,
+      timestamp: Date.now(),
+      sourceRevision: state.sourceRevision,
+      source: {
+        name: state.sourceName,
+        dataUrl: bufferToPngDataUrl(state.originalBuffer)
+      },
+      rectifiedDataUrl: state.rectifiedBuffer ? bufferToPngDataUrl(state.rectifiedBuffer) : null,
+      activeLayerId: state.layerStack.activeLayerId,
+      nextId: state.layerStack.nextId,
+      layers: layers,
+      settings: state.settings,
+      edit: cloneMetaSnapshot().edit,
+      pins: state.pins
+    };
+  }
+
+  function openWipDatabase() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") { reject(new Error("IndexedDB unavailable")); return; }
+      const req = indexedDB.open(WIP_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(WIP_STORE_NAME)) db.createObjectStore(WIP_STORE_NAME);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+    });
+  }
+
+  async function saveWipToIndexedDb() {
+    const project = await serializeEditableProject();
+    if (!project) return;
+    const db = await openWipDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(WIP_STORE_NAME, "readwrite");
+      tx.objectStore(WIP_STORE_NAME).put(project, WIP_RECORD_KEY);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  }
+
+  async function loadWipFromIndexedDb() {
+    const db = await openWipDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(WIP_STORE_NAME, "readonly");
+      const req = tx.objectStore(WIP_STORE_NAME).get(WIP_RECORD_KEY);
+      req.onsuccess = () => { db.close(); resolve(req.result || null); };
+      req.onerror = () => { db.close(); reject(req.error); };
+    });
+  }
+
   async function restoreFromJsonPayload(payload) {
     if (!payload || !payload.source || typeof payload.source.dataUrl !== "string") {
       throw new Error("Recovery JSON does not include source data.");
     }
-    const m = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(payload.source.dataUrl);
-    if (!m) throw new Error("Recovery JSON image data URL is malformed or unsafe.");
-    const bin = atob(m[2]);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: m[1] });
-    const img = await decodeBlobToImage(blob);
-    const buffer = imageToBuffer(img, 2048);
+    const origBuf = await decodeDataUrlToBuffer(payload.source.dataUrl);
+    let rectifiedBuf = null;
+    if (typeof payload.rectifiedDataUrl === "string") {
+      rectifiedBuf = await decodeDataUrlToBuffer(payload.rectifiedDataUrl);
+    }
+    let layerStack = null;
+    if (Array.isArray(payload.layers) && payload.layers.length) {
+      const decodedLayers = [];
+      for (const l of payload.layers) {
+        const lBuf = await decodeDataUrlToBuffer(l.dataUrl);
+        decodedLayers.push(Core.createLayer(l.id, l.name, lBuf.width, lBuf.height, lBuf.data, {
+          visible: l.visible !== false,
+          locked: Boolean(l.locked)
+        }));
+      }
+      layerStack = {
+        width: decodedLayers[0].width,
+        height: decodedLayers[0].height,
+        nextId: Number(payload.nextId) || (decodedLayers.length + 1),
+        activeLayerId: payload.activeLayerId || decodedLayers[0].id,
+        layers: decodedLayers
+      };
+    }
     if (payload.settings) state.settings = Object.assign(Core.defaultPbrSettings(), payload.settings);
     if (payload.edit) Object.assign(state.edit, payload.edit);
     if (payload.pins) Object.assign(state.pins, payload.pins);
-    loadDecodedSource(buffer, (payload.source && payload.source.name) || "recovered.png");
-    setStatus("Restored project from recovery JSON");
+    loadDecodedSource(origBuf, (payload.source && payload.source.name) || "recovered.png", {
+      layerStack: layerStack,
+      rectifiedBuffer: rectifiedBuf,
+      sourceRevision: payload.sourceRevision || 1,
+      pinsApplied: Boolean(payload.pins && payload.pins.applied)
+    });
+    setStatus("Restored project" + (layerStack ? (" with " + layerStack.layers.length + " layer(s)") : ""));
   }
 
   function saveAutosaveDraft() {
@@ -1075,16 +1540,27 @@
       const payload = {
         timestamp: Date.now(),
         sourceName: state.sourceName,
-        snapshot: cloneSnapshot()
+        snapshot: cloneMetaSnapshot()
       };
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(payload));
     } catch (_) {
       // Storage may be restricted on some file:// browser policies; ignore safely
     }
+    if (state.originalBuffer && state.layerStack) {
+      if (state.wipSaveTimer) clearTimeout(state.wipSaveTimer);
+      state.wipSaveTimer = setTimeout(() => { void saveWipToIndexedDb().catch(() => {}); }, 350);
+    }
   }
 
-  function checkPreviousAutosave() {
+  async function checkPreviousAutosave() {
     try {
+      const wip = await loadWipFromIndexedDb().catch(() => null);
+      if (wip && wip.source && wip.source.name) {
+        state.pendingRecovery = { isFullWip: true, wip: wip, sourceName: wip.source.name };
+        $("recoveryMessage").textContent = "Recoverable full WIP project (“" + wip.source.name + "”, " + (wip.layers ? wip.layers.length : 1) + " layer(s)) found locally.";
+        $("recoveryBar").hidden = false;
+        return;
+      }
       const raw = localStorage.getItem(AUTOSAVE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
@@ -1174,6 +1650,7 @@
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
     $("editSubCrop").hidden = state.editSubTab !== "crop";
+    if ($("editSubLayers")) $("editSubLayers").hidden = state.editSubTab !== "layers";
     $("editSubTransform").hidden = state.editSubTab !== "transform";
     $("editSubPins").hidden = state.editSubTab !== "pins";
     renderEditViewport();
@@ -1304,20 +1781,192 @@
       reprocessWorkingTile();
     });
 
-    // Edit pan/zoom + Perspective pin dragging
+    // Brush tools, Layer Stack, Edit pan/zoom + Perspective pin dragging
+    const setBrushTool = tool => {
+      state.brush.tool = tool;
+      if (tool !== "clone") state.brush.pickingSource = false;
+      document.querySelectorAll("[data-brush-tool]").forEach(b => {
+        const active = b.dataset.brushTool === tool;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      $("editCanvas").style.cursor = (tool === "eraser" || tool === "clone") ? "crosshair" : "grab";
+      updateBrushHeaderStatus();
+      renderEditViewport();
+    };
+
+    document.querySelectorAll("[data-brush-tool]").forEach(btn => {
+      btn.addEventListener("click", () => setBrushTool(btn.dataset.brushTool));
+    });
+    if ($("pickCloneSourceBtn")) {
+      $("pickCloneSourceBtn").addEventListener("click", () => {
+        state.brush.pickingSource = !state.brush.pickingSource;
+        updateBrushHeaderStatus();
+        setStatus(state.brush.pickingSource ? "Tap/click on image to pick Clone Stamp source point" : "Clone source selection cancelled");
+      });
+    }
+    if ($("brushSize")) {
+      $("brushSize").addEventListener("input", e => {
+        state.brush.size = Number(e.target.value);
+        $("brushSizeVal").textContent = state.brush.size + " px";
+        renderEditViewport();
+      });
+    }
+    if ($("brushHardness")) {
+      $("brushHardness").addEventListener("input", e => {
+        state.brush.hardness = Number(e.target.value);
+        $("brushHardnessVal").textContent = state.brush.hardness.toFixed(2);
+      });
+    }
+    if ($("brushOpacity")) {
+      $("brushOpacity").addEventListener("input", e => {
+        state.brush.opacity = Number(e.target.value);
+        $("brushOpacityVal").textContent = Math.round(state.brush.opacity * 100) + "%";
+      });
+    }
+    if ($("brushWrapEdges")) {
+      $("brushWrapEdges").addEventListener("change", e => { state.brush.wrapEdges = e.target.checked; });
+    }
+    if ($("cloneSampleMode")) {
+      $("cloneSampleMode").addEventListener("change", e => { state.brush.sampleMode = e.target.value; });
+    }
+    if ($("addLayerButton")) {
+      $("addLayerButton").addEventListener("click", () => {
+        if (!state.layerStack) return;
+        const res = Core.addEmptyLayer(state.layerStack);
+        if (res.ok) {
+          bumpSourceRevision();
+          renderLayerPanel();
+          commitHistory("Add layer", true);
+          setStatus("Added " + res.layer.name);
+        }
+      });
+    }
+    if ($("resetSourceLayersBtn")) {
+      $("resetSourceLayersBtn").addEventListener("click", () => {
+        if (!state.originalBuffer) return;
+        state.rectifiedBuffer = null;
+        state.pins.applied = false;
+        state.layerStack = Core.createLayerStack(Core.cloneBuffer(state.originalBuffer), "Base Texture");
+        bumpSourceRevision();
+        renderLayerPanel();
+        reprocessWorkingTile();
+        markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
+        rebuildDirtyMaps();
+        commitHistory("Reset to original source", true);
+        setStatus("Restored immutable original source to base layer");
+      });
+    }
+
     const editCanvas = $("editCanvas");
     let editDrag = null;
+    let activeStroke = null;
     editCanvas.addEventListener("pointerdown", e => {
+      const canPaint = state.editSubTab !== "pins" && state.layerStack && !e.shiftKey && e.button !== 1 && e.button !== 2 &&
+        (state.brush.tool === "eraser" || state.brush.tool === "clone");
+      if (canPaint) {
+        const pt = clientPointToLayerPoint(e.clientX, e.clientY);
+        if (!pt) return;
+        if (state.brush.tool === "clone" && (state.brush.pickingSource || e.altKey)) {
+          state.brush.cloneSource = { x: pt.x, y: pt.y };
+          state.brush.pickingSource = false;
+          state.brush.hoverPoint = pt;
+          updateBrushHeaderStatus();
+          renderEditViewport();
+          setStatus("Clone source set at (" + Math.round(pt.x) + ", " + Math.round(pt.y) + ")");
+          return;
+        }
+        const activeLayer = Core.getActiveLayer(state.layerStack);
+        if (!activeLayer || activeLayer.locked) {
+          setStatus("Selected layer is locked. Unlock it before using " + state.brush.tool + ".");
+          updateBrushHeaderStatus();
+          return;
+        }
+        if (state.brush.tool === "clone" && !state.brush.cloneSource) {
+          setStatus("Pick a Clone Stamp source point first (Alt+Click or Pick Source).");
+          return;
+        }
+        editCanvas.setPointerCapture(e.pointerId);
+        activeStroke = {
+          tool: state.brush.tool,
+          layerId: activeLayer.id,
+          preStack: Core.cloneLayerStack(state.layerStack),
+          sourcePoint: state.brush.cloneSource ? Object.assign({}, state.brush.cloneSource) : null,
+          points: [pt],
+          modifiedPixels: 0
+        };
+        const res = activeStroke.tool === "eraser"
+          ? Core.applyEraserStroke(state.layerStack, activeStroke.layerId, activeStroke.points, state.brush)
+          : Core.applyCloneStampStroke(state.layerStack, activeStroke.layerId, activeStroke.points, activeStroke.sourcePoint, state.brush);
+        if (res.ok) activeStroke.modifiedPixels = res.modifiedPixels || 0;
+        reprocessWorkingTile();
+        return;
+      }
+
       editCanvas.setPointerCapture(e.pointerId);
       editDrag = { x: e.clientX, y: e.clientY, px: state.edit.viewPanX, py: state.edit.viewPanY };
     });
     editCanvas.addEventListener("pointermove", e => {
-      if (!editDrag) return;
-      state.edit.viewPanX = editDrag.px + (e.clientX - editDrag.x);
-      state.edit.viewPanY = editDrag.py + (e.clientY - editDrag.y);
-      renderEditViewport();
+      if (activeStroke) {
+        const pt = clientPointToLayerPoint(e.clientX, e.clientY);
+        if (!pt) return;
+        activeStroke.points.push(pt);
+        state.brush.hoverPoint = pt;
+        if (activeStroke.tool === "clone" && activeStroke.sourcePoint) {
+          const first = activeStroke.points[0];
+          state.brush.liveSourcePoint = {
+            x: activeStroke.sourcePoint.x + (pt.x - first.x),
+            y: activeStroke.sourcePoint.y + (pt.y - first.y)
+          };
+        }
+        state.layerStack = Core.cloneLayerStack(activeStroke.preStack);
+        const res = activeStroke.tool === "eraser"
+          ? Core.applyEraserStroke(state.layerStack, activeStroke.layerId, activeStroke.points, state.brush)
+          : Core.applyCloneStampStroke(state.layerStack, activeStroke.layerId, activeStroke.points, activeStroke.sourcePoint, state.brush);
+        if (res.ok) activeStroke.modifiedPixels = res.modifiedPixels || 0;
+        reprocessWorkingTile();
+        return;
+      }
+      if (editDrag) {
+        state.edit.viewPanX = editDrag.px + (e.clientX - editDrag.x);
+        state.edit.viewPanY = editDrag.py + (e.clientY - editDrag.y);
+        renderEditViewport();
+        return;
+      }
+      if (state.editSubTab !== "pins" && (state.brush.tool === "eraser" || state.brush.tool === "clone") && state.layerStack) {
+        state.brush.hoverPoint = clientPointToLayerPoint(e.clientX, e.clientY);
+        renderEditViewport();
+      }
     });
-    editCanvas.addEventListener("pointerup", () => { editDrag = null; });
+    const finishActiveStroke = cancelled => {
+      if (activeStroke) {
+        const finished = activeStroke;
+        activeStroke = null;
+        state.brush.liveSourcePoint = null;
+        if (cancelled) {
+          state.layerStack = finished.preStack;
+          reprocessWorkingTile();
+          setStatus("Stroke cancelled");
+          return;
+        }
+        if (finished.modifiedPixels > 0) {
+          bumpSourceRevision();
+          markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
+          commitHistory(finished.tool === "eraser" ? "Eraser stroke" : "Clone Stamp stroke", true);
+          renderEditViewport();
+          setStatus((finished.tool === "eraser" ? "Eraser" : "Clone Stamp") + " updated " + finished.layerId + " (Rev " + state.sourceRevision + ")");
+        }
+      }
+      editDrag = null;
+    };
+    editCanvas.addEventListener("pointerup", () => finishActiveStroke(false));
+    editCanvas.addEventListener("pointercancel", () => finishActiveStroke(true));
+    editCanvas.addEventListener("pointerleave", () => {
+      if (!activeStroke && state.brush.hoverPoint) {
+        state.brush.hoverPoint = null;
+        renderEditViewport();
+      }
+    });
     editCanvas.addEventListener("wheel", e => {
       e.preventDefault();
       const base = state.edit.viewZoom > 0 ? state.edit.viewZoom : 0.75;
@@ -1376,18 +2025,32 @@
     $("pinCancelButton").addEventListener("click", () => {
       state.rectifiedBuffer = null;
       state.pins.applied = false;
+      state.layerStack = state.originalBuffer ? Core.createLayerStack(Core.cloneBuffer(state.originalBuffer), "Base Texture") : null;
       state.editSubTab = "crop";
       syncEditTabs();
+      renderLayerPanel();
       reprocessWorkingTile();
     });
     $("pinApplyButton").addEventListener("click", applyPerspectivePinsAction);
 
+    if ($("editSaveProjectJson")) {
+      $("editSaveProjectJson").addEventListener("click", async () => {
+        const proj = await serializeEditableProject();
+        if (!proj) return;
+        const base = state.sourceName.replace(/\.[^.]+$/, "") || "material";
+        const blob = new Blob([JSON.stringify(proj)], { type: "application/json" });
+        triggerBlobDownload(blob, base + "_layers_project.json");
+        setStatus("Saved editable project JSON with " + proj.layers.length + " layer(s)");
+      });
+    }
     $("editDownloadPng").addEventListener("click", () => {
       if (!state.workingTileCanvas) return;
       const base = state.sourceName.replace(/\.[^.]+$/, "") || "tile";
       state.workingTileCanvas.toBlob(b => { if (b) triggerBlobDownload(b, base + "_edited.png"); }, "image/png");
     });
     $("editSendToPbr").addEventListener("click", () => {
+      bumpSourceRevision();
+      reprocessWorkingTile();
       markDirty(["baseColor", "normal", "height", "roughness", "metallic"]);
       switchWorkspace("pbr");
       rebuildDirtyMaps(true);
@@ -1614,8 +2277,14 @@
     });
 
     // Recovery banner actions
-    $("restoreDraftButton").addEventListener("click", () => {
-      if (state.pendingRecovery && state.pendingRecovery.snapshot) {
+    $("restoreDraftButton").addEventListener("click", async () => {
+      if (state.pendingRecovery && state.pendingRecovery.isFullWip && state.pendingRecovery.wip) {
+        try {
+          await restoreFromJsonPayload(state.pendingRecovery.wip);
+        } catch (err) {
+          setStatus("WIP restore failed: " + String(err && err.message ? err.message : err));
+        }
+      } else if (state.pendingRecovery && state.pendingRecovery.snapshot) {
         const snap = state.pendingRecovery.snapshot;
         state.settings = Object.assign(Core.defaultPbrSettings(), snap.settings || {});
         Object.assign(state.edit, snap.edit || {});
@@ -1629,6 +2298,11 @@
     $("discardDraftButton").addEventListener("click", () => {
       $("recoveryBar").hidden = true;
       try { localStorage.removeItem(AUTOSAVE_KEY); } catch (_) {}
+      void openWipDatabase().then(db => {
+        const tx = db.transaction(WIP_STORE_NAME, "readwrite");
+        tx.objectStore(WIP_STORE_NAME).delete(WIP_RECORD_KEY);
+        tx.oncomplete = () => db.close();
+      }).catch(() => {});
     });
 
     window.addEventListener("resize", () => {
@@ -1645,7 +2319,8 @@
 
     renderTabs();
     renderControls();
-    checkPreviousAutosave();
+    renderLayerPanel();
+    void checkPreviousAutosave();
   }
 
   document.addEventListener("DOMContentLoaded", initialiseUi);

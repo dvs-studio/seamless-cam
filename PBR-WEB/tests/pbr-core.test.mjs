@@ -250,4 +250,103 @@ await test("Cooperative chunked map scheduler completes and supports cancellatio
   assert.equal(cancelCompleted, false);
 });
 
+await test("Edit layer stack CRUD, lock guards, and premultiplied visible composite flattening", () => {
+  const base = makePatternBuffer(8, 8, () => [200, 100, 50, 255]);
+  const stack = Core.createLayerStack(base, "Base");
+  assert.equal(stack.layers.length, 1);
+
+  const added = Core.addEmptyLayer(stack, "Detail");
+  assert.equal(added.ok, true);
+  assert.equal(stack.layers.length, 2);
+
+  // Paint solid semi-transparent green pixel on Detail layer
+  const detail = stack.layers[1];
+  const p = (2 * 8 + 3) * 4;
+  detail.data[p] = 0; detail.data[p + 1] = 220; detail.data[p + 2] = 0; detail.data[p + 3] = 255;
+
+  // Visible composite includes both Base and Detail
+  const flatBoth = Core.flattenVisibleLayers(stack);
+  assert.equal(flatBoth.data[p], 0);
+  assert.equal(flatBoth.data[p + 1], 220);
+
+  // Hiding Detail layer excludes it from visible composite while preserving its pixel bytes
+  Core.toggleLayerVisibility(stack, detail.id);
+  const flatHidden = Core.flattenVisibleLayers(stack);
+  assert.equal(flatHidden.data[p], 200);
+  assert.equal(flatHidden.data[p + 1], 100);
+  Core.toggleLayerVisibility(stack, detail.id);
+
+  // Lock Detail layer -> block rename, delete, move, erase, clone; visibility toggle remains allowed
+  Core.toggleLayerLock(stack, detail.id);
+  assert.equal(Core.renameLayer(stack, detail.id, "Blocked").ok, false);
+  assert.equal(Core.deleteLayer(stack, detail.id).ok, false);
+  assert.equal(Core.moveLayer(stack, detail.id, -1).ok, false);
+  assert.equal(Core.applyEraserStroke(stack, detail.id, [{ x: 3, y: 2 }], { size: 4, hardness: 1, opacity: 1 }).ok, false);
+  assert.equal(Core.applyCloneStampStroke(stack, detail.id, [{ x: 3, y: 2 }], { x: 1, y: 1 }, { size: 4, hardness: 1, opacity: 1 }).ok, false);
+
+  // Locked layer remains visible when visibility is enabled
+  const flatLockedVisible = Core.flattenVisibleLayers(stack);
+  assert.equal(flatLockedVisible.data[p + 1], 220);
+
+  // Unlock -> duplicate, move, rename, delete work cleanly
+  Core.toggleLayerLock(stack, detail.id);
+  assert.equal(Core.renameLayer(stack, detail.id, "Paint").ok, true);
+  const dup = Core.duplicateLayer(stack, detail.id);
+  assert.equal(dup.ok, true);
+  assert.equal(stack.layers.length, 3);
+  assert.equal(Core.moveLayer(stack, dup.layer.id, -1).ok, true);
+  assert.equal(Core.deleteLayer(stack, dup.layer.id).ok, true);
+  assert.equal(stack.layers.length, 2);
+});
+
+await test("Eraser creates real transparency and wraps across borders when wrapEdges is true", () => {
+  const base = makePatternBuffer(16, 16, () => [180, 90, 40, 255]);
+  const baseCopyBefore = new Uint8ClampedArray(base.data);
+  const stack = Core.createLayerStack(base, "Base");
+  const top = Core.addEmptyLayer(stack, "Paint").layer;
+  for (let i = 0; i < top.data.length; i += 4) {
+    top.data[i] = 240; top.data[i + 1] = 240; top.data[i + 2] = 60; top.data[i + 3] = 255;
+  }
+
+  // Erase near x=0, y=0 with wrapEdges=true -> should clear alpha at both (0,0) and wrapped (15,15)
+  const res = Core.applyEraserStroke(stack, top.id, [{ x: 0.5, y: 0.5 }], {
+    size: 6, hardness: 1, opacity: 1, wrapEdges: true
+  });
+  assert.equal(res.ok, true);
+  assert.equal(top.data[3], 0);
+  assert.equal(top.data[(15 * 16 + 15) * 4 + 3], 0);
+  // Untouched original source buffer and Base layer remain completely immutable
+  assert.deepEqual(base.data, baseCopyBefore);
+  assert.equal(stack.layers[0].data[3], 255);
+});
+
+await test("Clone Stamp keeps stable stroke offset, supports Active vs Composite modes, and wraps seamlessly", () => {
+  const base = makePatternBuffer(16, 16, (x, y) => (x < 6 ? [220, 40, 40, 255] : [40, 40, 220, 255]));
+  const stack = Core.createLayerStack(base, "Base");
+  const overlay = Core.addEmptyLayer(stack, "Overlay").layer;
+
+  // Overlay initially empty (alpha=0); cloning in active mode leaves alpha=0, while composite mode clones Base red pixel!
+  Core.applyCloneStampStroke(stack, overlay.id, [{ x: 10.5, y: 8.5 }], { x: 2.5, y: 8.5 }, {
+    size: 3, hardness: 1, opacity: 1, wrapEdges: true, sampleMode: "active"
+  });
+  assert.equal(overlay.data[(8 * 16 + 10) * 4 + 3], 0);
+
+  // Composite mode samples red from Base layer and stamps cleanly onto Overlay without dark fringe
+  Core.applyCloneStampStroke(stack, overlay.id, [{ x: 10.5, y: 8.5 }, { x: 12.5, y: 8.5 }], { x: 2.5, y: 8.5 }, {
+    size: 3, hardness: 1, opacity: 1, wrapEdges: true, sampleMode: "composite"
+  });
+  const p1 = (8 * 16 + 10) * 4;
+  const p2 = (8 * 16 + 12) * 4;
+  assert.equal(overlay.data[p1], 220);
+  assert.equal(overlay.data[p1 + 3], 255);
+  // Constant offset (-8, 0): destination (12.5, 8.5) samples source (4.5, 8.5) -> red (x=4 < 6)
+  assert.equal(overlay.data[p2], 220);
+
+  // Seamless wrap clone across x=15 -> x=0
+  Core.applyCloneStampStroke(stack, overlay.id, [{ x: 15.5, y: 2.5 }], { x: 1.5, y: 2.5 }, {
+    size: 5, hardness: 1, opacity: 1, wrapEdges: true, sampleMode: "composite"
+  });
+  assert.equal(overlay.data[(2 * 16 + 0) * 4], 220);
+});
+
 console.log(`\nAll ${passed} PBR-WEB core tests passed.`);

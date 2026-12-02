@@ -1,6 +1,6 @@
 # PBR-WEB — Seamless Studio offline PBR editor
 
-PBR-WEB is an independent offline-first material editor. The checked-in app is an incomplete starter prototype; do not treat the existing five-tab page as the finished product.
+PBR-WEB is an independent offline-first material editor. Its two-workspace editor, pixel pipeline, Edit paint layers (Eraser, Clone Stamp, Layer Lock), `.ssmat` round-trip, and single-file build are implemented in `PBR-WEB/src/` and verified by Node tests (`12/12` pass); offline `file://` desktop and mobile browser GPU checks remain pending.
 
 ## Local texture import
 
@@ -16,11 +16,11 @@ The build must inject CSS, JavaScript and generated Nano Banana 2.1 icon PNGs in
 
 ## Required product
 
-- Full Edit workspace with crop/transform, independent U/V repeat preview, alpha-preserving PNG handling and four-corner Perspective Pins.
+- Full Edit workspace with crop/transform, Edit paint layer stack (create/rename/duplicate/delete/reorder/visibility/lock), alpha Eraser, wrap-aware Clone Stamp, independent U/V repeat preview, alpha-preserving PNG handling and four-corner Perspective Pins.
 - Full PBR workspace with Base Color, Normal, Height, Roughness and Metallic channels and Android-derived control semantics.
 - Real WebGL2 Sphere/Cube/Plane preview with perspective/orthographic camera, normal mapping, visible POM relief, MatCap and separate HDRI environment controls.
-- Five complete themes, accessible responsive controls, undo/redo, safe local recovery and versioned .ssmat import/export.
-- Individual generated transparent PNG icons embedded into standalone HTML.
+- Five complete themes, accessible responsive controls, undo/redo, IndexedDB WIP recovery, editable project JSON save/load, and versioned .ssmat import/export.
+- Individual generated transparent PNG icons embedded into standalone HTML (`49` embedded masks verified).
 
 See COMPLETION_AUDIT_AND_REBUILD_PLAN.md for the source-audited gap list and phased completion plan, and AGENTS.md for mandatory implementation rules.
 
@@ -28,9 +28,9 @@ See COMPLETION_AUDIT_AND_REBUILD_PLAN.md for the source-audited gap list and pha
 
 No remote scripts, fonts, services, analytics, ads, telemetry or image uploads. All selected files remain local; all exports are explicit user actions. PBR-WEB has no GitHub Actions workflow.
 
-## Current release caveat (2026-12-02)
+## Standalone packaging verification (2026-12-02)
 
-The committed standalone HTML copies are byte-identical, but a repository inspection found that they currently contain no embedded icon masks even though the editable template references 42 icon slots and the PNG source assets are present. Rebuild the outputs with `node PBR-WEB/tools/build-single-file.mjs` and verify the icon masks before treating either HTML file as release-ready. Desktop browser and Android picker acceptance tests also remain pending; source wiring alone is not device verification.
+`node PBR-WEB/tools/build-single-file.mjs` has been re-run cleanly twice from source, producing byte-identical `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html` (`sha256: be2b290cd1ff2695341b01395772be9055c10cc7e76776345f4760c1ff0e3850`) with `iconMasks=49`, `dataSlots=0`, and `httpUrls=0`, resolving the earlier `0` embedded-icon caveat. Desktop browser and Android picker/WebGL2 acceptance tests remain pending; Node build/unit verification (`12/12` pass) is not a substitute for browser GPU runs.
 
 ## Image picker repair (2026-12-02)
 The native image input is kept off-screen rather than marked `hidden`, improving programmatic picker activation on mobile browsers. Open image / Choose image use `showPicker()` where supported and fall back to `click()`. The file input resets after each selection, and decoding has a `createImageBitmap()` fallback. Desktop and Android device acceptance tests are still required; source-level verification is not a substitute for testing on those devices.

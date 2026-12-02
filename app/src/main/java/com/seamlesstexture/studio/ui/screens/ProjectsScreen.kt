@@ -1,5 +1,7 @@
 package com.seamlesstexture.studio.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
@@ -80,6 +83,12 @@ fun ProjectsScreen(
     var pendingDeleteProject by remember { mutableStateOf<SavedProjectRecord?>(null) }
     var showDiscardActiveWipDialog by remember { mutableStateOf(false) }
 
+    val importPackageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importMaterialPackageArchive(uri)
+    }
+
     val filteredProjects = remember(state.savedProjects, searchQuery, sortOrder) {
         val q = searchQuery.trim().lowercase(Locale.US)
         val filtered = if (q.isEmpty()) {
@@ -120,14 +129,26 @@ fun ProjectsScreen(
                     fontSize = 12.sp
                 )
             }
-            Button(
-                onClick = { viewModel.saveCurrentProject() },
-                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Save Current", color = StudioColors.BgCharcoal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = { importPackageLauncher.launch(arrayOf("*/*")) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(Icons.Default.FileOpen, contentDescription = null, tint = StudioColors.AccentCyan, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(".ssmat/.zip", color = StudioColors.AccentCyan, fontSize = 11.sp)
+                }
+                Button(
+                    onClick = { viewModel.saveCurrentProject() },
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Save Current", color = StudioColors.BgCharcoal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 

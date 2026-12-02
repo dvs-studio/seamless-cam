@@ -265,6 +265,25 @@ object BitmapBridge {
         return ensureArgb8888(applyExifOrientation(decoded, orientation))
     }
 
+    fun decodeByteArraySafely(bytes: ByteArray, maxLongSide: Int = 3072): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        val longSide = max(bounds.outWidth, bounds.outHeight)
+        while (longSide / (sampleSize * 2) >= maxLongSide) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        return ensureArgb8888(decoded)
+    }
+
     private fun ensureArgb8888(bitmap: Bitmap): Bitmap {
         if (bitmap.config == Bitmap.Config.ARGB_8888) return bitmap
         val copy = runCatching { bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()

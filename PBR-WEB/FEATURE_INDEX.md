@@ -14,15 +14,18 @@ Status labels distinguish implemented source + executed Node/build verification 
 | Independent Edit H (U/X) & V (V/Y) repeat preview (all 4 combos, `1..5` tiles) | Implemented | `src/app.js` (`renderEditViewport`) — decoupled from PBR UV tiling |
 | Premultiplied-alpha crop / rotate / seam blend & Checkerboard/Grey/Dark/Light backdrops | Implemented & Node-tested | `src/pbr-core.js` (`sampleRgbaPremulBilinear`, `sampleRgbaPremulBicubic`) |
 | Four-corner Perspective Pins + convex validator + 3×3 homography rectifier | Implemented & Node-tested | `src/pbr-core.js` (`validateQuad`, `solveHomography`, `rectifyPerspectivePins`) + `src/app.js` |
+| Edit Paint Layers (create/rename/dup/delete/reorder/visibility/lock) + Layer Lock guards | Implemented & Node-tested | `src/pbr-core.js` (`createLayerStack`, `addEmptyLayer`, `toggleLayerLock`, `flattenVisibleLayers`) + `src/app.js` |
+| Alpha-clearing Eraser & Clone Stamp (`Active`/`Composite`, stable stroke offset, seamless wrap) | Implemented & Node-tested | `src/pbr-core.js` (`applyEraserStroke`, `applyCloneStampStroke`) + `src/app.js` + `tests/pbr-core.test.mjs` |
+| IndexedDB WIP recovery + editable `.json` layer project persistence + `pointercancel` rollback | Implemented (Node logic + template/CSS checked) | `src/app.js` (`saveWipToIdb`, `loadWipFromIdb`, `saveEditableProjectJson`, `loadEditableProjectJson`) |
 | Sphere / Cube / Plane meshes + Perspective / Orthographic camera + FOV + orbit/pan/zoom | Implemented (syntax checked) | `src/gl-preview.js` (`buildSphere`, `buildCube`, `buildPlane`) |
 | Tangent-space normal mapping & calibrated adaptive POM relief (`parallaxOcclusionMap`) | Implemented (shader source checked) | `src/gl-preview.js` (`parallaxOcclusionMap`) |
 | View-space MatCap & HDRI equirectangular controls (explicitly labeled preview-only) | Implemented | `src/gl-preview.js` (`uMode == 1`, `uMode == 2`) |
 | Five themes + contrast-aware custom accent + artwork opacity + N-panel collapse + layout presets | Implemented | `src/app.css` + `src/app.js` (`applyAppearance`, `computeContrastForeground`) |
-| Undo / Redo command stack + `Ctrl+Z`/`Ctrl+Y` + autosave/recovery banner | Implemented | `src/app.js` (`commitHistory`, `undo`, `redo`, `saveAutosaveDraft`) |
+| Undo / Redo command stack (`20` bounded snapshots) + `Ctrl+Z`/`Ctrl+Y` + autosave/recovery banner | Implemented | `src/app.js` (`commitHistory`, `undo`, `redo`, `saveAutosaveDraft`) |
 | `.ssmat` Stored-ZIP export/import matching `docs/SHARED_MATERIAL_FORMAT.md` | Implemented & Node-tested | `src/pbr-core.js` (`buildStoredZip`, `readZipEntries`) + `tests/pbr-core.test.mjs` |
 | Cooperative chunked map scheduler + progress banner + cancellation | Implemented & Node-tested | `src/pbr-core.js` (`scheduleChunkedMaps`) + `tests/pbr-core.test.mjs` |
-| 40 generated monochrome RGBA transparent PNG icons (`assets/icons/*.png`) | Generated, converted & PNG-verified | `assets/icons/*.png` (`128x128` RGBA, 0 border alpha) |
-| Deterministic single-file HTML delivery (root `index.html` === `dist/Seamless-Studio-PBR.html`) | Built & hash-verified | `tools/build-single-file.mjs` (`sha256sum` byte-identical) |
+| Generated monochrome RGBA transparent PNG icons (`assets/icons/*.png`) | Generated, converted, PNG-verified & embedded (`49` masks) | `assets/icons/*.png` (`128x128` RGBA, 0 border alpha) -> `iconMasks=49`, `dataSlots=0` |
+| Deterministic single-file HTML delivery (root `index.html` === `dist/Seamless-Studio-PBR.html`) | Built & hash-verified | `tools/build-single-file.mjs` (`sha256: be2b290cd...e3850`, `12/12` Node tests pass) |
 | Offline `file://` Chromium & Firefox GPU/POM visual verification | Pending external browser run | Headless Linux container lacks Chromium/Firefox & GPU context |
 
 ## Texture import & cross-device input (2026-12-01)
@@ -33,35 +36,16 @@ Status labels distinguish implemented source + executed Node/build verification 
 - Signature-checked inputs: PNG, JPEG, WebP, GIF, BMP and AVIF. Mobile picker availability and codec decoding depend on device/browser.
 - Source wiring inspected; browser/device interaction still requires manual acceptance testing.
 
-## Standalone icon packaging correction — 2026-12-02
+## Standalone icon packaging resolution — 2026-12-02
 
-- A direct inspection of the current committed `index.html` and `dist/Seamless-Studio-PBR.html` found 0 embedded `.icon-mask` elements, although `src/index.template.html` contains 42 icon slots (33 unique icon names).
-- The two generated HTML files are byte-identical and contain no unresolved icon-slot markers, but their icon artwork was omitted from the generated copies. The original `assets/icons/*.png` files and `tools/build-single-file.mjs` remain present.
-- Therefore, the current committed standalone outputs must **not** be described as having the complete generated icon set. Rebuild both outputs from a clean checkout with the canonical builder and verify the embedded icon count before release.
-- This is a packaging/release blocker; it does not mean the source PNG artwork was deleted. Browser/device import verification also remains pending.
+- **Resolved:** Re-ran `node PBR-WEB/tools/build-single-file.mjs` from current source; both `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html` are byte-identical (`sha256: be2b290cd1ff2695341b01395772be9055c10cc7e76776345f4760c1ff0e3850`) with `iconMasks=49`, `dataSlots=0`, and `httpUrls=0`. Browser/device import and GPU verification remain pending outside the container.
 
-## Native image picker repair — 2026-12-02
-- Replaced the HTML `hidden` file input with a visually-hidden/off-screen input. It remains programmatically activatable in mobile browsers that reject picker activation on `display:none` / hidden controls.
-- The Open image and both Choose image buttons now call `showPicker()` when available, with a synchronous `input.click()` fallback for Safari and other browsers.
-- Broadened the native picker filter to `image/*` plus common explicit extensions so Android gallery and document-provider apps can offer supported image types.
-- Captures the selected File before clearing the input, allowing the same image to be selected repeatedly. Adds a picker-cancel status message.
-- Image decoding now falls back to `createImageBitmap()` when HTMLImageElement decoding fails, and closes ImageBitmap resources after conversion.
-- Applied the repair to editable source, template, CSS, root standalone `index.html`, and `dist/Seamless-Studio-PBR.html`. Root and dist outputs were re-fetched and verified byte-identical.
-- Static repository verification passed for picker wiring, fallback decoder, non-hidden input and identical standalone outputs. Real desktop browser and Android device acceptance testing remains outstanding; do not claim device testing has passed.
+## Edit-mode paint layers — 2026-12-02 (implemented & Node-tested; browser UI test pending)
 
+- [x] Added editable raster `EditLayerStack` with create, rename, duplicate, delete, reorder, visibility, and lock/unlock (`src/pbr-core.js`, `src/app.js`, `src/index.template.html`).
+- [x] Added alpha-clearing `applyEraserStroke` and offset-stable `applyCloneStampStroke` on the selected unlocked layer with `Active` / `Composite` sampling modes (`src/pbr-core.js`, `tests/pbr-core.test.mjs`).
+- [x] Added seamless wrap-around clone sampling/strokes, `pointercancel` stroke rollback, `20`-snapshot undo/redo history, IndexedDB WIP recovery, and `.json` editable project save/load (`src/app.js`).
+- [x] Flattens visible layers via premultiplied Porter-Duff compositing (`flattenVisibleLayers`) into the canonical Edit-to-PBR handoff without breaking `.ssmat`.
+- [ ] Run manual offline `file://` Chromium/Firefox UI verification for layer brush strokes, clone source reticles, and IndexedDB WIP recovery.
 
-## Preview renderer correction — 2026-12-02
-
-- Sphere mesh triangle winding is outward-facing for exterior rendering with back-face culling.
-- MatCap/HDRI modes fall back to Studio 3-point lighting when their respective local asset has not been loaded.
-- Preview asset controls expose Load MatCap and Load HDRI actions, use native local pickers and validate supported format, size and dimensions. HDRI input is an equirectangular LDR image (PNG/JPEG/WebP/AVIF), recommended 2:1; Radiance `.hdr` decoding and PMREM are not implemented.
-- Root and dist standalone documents contain the updated source payload. Browser/GPU visual validation remains required.
-
-## Planned Edit-mode paint layers — 2026-12-02
-
-- [ ] Add editable raster layers with create/rename/duplicate/delete/reorder/visibility and lock/unlock.
-- [ ] Add alpha-aware Eraser and Clone Stamp tools on the selected unlocked layer.
-- [ ] Add seamless wrap-around clone sampling/strokes, layer-aware undo/redo and persistent layer data.
-- [ ] Flatten the visible composite only at the canonical Edit-to-PBR handoff.
-
-See `../docs/EDIT_LAYER_TOOLS_SPEC.md`. These features are backlog items, not implemented.
+See `../docs/EDIT_LAYER_TOOLS_SPEC.md`.

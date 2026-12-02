@@ -5,11 +5,19 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.seamlesstexture.studio.export.CanonicalPackageCodec
 import com.seamlesstexture.studio.export.MaterialExporter
+import com.seamlesstexture.studio.gl.PbrMaterialRenderer
+import com.seamlesstexture.studio.gl.SphereThumbnailResult
 import com.seamlesstexture.studio.model.AlbedoParams
 import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.CameraSettingsState
+import com.seamlesstexture.studio.model.CloneSampleMode
 import com.seamlesstexture.studio.model.CropSpec
+import com.seamlesstexture.studio.model.EditBrushSettings
+import com.seamlesstexture.studio.model.EditBrushTool
+import com.seamlesstexture.studio.model.EditLayerMetadata
+import com.seamlesstexture.studio.model.EditLayerUiItem
 import com.seamlesstexture.studio.model.EditTilePreviewSettings
 import com.seamlesstexture.studio.model.ExportConfig
 import com.seamlesstexture.studio.model.HeightParams
@@ -36,6 +44,8 @@ import com.seamlesstexture.studio.model.WorkspaceTab
 import com.seamlesstexture.studio.processing.android.BitmapBridge
 import com.seamlesstexture.studio.processing.android.ImageDecodeResult
 import com.seamlesstexture.studio.processing.core.CropEngine
+import com.seamlesstexture.studio.processing.core.EditLayer
+import com.seamlesstexture.studio.processing.core.EditLayerStack
 import com.seamlesstexture.studio.processing.core.ImageTransformEngine
 import com.seamlesstexture.studio.processing.core.PerspectivePinEngine
 import com.seamlesstexture.studio.processing.core.PixelBuffer
@@ -47,6 +57,7 @@ import com.seamlesstexture.studio.processing.pbr.PbrPreTilingQa
 import com.seamlesstexture.studio.processing.pbr.PbrQaReport
 import com.seamlesstexture.studio.storage.ProjectRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -57,8 +68,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileInputStream
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -102,6 +115,12 @@ data class StudioUiState(
     val perspectiveNoticeMessage: String? = null,
     val canCancelEditTransform: Boolean = false,
     val editTilePreviewSettings: EditTilePreviewSettings = EditTilePreviewSettings(),
+    val editBrushSettings: EditBrushSettings = EditBrushSettings(),
+    val editLayers: List<EditLayerUiItem> = emptyList(),
+    val activeEditLayerLocked: Boolean = false,
+    val canUndoEditLayer: Boolean = false,
+    val canRedoEditLayer: Boolean = false,
+    val hasCloneSourceSelected: Boolean = false,
     val editSourcePreviewBitmap: Bitmap? = null,
     val editTransformedPreviewBitmap: Bitmap? = null,
     val editPerspectivePreviewBitmap: Bitmap? = null,
@@ -173,6 +192,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var captureFullResSource: PixelBuffer? = null
     private var pausedFullResFile: File? = null
     private var pendingCaptureFile: File? = null
+    private var immutableOriginalSource: PixelBuffer? = null
+    private var editLayerStack: EditLayerStack? = null
+    private val layerUndoStack = ArrayDeque<EditLayerStack>()
+    private val layerRedoStack = ArrayDeque<EditLayerStack>()
+    private val activeStrokePoints = mutableListOf<Pair<Float, Float>>()
+    private var activeStrokePreStack: EditLayerStack? = null
+    private var activePbrRendererRef: WeakReference<PbrMaterialRenderer>? = null
+
     private var editFullResSource: PixelBuffer? = null
     private var editPreviewBuffer: PixelBuffer? = null
     private var activePbrSource: PixelBuffer? = null
@@ -261,9 +288,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             try {
                 val rawBuf = BitmapBridge.fromBitmap(decoded).mirrored(manifest.mirrorX, manifest.mirrorY)
-                val previewBmp = downscaleForPreview(decoded, 1200)
-                if (previewBmp !== decoded) decoded.recycle()
-
                 val restoredGuard = synchronized(guardLock) {
                     revisionGuard = RevisionGuard(
                         sourceRevision = manifest.sourceRevision.coerceAtLeast(1L),
@@ -273,15 +297,31 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     revisionGuard
                 }
-
                 activeWipOriginalFileName = manifest.originalSourceFileName
                 activeOriginalFilename = manifest.originalFilename
                 activeDetectedFormat = manifest.detectedFormat
-                editFullResSource = rawBuf
-                val workingForCrop = resolveWorkingSourceForCrop(rawBuf, manifest.perspectivePinSpec)
+                immutableOriginalSource = rawBuf
+                val restoredStack = loadLayerStackFromFiles(
+                    metadataList = manifest.layers,
+                    activeLayerId = manifest.activeLayerId,
+                    baseWidth = rawBuf.width,
+                    baseHeight = rawBuf.height,
+                    fileResolver = { asset -> repository.loadWipLayerFile(asset) },
+                    fallbackSource = rawBuf
+                )
+                editLayerStack = restoredStack
+                layerUndoStack.clear()
+                layerRedoStack.clear()
+                activeStrokePoints.clear()
+                activeStrokePreStack = null
+                val compositedSource = restoredStack.flattenVisible()
+                editFullResSource = compositedSource
+                val previewBmp = downscaleForPreview(BitmapBridge.toBitmap(compositedSource), 1200)
+                decoded.recycle()
+                val workingForCrop = resolveWorkingSourceForCrop(compositedSource, manifest.perspectivePinSpec)
                 val previewBufBmp = downscaleForPreview(BitmapBridge.toBitmap(workingForCrop), 512)
                 editPreviewBuffer = BitmapBridge.fromBitmap(previewBufBmp).also { previewBufBmp.recycle() }
-                activePbrSource = rawBuf
+                activePbrSource = compositedSource
 
                 val srcAspect = workingForCrop.width.toFloat() / workingForCrop.height.toFloat().coerceAtLeast(1f)
                 val (prevW, prevH) = CropEngine.computeTargetDimensions(workingForCrop.width, workingForCrop.height, manifest.cropSpec, maxLongSide = 768)
@@ -290,7 +330,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
                 val (canonW, canonH) = CropEngine.computeTargetDimensions(workingForCrop.width, workingForCrop.height, manifest.cropSpec, maxLongSide = 1024)
                 val canonicalWork = SeamlessProcessor.process(
-                    source = rawBuf,
+                    source = compositedSource,
                     cropSpec = manifest.cropSpec,
                     params = manifest.seamlessParams,
                     targetWidth = canonW,
@@ -311,7 +351,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val thumbs = buildBitmapMap(pbr)
                 val qa = PbrPreTilingQa.evaluatePbrSet(restoredGuard.sourceRevision, canonicalWork, pbr)
                 val atlases = buildQaAtlasMap(canonicalWork, pbr)
-                val hasAlpha = rawBuf.hasTransparency() || canonicalWork.hasTransparency()
+                val hasAlpha = compositedSource.hasTransparency() || canonicalWork.hasTransparency()
 
                 val restoreTab = when (manifest.stage) {
                     WipStage.IMPORTED, WipStage.CROPPING, WipStage.SEAMLESS_PREPARED -> WorkspaceTab.EDIT
@@ -340,6 +380,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             showPerspectiveBefore = false,
                             perspectivePinValidationError = null,
                             editTilePreviewSettings = manifest.editTilePreviewSettings.clamped(),
+                            editBrushSettings = EditBrushSettings(),
+                            editLayers = restoredStack.uiItems(),
+                            activeEditLayerLocked = restoredStack.activeLayer?.locked == true,
+                            canUndoEditLayer = false,
+                            canRedoEditLayer = false,
+                            hasCloneSourceSelected = false,
                             canCancelEditTransform = manifest.stage != WipStage.CROPPING && manifest.stage != WipStage.IMPORTED,
                             captureTransformSpec = manifest.captureTransformSpec,
                             editSourcePreviewBitmap = previewBmp,
@@ -416,6 +462,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         activeWipOriginalFileName = ""
         activeOriginalFilename = "SurfaceMaterial"
         activeDetectedFormat = "PNG"
+        immutableOriginalSource = null
+        editLayerStack = null
+        layerUndoStack.clear()
+        layerRedoStack.clear()
+        activeStrokePoints.clear()
+        activeStrokePreStack = null
         editFullResSource = null
         editPreviewBuffer = null
         activePbrSource = null
@@ -438,6 +490,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         showPerspectiveBefore = false,
                         perspectivePinValidationError = null,
                         perspectiveNoticeMessage = null,
+                        editBrushSettings = EditBrushSettings(),
+                        editLayers = emptyList(),
+                        activeEditLayerLocked = false,
+                        canUndoEditLayer = false,
+                        canRedoEditLayer = false,
+                        hasCloneSourceSelected = false,
                         editSourcePreviewBitmap = null,
                         editTransformedPreviewBitmap = null,
                         editPerspectivePreviewBitmap = null,
@@ -832,6 +890,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     mirrorX = state.cameraSettings.mirrorX,
                     mirrorY = state.cameraSettings.mirrorY
                 )
+                val initialStack = EditLayerStack.fromSource(fullBuffer, "Background")
+                immutableOriginalSource = fullBuffer
+                editLayerStack = initialStack
+                layerUndoStack.clear()
+                layerRedoStack.clear()
+                activeStrokePoints.clear()
+                activeStrokePreStack = null
                 captureFullResSource = fullBuffer
                 activePbrSource = fullBuffer
                 editFullResSource = fullBuffer
@@ -907,6 +972,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             editTransformSpec = transformSpec,
                             committedEditCropSpec = cropSpec,
                             committedEditTransformSpec = transformSpec,
+                            editBrushSettings = EditBrushSettings(),
+                            editLayers = initialStack.uiItems(),
+                            activeEditLayerLocked = false,
+                            canUndoEditLayer = false,
+                            canRedoEditLayer = false,
+                            hasCloneSourceSelected = false,
                             canCancelEditTransform = true,
                             editSourcePreviewBitmap = srcPreviewBmp,
                             editTransformedPreviewBitmap = xformedPreviewBmp,
@@ -1101,6 +1172,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 activeWipOriginalFileName = storedWipFile.name
                 activeOriginalFilename = finalResult.displayName
                 activeDetectedFormat = finalResult.format.label
+                immutableOriginalSource = finalRaw
+                val initialStack = EditLayerStack.fromSource(finalRaw, "Background")
+                editLayerStack = initialStack
+                layerUndoStack.clear()
+                layerRedoStack.clear()
+                activeStrokePoints.clear()
+                activeStrokePreStack = null
                 editFullResSource = finalRaw
                 val fastBmp = downscaleForPreview(finalPreview, 512)
                 editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also {
@@ -1156,6 +1234,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             showPerspectiveBefore = false,
                             perspectivePinValidationError = null,
                             perspectiveNoticeMessage = null,
+                            editBrushSettings = EditBrushSettings(),
+                            editLayers = initialStack.uiItems(),
+                            activeEditLayerLocked = false,
+                            canUndoEditLayer = false,
+                            canRedoEditLayer = false,
+                            hasCloneSourceSelected = false,
                             canCancelEditTransform = false,
                             editSourcePreviewBitmap = finalPreview,
                             editTransformedPreviewBitmap = null,
@@ -1395,6 +1479,282 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun resetEditTilePreviewSettings() {
         _uiState.update { it.copy(editTilePreviewSettings = EditTilePreviewSettings()) }
+    }
+
+    // ---- Edit-Mode Layer Stack, Layer Lock, Eraser, Clone Stamp ----
+
+    private fun pushLayerUndoSnapshot(snapshot: EditLayerStack) {
+        layerUndoStack.addLast(snapshot.deepCopyBuffers())
+        while (layerUndoStack.size > 12) layerUndoStack.removeFirst()
+        layerRedoStack.clear()
+    }
+
+    private fun commitLayerStackChange(
+        nextStack: EditLayerStack,
+        recomputePreviews: Boolean = true,
+        statusNotice: String? = null
+    ) {
+        editLayerStack = nextStack
+        val flattened = nextStack.flattenVisible()
+        editFullResSource = flattened
+        val hasAlpha = flattened.hasTransparency()
+        val fastBmp = downscaleForPreview(BitmapBridge.toBitmap(flattened), 512)
+        editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also { fastBmp.recycle() }
+        val srcPreviewBmp = downscaleForPreview(BitmapBridge.toBitmap(flattened), 1200)
+        val rawCroppedBmp = if (!recomputePreviews) BitmapBridge.toBitmap(flattened) else null
+
+        _uiState.update { cur ->
+            val markStale = cur.hasImportedSource
+            cur.copy(
+                editLayers = nextStack.uiItems(),
+                activeEditLayerLocked = nextStack.activeLayer?.locked == true,
+                canUndoEditLayer = layerUndoStack.isNotEmpty(),
+                canRedoEditLayer = layerRedoStack.isNotEmpty(),
+                hasSourceAlpha = hasAlpha,
+                editSourcePreviewBitmap = srcPreviewBmp,
+                editRawCroppedBitmap = rawCroppedBmp ?: cur.editRawCroppedBitmap,
+                isEditCanonicalStale = if (recomputePreviews && markStale) true else cur.isEditCanonicalStale,
+                isPbrStaleForSource = if (recomputePreviews && (cur.wipStage == WipStage.PBR_READY || cur.wipStage == WipStage.SAVED)) true else cur.isPbrStaleForSource,
+                statusMessage = statusNotice ?: cur.statusMessage
+            )
+        }
+        if (recomputePreviews && _uiState.value.hasImportedSource && !_uiState.value.isEditingCrop) {
+            refreshEditPreviewBuffer()
+        }
+    }
+
+    fun selectEditLayer(layerId: String) {
+        val cur = editLayerStack ?: return
+        val next = cur.selectLayer(layerId)
+        editLayerStack = next
+        _uiState.update {
+            it.copy(
+                editLayers = next.uiItems(),
+                activeEditLayerLocked = next.activeLayer?.locked == true
+            )
+        }
+    }
+
+    fun addEditLayer() {
+        val cur = editLayerStack ?: return
+        pushLayerUndoSnapshot(cur)
+        val res = cur.addEmptyLayer()
+        if (res.changed) {
+            commitLayerStackChange(res.stack, recomputePreviews = true)
+        }
+    }
+
+    fun renameEditLayer(layerId: String, newName: String) {
+        val cur = editLayerStack ?: return
+        val res = cur.renameLayer(layerId, newName)
+        if (!res.changed) {
+            _uiState.update { it.copy(statusMessage = res.message ?: "Unable to rename layer.") }
+            return
+        }
+        pushLayerUndoSnapshot(cur)
+        commitLayerStackChange(res.stack, recomputePreviews = false)
+    }
+
+    fun duplicateEditLayer(layerId: String) {
+        val cur = editLayerStack ?: return
+        val res = cur.duplicateLayer(layerId)
+        if (!res.changed) {
+            _uiState.update { it.copy(statusMessage = res.message ?: "Unable to duplicate layer.") }
+            return
+        }
+        pushLayerUndoSnapshot(cur)
+        commitLayerStackChange(res.stack, recomputePreviews = true)
+    }
+
+    fun deleteEditLayer(layerId: String) {
+        val cur = editLayerStack ?: return
+        val res = cur.deleteLayer(layerId)
+        if (!res.changed) {
+            _uiState.update { it.copy(statusMessage = res.message ?: "Unable to delete layer.") }
+            return
+        }
+        pushLayerUndoSnapshot(cur)
+        commitLayerStackChange(res.stack, recomputePreviews = true)
+    }
+
+    fun moveEditLayer(layerId: String, delta: Int) {
+        val cur = editLayerStack ?: return
+        val res = cur.moveLayer(layerId, delta)
+        if (!res.changed) {
+            res.message?.let { msg -> _uiState.update { it.copy(statusMessage = msg) } }
+            return
+        }
+        pushLayerUndoSnapshot(cur)
+        commitLayerStackChange(res.stack, recomputePreviews = true)
+    }
+
+    fun toggleEditLayerVisibility(layerId: String) {
+        val cur = editLayerStack ?: return
+        val res = cur.toggleVisibility(layerId)
+        if (!res.changed) return
+        pushLayerUndoSnapshot(cur)
+        commitLayerStackChange(res.stack, recomputePreviews = true)
+    }
+
+    fun toggleEditLayerLock(layerId: String) {
+        val cur = editLayerStack ?: return
+        val res = cur.toggleLock(layerId)
+        if (!res.changed) return
+        pushLayerUndoSnapshot(cur)
+        commitLayerStackChange(res.stack, recomputePreviews = false)
+    }
+
+    fun updateEditBrushSettings(transform: (EditBrushSettings) -> EditBrushSettings) {
+        _uiState.update { state ->
+            val next = transform(state.editBrushSettings).clamped()
+            state.copy(
+                editBrushSettings = next,
+                hasCloneSourceSelected = next.cloneSourceX != null && next.cloneSourceY != null
+            )
+        }
+    }
+
+    fun pickCloneSourceAtNormalized(nx: Float, ny: Float) {
+        val stack = editLayerStack ?: return
+        val px = (nx.coerceIn(0f, 1f) * (stack.width - 1).coerceAtLeast(1))
+        val py = (ny.coerceIn(0f, 1f) * (stack.height - 1).coerceAtLeast(1))
+        _uiState.update { state ->
+            val next = state.editBrushSettings.copy(
+                cloneSourceX = px,
+                cloneSourceY = py,
+                isPickingCloneSource = false
+            )
+            state.copy(
+                editBrushSettings = next,
+                hasCloneSourceSelected = true,
+                statusMessage = "Clone source set (${px.toInt()}, ${py.toInt()})."
+            )
+        }
+    }
+
+    fun beginEditLayerStroke(nx: Float, ny: Float): Boolean {
+        val stack = editLayerStack ?: return false
+        val brush = _uiState.value.editBrushSettings
+        if (brush.tool == EditBrushTool.NONE) return false
+        if (brush.tool == EditBrushTool.CLONE_STAMP && brush.isPickingCloneSource) {
+            pickCloneSourceAtNormalized(nx, ny)
+            return false
+        }
+        val active = stack.activeLayer ?: return false
+        if (active.locked) {
+            _uiState.update { it.copy(statusMessage = "Layer \"${active.name}\" is locked; unlock before painting.") }
+            return false
+        }
+        if (brush.tool == EditBrushTool.CLONE_STAMP &&
+            (brush.cloneSourceX == null || brush.cloneSourceY == null)
+        ) {
+            _uiState.update {
+                it.copy(
+                    editBrushSettings = it.editBrushSettings.copy(isPickingCloneSource = true),
+                    statusMessage = "Tap canvas to pick a Clone Stamp source point first."
+                )
+            }
+            return false
+        }
+        activeStrokePreStack = stack.deepCopyBuffers()
+        activeStrokePoints.clear()
+        val px = nx.coerceIn(0f, 1f) * (stack.width - 1).coerceAtLeast(1)
+        val py = ny.coerceIn(0f, 1f) * (stack.height - 1).coerceAtLeast(1)
+        activeStrokePoints.add(px to py)
+        applyStrokePointsToPreview(listOf(px to py))
+        return true
+    }
+
+    fun appendEditLayerStroke(nx: Float, ny: Float) {
+        val pre = activeStrokePreStack ?: return
+        val px = nx.coerceIn(0f, 1f) * (pre.width - 1).coerceAtLeast(1)
+        val py = ny.coerceIn(0f, 1f) * (pre.height - 1).coerceAtLeast(1)
+        activeStrokePoints.add(px to py)
+        applyStrokePointsToPreview(activeStrokePoints.toList())
+    }
+
+    private fun applyStrokePointsToPreview(points: List<Pair<Float, Float>>) {
+        val base = activeStrokePreStack ?: return
+        val brush = _uiState.value.editBrushSettings
+        val res = when (brush.tool) {
+            EditBrushTool.ERASER -> base.applyEraserStroke(points, brush)
+            EditBrushTool.CLONE_STAMP -> {
+                val sx = brush.cloneSourceX ?: return
+                val sy = brush.cloneSourceY ?: return
+                base.applyCloneStampStroke(points, sx, sy, brush)
+            }
+            EditBrushTool.NONE -> return
+        }
+        if (!res.changed) return
+        editLayerStack = res.stack
+        val flat = res.stack.flattenVisible()
+        editFullResSource = flat
+        val previewBmp = downscaleForPreview(BitmapBridge.toBitmap(flat), 768)
+        _uiState.update {
+            it.copy(
+                editSourcePreviewBitmap = previewBmp,
+                editRawCroppedBitmap = previewBmp,
+                hasSourceAlpha = flat.hasTransparency()
+            )
+        }
+    }
+
+    fun commitEditLayerStroke() {
+        val pre = activeStrokePreStack ?: return
+        val pts = activeStrokePoints.toList()
+        activeStrokePreStack = null
+        activeStrokePoints.clear()
+        val brush = _uiState.value.editBrushSettings
+        val res = when (brush.tool) {
+            EditBrushTool.ERASER -> pre.applyEraserStroke(pts, brush)
+            EditBrushTool.CLONE_STAMP -> {
+                val sx = brush.cloneSourceX
+                val sy = brush.cloneSourceY
+                if (sx != null && sy != null) pre.applyCloneStampStroke(pts, sx, sy, brush)
+                else return
+            }
+            EditBrushTool.NONE -> return
+        }
+        if (res.changed) {
+            pushLayerUndoSnapshot(pre)
+            commitLayerStackChange(res.stack, recomputePreviews = true)
+        } else if (res.message != null) {
+            editLayerStack = pre
+            _uiState.update { it.copy(statusMessage = res.message) }
+        }
+    }
+
+    fun cancelEditLayerStroke() {
+        val pre = activeStrokePreStack ?: return
+        activeStrokePreStack = null
+        activeStrokePoints.clear()
+        commitLayerStackChange(pre, recomputePreviews = false)
+    }
+
+    fun undoEditLayer() {
+        val cur = editLayerStack ?: return
+        if (layerUndoStack.isEmpty()) return
+        val prev = layerUndoStack.removeLast()
+        layerRedoStack.addLast(cur.deepCopyBuffers())
+        while (layerRedoStack.size > 12) layerRedoStack.removeFirst()
+        commitLayerStackChange(prev, recomputePreviews = true)
+    }
+
+    fun redoEditLayer() {
+        val cur = editLayerStack ?: return
+        if (layerRedoStack.isEmpty()) return
+        val next = layerRedoStack.removeLast()
+        layerUndoStack.addLast(cur.deepCopyBuffers())
+        while (layerUndoStack.size > 12) layerUndoStack.removeFirst()
+        commitLayerStackChange(next, recomputePreviews = true)
+    }
+
+    fun resetToImmutableOriginal() {
+        val orig = immutableOriginalSource ?: return
+        val cur = editLayerStack
+        if (cur != null) pushLayerUndoSnapshot(cur)
+        val fresh = EditLayerStack.fromSource(orig, "Background")
+        commitLayerStackChange(fresh, recomputePreviews = true, statusNotice = "Restored original immutable source layer.")
     }
 
     // ---- 4-Corner Planar Perspective Pin Rectification ----
@@ -1746,7 +2106,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendEditTextureToPbrStudio() {
-        val raw = editFullResSource ?: return
+        val flattenedLayerSource = editLayerStack?.flattenVisible() ?: editFullResSource ?: return
+        editFullResSource = flattenedLayerSource
         userActiveOrRestored.set(true)
         editPreviewJob?.cancel()
         pbrRegenJob?.cancel()
@@ -1758,6 +2119,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             try {
                 val state = _uiState.value
+                val raw = flattenedLayerSource
                 activePbrSource = raw
                 val workingSource = resolveWorkingSourceForCrop(raw, state.committedPerspectivePins)
                 val (w, h) = CropEngine.computeTargetDimensions(workingSource.width, workingSource.height, state.editCropSpec, maxLongSide = 1024)
@@ -2169,55 +2531,81 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun registerActivePbrRenderer(renderer: PbrMaterialRenderer?) {
+        activePbrRendererRef = if (renderer != null) WeakReference(renderer) else null
+    }
+
+    private suspend fun captureSphereThumbnailIfMounted(): SphereThumbnailResult? {
+        val renderer = activePbrRendererRef?.get() ?: return null
+        val deferred = CompletableDeferred<SphereThumbnailResult>()
+        renderer.requestSphereThumbnailCapture(512) { result ->
+            deferred.complete(result)
+        }
+        return withTimeoutOrNull(1800L) { deferred.await() }
+    }
+
     fun exportCompletePackage(destinationUri: Uri? = null) {
         val source = activePbrSource ?: activeSeamlessPreviewBuffer ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            val state = _uiState.value
+            val extLabel = state.exportConfig.packageFormat.extension.uppercase()
             withContext(Dispatchers.Main) {
                 _uiState.update {
                     it.copy(
                         showExportDialog = false,
                         isBusy = true,
-                        busyLabel = "Building PBR ZIP package…",
+                        busyLabel = "Capturing sphere preview & building $extLabel package…",
                         busyProgress = 0.05f
                     )
                 }
             }
             try {
-                val state = _uiState.value
+                val thumbResult = captureSphereThumbnailIfMounted()
                 val destMessage = if (destinationUri != null) {
                     getApplication<Application>().contentResolver.openOutputStream(destinationUri)?.use { out ->
-                        exporter.exportZipPackageToStream(
+                        exporter.exportPackageToStream(
                             outputStream = out,
                             config = state.exportConfig,
                             fullSource = source,
                             cropSpec = state.editCropSpec,
                             seamlessParams = state.seamlessParams,
                             pbrSettings = state.pbrSettings,
+                            sourceRevision = state.activeSourceRevision,
+                            pbrRevision = state.activePbrRevision,
                             transformSpec = state.editTransformSpec,
                             perspectivePinSpec = state.committedPerspectivePins,
+                            sphereThumbnailPng = thumbResult?.pngBytes,
+                            sphereThumbnailWidth = thumbResult?.width?.takeIf { it > 0 },
+                            sphereThumbnailHeight = thumbResult?.height?.takeIf { it > 0 },
                             onProgress = { p -> _uiState.update { it.copy(busyProgress = p) } }
                         )
-                    } ?: throw IllegalStateException("Unable to write to chosen ZIP file.")
+                    } ?: throw IllegalStateException("Unable to write to chosen $extLabel file.")
                     "chosen archive"
                 } else {
-                    exporter.exportZipPackageToMediaStoreDownloads(
+                    exporter.exportPackageToMediaStoreDownloads(
                         config = state.exportConfig,
                         fullSource = source,
                         cropSpec = state.editCropSpec,
                         seamlessParams = state.seamlessParams,
                         pbrSettings = state.pbrSettings,
+                        sourceRevision = state.activeSourceRevision,
+                        pbrRevision = state.activePbrRevision,
                         transformSpec = state.editTransformSpec,
                         perspectivePinSpec = state.committedPerspectivePins,
+                        sphereThumbnailPng = thumbResult?.pngBytes,
+                        sphereThumbnailWidth = thumbResult?.width?.takeIf { it > 0 },
+                        sphereThumbnailHeight = thumbResult?.height?.takeIf { it > 0 },
                         onProgress = { p -> _uiState.update { it.copy(busyProgress = p) } }
                     )
                 }
+                val thumbNote = if (thumbResult?.pngBytes != null) "" else " (without sphere thumbnail)"
                 withContext(Dispatchers.Main) {
                     _uiState.update {
                         it.copy(
                             isBusy = false,
                             busyLabel = "",
                             busyProgress = 0f,
-                            statusMessage = "PBR material package exported to $destMessage"
+                            statusMessage = "Material package exported to $destMessage$thumbNote"
                         )
                     }
                 }
@@ -2229,6 +2617,166 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             isBusy = false,
                             busyLabel = "",
                             statusMessage = e.message ?: "Package export failed."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun importMaterialPackageArchive(uri: Uri) {
+        userActiveOrRestored.set(true)
+        importJob?.cancel()
+        editPreviewJob?.cancel()
+        pbrRegenJob?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val displayName = BitmapBridge.queryDisplayName(app, uri).substringBeforeLast('.').ifBlank { "ImportedMaterial" }
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(isBusy = true, busyLabel = "Importing $displayName package…", busyProgress = 0.25f)
+                }
+            }
+            try {
+                val archive = app.contentResolver.openInputStream(uri)?.use { stream ->
+                    CanonicalPackageCodec.readPackage(stream, fallbackName = displayName)
+                } ?: throw IllegalStateException("Could not open package file.")
+
+                val albedoBytes = archive.mapBytes["baseColor"]
+                    ?: archive.mapBytes.values.firstOrNull()
+                    ?: throw IllegalStateException("Package contains no base color or map images.")
+
+                val baseBmp = BitmapBridge.decodeByteArraySafely(albedoBytes, maxLongSide = 3072)
+                    ?: throw IllegalStateException("Failed to decode baseColor image from archive.")
+                val baseBuf = BitmapBridge.fromBitmap(baseBmp)
+                val previewBmp = downscaleForPreview(baseBmp, 1200)
+                if (previewBmp !== baseBmp) baseBmp.recycle()
+
+                val origSourceBuf = archive.sourceOriginalBytes?.let { bytes ->
+                    BitmapBridge.decodeByteArraySafely(bytes, maxLongSide = 3072)?.let { bmp ->
+                        BitmapBridge.fromBitmap(bmp).also { bmp.recycle() }
+                    }
+                } ?: baseBuf
+
+                fun decodeOrSynth(key: String, mapType: PbrMapType, settings: PbrMaterialSettings, seed: Long): PixelBuffer {
+                    val bytes = archive.mapBytes[key]
+                    if (bytes != null) {
+                        val decoded = BitmapBridge.decodeByteArraySafely(bytes, maxLongSide = 3072)
+                        if (decoded != null) {
+                            return BitmapBridge.fromBitmap(decoded).also { decoded.recycle() }
+                        }
+                    }
+                    return PbrPipeline.generateSingle(baseBuf, mapType, settings, seed)
+                }
+
+                val settings = archive.settings
+                val pbrSettings = settings?.pbrSettings ?: _uiState.value.pbrSettings
+                val seamlessParams = settings?.seamlessParams ?: SeamlessParams(seamBlendLevel = 0)
+                val cropSpec = settings?.cropSpec ?: CropSpec()
+                val transformSpec = settings?.transformSpec ?: ImageTransformSpec()
+                val pinSpec = settings?.perspectivePinSpec ?: PerspectivePinSpec()
+
+                val generatedSet = GeneratedPbrSet(
+                    albedo = baseBuf,
+                    normal = decodeOrSynth("normal", PbrMapType.NORMAL, pbrSettings, seamlessParams.seed),
+                    displacement = decodeOrSynth("height", PbrMapType.DISPLACEMENT, pbrSettings, seamlessParams.seed),
+                    roughness = decodeOrSynth("roughness", PbrMapType.ROUGHNESS, pbrSettings, seamlessParams.seed),
+                    metallic = decodeOrSynth("metallic", PbrMapType.METALLIC, pbrSettings, seamlessParams.seed)
+                )
+
+                val rev = nextSourceRevLocked()
+                val projectId = UUID.randomUUID().toString()
+                val stack = EditLayerStack.fromSource(origSourceBuf, "Imported Source")
+                immutableOriginalSource = origSourceBuf
+                editLayerStack = stack
+                layerUndoStack.clear()
+                layerRedoStack.clear()
+                activeStrokePoints.clear()
+                activeStrokePreStack = null
+
+                val origBmp = BitmapBridge.toBitmap(origSourceBuf)
+                val wipName = "wip_pkg_${rev.sourceRevision}.png"
+                repository.saveWipBitmapPng(wipName, origBmp)
+                origBmp.recycle()
+
+                activeWipOriginalFileName = wipName
+                activeOriginalFilename = archive.materialName
+                activeDetectedFormat = if (archive.layoutKind == "legacy_android") "ZIP (Legacy)" else "SSMAT/ZIP"
+                editFullResSource = origSourceBuf
+                val fastBmp = downscaleForPreview(previewBmp, 512)
+                editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also { if (fastBmp !== previewBmp) fastBmp.recycle() }
+                activePbrSource = baseBuf
+                activeSeamlessPreviewBuffer = baseBuf
+                activePbrSet = generatedSet
+
+                val thumbs = buildBitmapMap(generatedSet)
+                val qa = PbrPreTilingQa.evaluatePbrSet(rev.sourceRevision, baseBuf, generatedSet)
+                val atlases = buildQaAtlasMap(baseBuf, generatedSet)
+                val baseImgBmp = BitmapBridge.toBitmap(baseBuf)
+                val hasAlpha = baseBuf.hasTransparency()
+                val warnNote = archive.warnings.joinToString(" ").trim()
+
+                withContext(Dispatchers.Main) {
+                    _uiState.update { cur ->
+                        cur.copy(
+                            recoverableWipPrompt = null,
+                            activeTab = WorkspaceTab.PBR,
+                            currentProjectId = projectId,
+                            materialTitle = archive.materialName,
+                            exportConfig = cur.exportConfig.copy(materialName = archive.materialName),
+                            hasImportedSource = true,
+                            hasSourceAlpha = hasAlpha,
+                            isEditingCrop = false,
+                            isEditingPerspectivePins = false,
+                            editCropSpec = cropSpec,
+                            editTransformSpec = transformSpec,
+                            committedEditCropSpec = cropSpec,
+                            committedEditTransformSpec = transformSpec,
+                            draftPerspectivePins = pinSpec,
+                            committedPerspectivePins = pinSpec,
+                            editLayers = stack.uiItems(),
+                            activeEditLayerLocked = false,
+                            canUndoEditLayer = false,
+                            canRedoEditLayer = false,
+                            editSourcePreviewBitmap = previewBmp,
+                            editRawCroppedBitmap = baseImgBmp,
+                            editProcessedPreviewBitmap = baseImgBmp,
+                            editSourceAspectRatio = baseBuf.width.toFloat() / baseBuf.height.toFloat().coerceAtLeast(1f),
+                            editSourceDimensions = origSourceBuf.width to origSourceBuf.height,
+                            editCanonicalDimensions = baseBuf.width to baseBuf.height,
+                            activeOriginalFilename = archive.materialName,
+                            activeDetectedFormat = activeDetectedFormat,
+                            activeSourceRevision = rev.sourceRevision,
+                            activeCanonicalRevision = rev.seamlessRevision,
+                            activePbrRevision = rev.pbrRevision,
+                            isEditCanonicalStale = false,
+                            isPbrStaleForSource = false,
+                            seamlessParams = seamlessParams,
+                            pbrSettings = pbrSettings,
+                            mapThumbnails = thumbs,
+                            qaReport = qa,
+                            qaAtlasBitmaps = atlases,
+                            wipStage = WipStage.PBR_READY,
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = if (warnNote.isNotEmpty()) {
+                                "Imported \"${archive.materialName}\" ($warnNote)"
+                            } else {
+                                "Imported canonical material package \"${archive.materialName}\"."
+                            }
+                        )
+                    }
+                }
+                saveCurrentProjectInternal()
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            busyLabel = "",
+                            busyProgress = 0f,
+                            statusMessage = e.message ?: "Failed to import material archive."
                         )
                     }
                 }
@@ -2255,7 +2803,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             saveCurrentProjectInternal()
             val rev = currentGuardSnapshot()
             val st = _uiState.value
-            val src = activePbrSource
+            val src = immutableOriginalSource ?: activePbrSource
             if (src != null) {
                 persistWipCheckpoint(
                     projectId = st.currentProjectId,
@@ -2275,9 +2823,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun saveCurrentProjectInternal() {
         val state = _uiState.value
-        val src = activePbrSource ?: return
+        val src = immutableOriginalSource ?: activePbrSource ?: return
         val srcBmp = BitmapBridge.toBitmap(src)
         val thumbBmp = state.mapThumbnails[PbrMapType.ALBEDO]
+        val layerMeta = editLayerStack?.let { persistLayerStackToProject(state.currentProjectId, it) }.orEmpty()
         val record = SavedProjectRecord(
             id = state.currentProjectId,
             name = state.materialTitle,
@@ -2293,7 +2842,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             previewFovDegrees = state.previewFovDegrees,
             perspectivePinSpec = state.committedPerspectivePins,
             reliefSettings = state.pbrReliefSettings,
-            editTilePreviewSettings = state.editTilePreviewSettings
+            editTilePreviewSettings = state.editTilePreviewSettings,
+            layers = layerMeta,
+            activeLayerId = editLayerStack?.activeLayerId
         )
         repository.saveProject(record, srcBmp, thumbBmp)
         srcBmp.recycle()
@@ -2318,9 +2869,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 return@launch
             }
-            val buf = BitmapBridge.fromBitmap(bmp)
-            val previewBmp = downscaleForPreview(bmp, 1200)
-            if (previewBmp !== bmp) bmp.recycle()
+            val rawOrigBuf = BitmapBridge.fromBitmap(bmp)
+            immutableOriginalSource = rawOrigBuf
+            val restoredStack = loadLayerStackFromFiles(
+                metadataList = record.layers,
+                activeLayerId = record.activeLayerId,
+                baseWidth = rawOrigBuf.width,
+                baseHeight = rawOrigBuf.height,
+                fileResolver = { asset -> repository.loadProjectLayerFile(record.id, asset) },
+                fallbackSource = rawOrigBuf
+            )
+            editLayerStack = restoredStack
+            layerUndoStack.clear()
+            layerRedoStack.clear()
+            activeStrokePoints.clear()
+            activeStrokePreStack = null
+
+            val buf = restoredStack.flattenVisible()
+            val previewBmp = downscaleForPreview(BitmapBridge.toBitmap(buf), 1200)
+            bmp.recycle()
             val workingForCrop = resolveWorkingSourceForCrop(buf, record.perspectivePinSpec)
             val fastBmp = downscaleForPreview(BitmapBridge.toBitmap(workingForCrop), 512)
             editPreviewBuffer = BitmapBridge.fromBitmap(fastBmp).also { fastBmp.recycle() }
@@ -2367,7 +2934,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 rev = rev,
                 stage = WipStage.PBR_READY,
                 title = record.name,
-                source = buf,
+                source = rawOrigBuf,
                 cropSpec = record.cropSpec,
                 state = st.copy(
                     editTransformSpec = record.transformSpec,
@@ -2421,6 +2988,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         showPerspectiveBefore = false,
                         perspectivePinValidationError = null,
                         editTilePreviewSettings = record.editTilePreviewSettings.clamped(),
+                        editBrushSettings = EditBrushSettings(),
+                        editLayers = restoredStack.uiItems(),
+                        activeEditLayerLocked = restoredStack.activeLayer?.locked == true,
+                        canUndoEditLayer = false,
+                        canRedoEditLayer = false,
+                        hasCloneSourceSelected = false,
                         canCancelEditTransform = true,
                         seamlessParams = record.seamlessParams,
                         pbrSettings = record.pbrSettings,
@@ -2453,6 +3026,76 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    private fun loadLayerStackFromFiles(
+        metadataList: List<EditLayerMetadata>,
+        activeLayerId: String?,
+        baseWidth: Int,
+        baseHeight: Int,
+        fileResolver: (String) -> File?,
+        fallbackSource: PixelBuffer
+    ): EditLayerStack {
+        if (metadataList.isEmpty()) {
+            return EditLayerStack.fromSource(fallbackSource, "Background")
+        }
+        val decodedLayers = metadataList.mapNotNull { meta ->
+            val assetName = meta.assetFileName.ifBlank { "${meta.id}.png" }
+            val file = fileResolver(assetName) ?: return@mapNotNull null
+            val bmp = BitmapBridge.decodeFileWithExif(file, maxLongSide = 3072) ?: return@mapNotNull null
+            val rawBuf = BitmapBridge.fromBitmap(bmp).also { bmp.recycle() }
+            val sizedBuf = if (rawBuf.width != baseWidth || rawBuf.height != baseHeight) {
+                rawBuf.resized(baseWidth, baseHeight)
+            } else {
+                rawBuf
+            }
+            EditLayer(
+                id = meta.id,
+                name = meta.name,
+                visible = meta.visible,
+                locked = meta.locked,
+                buffer = sizedBuf
+            )
+        }
+        if (decodedLayers.isEmpty()) {
+            return EditLayerStack.fromSource(fallbackSource, "Background")
+        }
+        val validActive = activeLayerId?.takeIf { id -> decodedLayers.any { it.id == id } }
+            ?: decodedLayers.last().id
+        return EditLayerStack(
+            width = baseWidth,
+            height = baseHeight,
+            layers = decodedLayers,
+            activeLayerId = validActive
+        )
+    }
+
+    private fun persistLayerStackToWip(stack: EditLayerStack): List<EditLayerMetadata> {
+        val keep = hashSetOf<String>()
+        val metas = stack.layers.map { layer ->
+            val fileName = "${layer.id}.png"
+            keep += fileName
+            val bmp = BitmapBridge.toBitmap(layer.buffer)
+            repository.saveWipLayerPng(fileName, bmp)
+            bmp.recycle()
+            layer.toMetadata(assetFileName = fileName)
+        }
+        repository.pruneWipLayersExcept(keep)
+        return metas
+    }
+
+    private fun persistLayerStackToProject(projectId: String, stack: EditLayerStack): List<EditLayerMetadata> {
+        val keep = hashSetOf<String>()
+        val metas = stack.layers.map { layer ->
+            val fileName = "${layer.id}.png"
+            keep += fileName
+            val bmp = BitmapBridge.toBitmap(layer.buffer)
+            repository.saveProjectLayerPng(projectId, fileName, bmp)
+            bmp.recycle()
+            layer.toMetadata(assetFileName = fileName)
+        }
+        repository.pruneProjectLayersExcept(projectId, keep)
+        return metas
+    }
+
     private fun persistWipCheckpoint(
         projectId: String,
         rev: RevisionGuard,
@@ -2463,6 +3106,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         state: StudioUiState
     ) {
         if (activeWipOriginalFileName.isBlank()) return
+        val immutableSrc = immutableOriginalSource ?: source
+        val layerMeta = editLayerStack?.let { runCatching { persistLayerStackToWip(it) }.getOrNull() }.orEmpty()
         val manifest = WipManifest(
             projectId = projectId,
             sourceRevision = rev.sourceRevision,
@@ -2474,8 +3119,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             originalFilename = activeOriginalFilename,
             detectedFormat = activeDetectedFormat,
             originalSourceFileName = activeWipOriginalFileName,
-            sourceWidth = source.width,
-            sourceHeight = source.height,
+            sourceWidth = immutableSrc.width,
+            sourceHeight = immutableSrc.height,
             cropSpec = cropSpec,
             seamlessParams = state.seamlessParams,
             pbrSettings = state.pbrSettings,
@@ -2489,7 +3134,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             editTransformSpec = state.editTransformSpec,
             perspectivePinSpec = state.committedPerspectivePins,
             reliefSettings = state.pbrReliefSettings,
-            editTilePreviewSettings = state.editTilePreviewSettings
+            editTilePreviewSettings = state.editTilePreviewSettings,
+            layers = layerMeta,
+            activeLayerId = editLayerStack?.activeLayerId
         )
         runCatching { repository.saveWipManifest(manifest) }
     }

@@ -10,13 +10,16 @@ Status distinguishes checked-in source + JS syntax verification from Windows `.N
 | Transparent PNG RGBA preservation & Checkerboard/Grey/Dark/Light backdrops | Implemented (pending Windows build) | `MainWindow.xaml.cs` (`DecodeBgraForEdit`, `BuildCheckerBrush`, `ExportTilePng_Click`) |
 | Four-corner Perspective Pins homography validator & premultiplied-alpha rectifier | Implemented (pending Windows build) | `Services/PerspectivePinEngine.cs` + `MainWindow.xaml` (`PinCanvas`, `PinTL`..`PinBL`) |
 | Multi-format magic-byte image open (PNG, JPEG, WebP, BMP, GIF, TIFF) | Implemented (pending Windows build) | `MainWindow.xaml.cs` (`DetectImageMime`) |
+| Edit Paint Layers (`EditLayerStack` CRUD/visibility/lock) + `DisplayTitle` binding | Implemented (syntax & XML checked; pending Windows build) | `Services/EditLayerEngine.cs` + `ViewModels/MainViewModel.cs` + `MainWindow.xaml` |
+| Alpha-clearing Eraser & Clone Stamp (`Active`/`Composite`, Alt/pick source, seamless wrap) | Implemented (pending Windows build) | `Services/EditLayerEngine.cs` (`ApplyEraserStroke`, `ApplyCloneStampStroke`) + `MainWindow.xaml.cs` |
+| Layer-aware Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), `Esc` cancel, `.ssproj.json` save/load & composite PBR handoff | Implemented (pending Windows build) | `MainWindow.xaml.cs` + `Services/EditLayerEngine.cs` (`EditableProjectDocumentDto`) |
 
-## Planned Edit-mode tools — 2026-12-02
+## Edit-mode layer painting tools — 2026-12-02 (implemented in source; external .NET 10 Windows runtime pending)
 
-- [ ] Layer stack: create, rename, duplicate, delete, reorder, visibility and lock/unlock.
-- [ ] Eraser: alpha-aware brush operating only on the selected unlocked layer.
-- [ ] Clone Stamp: source-point/offset sampling, adjustable brush, alpha preservation and seamless edge wrapping.
-- [ ] Layer-aware undo/redo, persistence and canonical visible-layer composite handoff to PBR.
-- [ ] Verify the Windows .NET 10 build and compare behaviour with Android fixtures.
+- [x] Layer stack: create, rename, duplicate, delete, reorder, visibility, and lock/unlock (`Services/EditLayerEngine.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs`).
+- [x] Eraser: alpha-aware BGRA32 brush operating only on the selected unlocked layer (`ApplyEraserStroke`).
+- [x] Clone Stamp: source-point/offset sampling, adjustable size/hardness/opacity, `Active`/`Composite` sampling modes, alpha preservation, and seamless edge wrapping (`ApplyCloneStampStroke`).
+- [x] Layer-aware undo/redo, `.ssproj.json` editable project persistence, and canonical visible-layer composite handoff (`FlattenVisible`) to WebView2 PBR preview.
+- [ ] Run external `.NET 10` (`net10.0-windows`) WPF MSBuild compile, `dotnet test`, WebView2 UI acceptance checks, and Android output fixture comparison on a Windows host.
 
-See `../docs/EDIT_LAYER_TOOLS_SPEC.md`. These items are planned, not implemented.
+See `../docs/EDIT_LAYER_TOOLS_SPEC.md`.

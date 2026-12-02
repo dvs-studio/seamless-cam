@@ -1,6 +1,6 @@
 # Blender Material Package Importer — Build Specification
 
-Status: **implementation brief / planned** (2026-12-02). This document instructs a coding agent to build the Blender add-on. It is not evidence that the add-on or Android export changes already exist.
+Status: **implemented in source & unit-tested; external Blender 3.6 / Android CI & device release gates pending** (2026-12-02). `blender-addon/` builds `blender-addon/dist/seamless_studio_importer.zip` and passes all 6 Python tests; Android canonical `.ssmat`/`.zip` writer/reader + off-screen GLES2 RGBA 360° sphere thumbnail (`test43`–`test46`) are implemented in `app/` pending fresh Android CI and hardware testing.
 
 ## 1. Goal
 

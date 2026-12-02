@@ -100,6 +100,7 @@ import com.seamlesstexture.studio.export.MaterialExporter
 import com.seamlesstexture.studio.gl.PbrMaterialRenderer
 import com.seamlesstexture.studio.model.AlbedoFormat
 import com.seamlesstexture.studio.model.ExportResolution
+import com.seamlesstexture.studio.model.MaterialPackageFormat
 import com.seamlesstexture.studio.model.NormalConvention
 import com.seamlesstexture.studio.model.NormalOperator
 import com.seamlesstexture.studio.model.PbrAccordionSlot
@@ -129,8 +130,8 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
         label = "PBR N-panel visibility"
     )
 
-    val createZipLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip")
+    val createPackageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri -> if (uri != null) viewModel.exportCompletePackage(uri) }
     val createSinglePngLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("image/png")
@@ -148,6 +149,10 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
                 }
             }
         )
+    }
+    DisposableEffect(renderer) {
+        viewModel.registerActivePbrRenderer(renderer)
+        onDispose { viewModel.registerActivePbrRenderer(null) }
     }
     LaunchedEffect(
         state.previewGeometry,
@@ -302,7 +307,8 @@ fun PbrScreen(state: StudioUiState, viewModel: StudioViewModel, modifier: Modifi
             onExportToDownloads = { viewModel.exportCompletePackage(null) },
             onExportViaSaf = {
                 val safe = MaterialExporter.sanitizeFilename(state.exportConfig.materialName)
-                createZipLauncher.launch("${safe}_PBR_Package.zip")
+                val ext = state.exportConfig.packageFormat.extension
+                createPackageLauncher.launch("${safe}_PBR_Package.$ext")
             }
         )
     }
@@ -1673,6 +1679,17 @@ private fun OverallExportDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                Text("Package Container Format", color = StudioColors.TextPrimary, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MaterialPackageFormat.entries.forEach { pkgFmt ->
+                        FilterChip(
+                            selected = cfg.packageFormat == pkgFmt,
+                            onClick = { viewModel.updateExportConfig { it.copy(packageFormat = pkgFmt) } },
+                            label = { Text(pkgFmt.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
                 Text("Output Resolution", color = StudioColors.TextPrimary, fontSize = 12.sp)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ExportResolution.entries.chunked(2).forEach { rowItems ->
@@ -1737,7 +1754,7 @@ private fun OverallExportDialog(
                         checked = cfg.includeMaterialSettings,
                         onCheckedChange = { v -> viewModel.updateExportConfig { it.copy(includeMaterialSettings = v) } }
                     )
-                    Text("Include material-settings.json", color = StudioColors.TextPrimary, fontSize = 12.sp)
+                    Text("Include legacy material-settings.json", color = StudioColors.TextPrimary, fontSize = 12.sp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
@@ -1757,7 +1774,12 @@ private fun OverallExportDialog(
                     onClick = onExportToDownloads,
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan)
                 ) {
-                    Text("Save ZIP", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text(
+                        "Save ${cfg.packageFormat.extension.uppercase()}",
+                        color = StudioColors.BgCharcoal,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
                 }
             }
         },

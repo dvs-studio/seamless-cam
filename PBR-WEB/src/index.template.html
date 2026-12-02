@@ -54,10 +54,11 @@
         <div class="stage-heading">
           <div>
             <span class="eyebrow">PRE-PBR TILE PREPARATION</span>
-            <h1>Edit &amp; Perspective Pins</h1>
+            <h1>Edit, Layers &amp; Perspective Pins</h1>
           </div>
           <div class="stage-meta">
             <span class="chip" id="editAlphaChip" hidden>RGBA Alpha</span>
+            <span class="chip" id="editRevisionChip">Rev 0</span>
             <span class="chip" id="editQaChip">Edge QA: waiting</span>
             <button class="button subtle small" id="editBeforeAfterBtn" aria-pressed="false">Before / After</button>
             <button class="button subtle small" id="editFitBtn"><span data-icon-slot="fit"></span> Fit</button>
@@ -65,8 +66,19 @@
           </div>
         </div>
 
+        <div class="edit-brush-strip" role="toolbar" aria-label="Edit canvas tools">
+          <div class="segmented-group" role="group" aria-label="Canvas pointer tool">
+            <button type="button" class="button subtle small active" data-brush-tool="inspect" aria-pressed="true"><span data-icon-slot="orbit"></span> Inspect</button>
+            <button type="button" class="button subtle small" data-brush-tool="eraser" aria-pressed="false"><span data-icon-slot="cancel"></span> Eraser</button>
+            <button type="button" class="button subtle small" data-brush-tool="clone" aria-pressed="false"><span data-icon-slot="pin-corner"></span> Clone Stamp</button>
+          </div>
+          <button type="button" class="button subtle small" id="pickCloneSourceBtn" hidden><span data-icon-slot="pin-corner"></span> Pick Source</button>
+          <span class="chip" id="editActiveLayerBadge">Layer: None</span>
+          <span class="chip warning-chip" id="editLockedBanner" hidden>Layer Locked</span>
+        </div>
+
         <div class="edit-viewport-frame" id="editViewportFrame" data-bg="checker">
-          <canvas id="editCanvas" aria-label="Edit tile and Perspective Pins canvas"></canvas>
+          <canvas id="editCanvas" aria-label="Edit tile, layers, and Perspective Pins canvas"></canvas>
           <div class="pin-overlay" id="pinOverlay" hidden>
             <svg class="pin-guide-svg" id="pinGuideSvg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
               <polygon id="pinQuadPoly" points="100,100 900,100 900,900 100,900"/>
@@ -116,7 +128,7 @@
         </div>
       </section>
 
-      <aside class="n-panel edit-panel" aria-label="Edit tile and Perspective Pins controls">
+      <aside class="n-panel edit-panel" aria-label="Edit tile, layers, and Perspective Pins controls">
         <div class="panel-heading">
           <div><span class="eyebrow">TILE PROCESSING</span><h2>Edit Controls</h2></div>
           <span class="chip" id="editPlanarChip">Non-destructive</span>
@@ -124,6 +136,7 @@
 
         <div class="edit-tool-tabs" role="tablist">
           <button class="channel-tab active" data-edit-tab="crop" role="tab" aria-selected="true"><span data-icon-slot="crop"></span> Crop &amp; Seam</button>
+          <button class="channel-tab" data-edit-tab="layers" role="tab" aria-selected="false"><span data-icon-slot="image"></span> Layers &amp; Brush</button>
           <button class="channel-tab" data-edit-tab="transform" role="tab" aria-selected="false"><span data-icon-slot="transform"></span> Transform</button>
           <button class="channel-tab" data-edit-tab="pins" role="tab" aria-selected="false"><span data-icon-slot="perspective-pins"></span> Perspective Pins</button>
         </div>
@@ -146,6 +159,26 @@
             <div class="control-row"><label for="editSeamLevel">Seam Blend Level</label><output id="editSeamLevelVal">0 (Off)</output><input id="editSeamLevel" type="range" min="0" max="5" step="1" value="0"></div>
             <div class="control-row"><label for="editSeamWidth">Blend Width</label><output id="editSeamWidthVal">0.18</output><input id="editSeamWidth" type="range" min="0.02" max="0.45" step="0.01" value="0.18"></div>
             <div class="control-row"><label for="editSeamSoftness">Blend Softness</label><output id="editSeamSoftnessVal">0.65</output><input id="editSeamSoftness" type="range" min="0.05" max="1" step="0.05" value="0.65"></div>
+          </div>
+
+          <!-- Layers & Brush panel -->
+          <div class="edit-subpanel" id="editSubLayers" hidden>
+            <div class="control-row"><label for="brushSize">Brush Size (px)</label><output id="brushSizeVal">32 px</output><input id="brushSize" type="range" min="4" max="180" step="1" value="32"></div>
+            <div class="control-row"><label for="brushHardness">Hardness</label><output id="brushHardnessVal">0.75</output><input id="brushHardness" type="range" min="0" max="1" step="0.05" value="0.75"></div>
+            <div class="control-row"><label for="brushOpacity">Opacity / Strength</label><output id="brushOpacityVal">100%</output><input id="brushOpacity" type="range" min="0.05" max="1" step="0.05" value="1"></div>
+            <label class="check-row"><input id="brushWrapEdges" type="checkbox" checked> Wrap strokes &amp; sampling across tile edges</label>
+            <label class="field">Clone sampling mode
+              <select id="cloneSampleMode">
+                <option value="active">Active Layer Only</option>
+                <option value="composite">Visible Composite</option>
+              </select>
+            </label>
+            <div class="button-row">
+              <button type="button" class="button subtle small" id="addLayerButton">Add Layer</button>
+              <button type="button" class="button subtle small" id="resetSourceLayersBtn" title="Restore original unmodified source image"><span data-icon-slot="reset"></span> Reset Source</button>
+            </div>
+            <div class="layer-stack-list" id="editLayerList" role="list" aria-label="Raster layer stack"></div>
+            <p class="dialog-note">Hidden layers are excluded from the PBR composite. Locked layers remain visible (when shown) but block paint, erase, clone, rename, move, and delete.</p>
           </div>
 
           <!-- Transform panel -->
@@ -195,8 +228,9 @@
 
         <div class="panel-footer">
           <div class="button-row">
-            <button class="button" id="editDownloadPng" disabled><span data-icon-slot="export"></span> Export tile PNG</button>
-            <button class="button primary" id="editSendToPbr" disabled>Use in PBR →</button>
+            <button class="button small" id="editSaveProjectJson" disabled><span data-icon-slot="save"></span> Save Project</button>
+            <button class="button small" id="editDownloadPng" disabled><span data-icon-slot="export"></span> Export PNG</button>
+            <button class="button primary small" id="editSendToPbr" disabled>Use in PBR →</button>
           </div>
         </div>
       </aside>

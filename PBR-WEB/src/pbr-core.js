@@ -1120,6 +1120,370 @@
     return out;
   }
 
+  // Edit-mode raster layer stack, Layer Lock, Eraser, Clone Stamp & premultiplied visible-layer composite
+  function cloneBuffer(buf) {
+    return createBuffer(buf.width, buf.height, new Uint8ClampedArray(buf.data));
+  }
+
+  function cloneLayer(layer, overrideId, overrideName) {
+    return {
+      id: overrideId !== undefined ? String(overrideId) : String(layer.id),
+      name: overrideName !== undefined ? String(overrideName) : String(layer.name),
+      width: layer.width,
+      height: layer.height,
+      visible: Boolean(layer.visible),
+      locked: overrideId !== undefined ? false : Boolean(layer.locked),
+      data: new Uint8ClampedArray(layer.data)
+    };
+  }
+
+  function createLayer(id, name, width, height, data, opts) {
+    const w = clamp(Math.round(finiteNumber(width, 1)), 1, 4096);
+    const h = clamp(Math.round(finiteNumber(height, 1)), 1, 4096);
+    const pixels = data instanceof Uint8ClampedArray && data.length === w * h * 4
+      ? new Uint8ClampedArray(data)
+      : new Uint8ClampedArray(w * h * 4);
+    const o = opts || {};
+    return {
+      id: String(id),
+      name: String(name || "Layer"),
+      width: w,
+      height: h,
+      visible: o.visible !== false,
+      locked: Boolean(o.locked),
+      data: pixels
+    };
+  }
+
+  function createLayerStack(baseBuffer, baseName) {
+    const w = baseBuffer.width;
+    const h = baseBuffer.height;
+    const baseLayer = createLayer("layer-1", baseName || "Base Texture", w, h, baseBuffer.data, {
+      visible: true,
+      locked: false
+    });
+    return {
+      width: w,
+      height: h,
+      nextId: 2,
+      activeLayerId: baseLayer.id,
+      layers: [baseLayer]
+    };
+  }
+
+  function cloneLayerStack(stack) {
+    if (!stack) return null;
+    return {
+      width: stack.width,
+      height: stack.height,
+      nextId: stack.nextId,
+      activeLayerId: stack.activeLayerId,
+      layers: stack.layers.map(l => cloneLayer(l))
+    };
+  }
+
+  function getLayerIndex(stack, layerId) {
+    if (!stack || !Array.isArray(stack.layers)) return -1;
+    return stack.layers.findIndex(l => l.id === layerId);
+  }
+
+  function getActiveLayer(stack) {
+    if (!stack || !stack.layers.length) return null;
+    const found = stack.layers.find(l => l.id === stack.activeLayerId);
+    return found || stack.layers[stack.layers.length - 1];
+  }
+
+  function addEmptyLayer(stack, name) {
+    if (!stack) return { ok: false, reason: "No layer stack." };
+    const id = "layer-" + stack.nextId;
+    stack.nextId += 1;
+    const layerName = (name && String(name).trim()) || ("Layer " + (stack.layers.length + 1));
+    const layer = createLayer(id, layerName, stack.width, stack.height, null, { visible: true, locked: false });
+    const idx = getLayerIndex(stack, stack.activeLayerId);
+    const insertAt = idx >= 0 ? idx + 1 : stack.layers.length;
+    stack.layers.splice(insertAt, 0, layer);
+    stack.activeLayerId = id;
+    return { ok: true, layer: layer };
+  }
+
+  function renameLayer(stack, layerId, newName) {
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    const layer = stack.layers[idx];
+    if (layer.locked) return { ok: false, reason: "Layer is locked. Unlock before renaming." };
+    const clean = String(newName || "").trim();
+    if (!clean) return { ok: false, reason: "Layer name cannot be empty." };
+    layer.name = clean.slice(0, 64);
+    return { ok: true, layer: layer };
+  }
+
+  function duplicateLayer(stack, layerId) {
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    const src = stack.layers[idx];
+    const id = "layer-" + stack.nextId;
+    stack.nextId += 1;
+    const copy = cloneLayer(src, id, src.name + " Copy");
+    copy.locked = false;
+    stack.layers.splice(idx + 1, 0, copy);
+    stack.activeLayerId = id;
+    return { ok: true, layer: copy };
+  }
+
+  function deleteLayer(stack, layerId) {
+    if (!stack || stack.layers.length <= 1) {
+      return { ok: false, reason: "At least one layer must remain." };
+    }
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    if (stack.layers[idx].locked) {
+      return { ok: false, reason: "Layer is locked. Unlock before deleting." };
+    }
+    stack.layers.splice(idx, 1);
+    if (stack.activeLayerId === layerId) {
+      const nextIdx = Math.min(idx, stack.layers.length - 1);
+      stack.activeLayerId = stack.layers[nextIdx].id;
+    }
+    return { ok: true };
+  }
+
+  function moveLayer(stack, layerId, delta) {
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    if (stack.layers[idx].locked) {
+      return { ok: false, reason: "Layer is locked. Unlock before reordering." };
+    }
+    const targetIdx = idx + (delta > 0 ? 1 : -1);
+    if (targetIdx < 0 || targetIdx >= stack.layers.length) {
+      return { ok: false, reason: "Layer is already at the boundary." };
+    }
+    if (stack.layers[targetIdx].locked) {
+      return { ok: false, reason: "Adjacent target slot belongs to a locked layer." };
+    }
+    const tmp = stack.layers[idx];
+    stack.layers[idx] = stack.layers[targetIdx];
+    stack.layers[targetIdx] = tmp;
+    return { ok: true };
+  }
+
+  function toggleLayerVisibility(stack, layerId) {
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    stack.layers[idx].visible = !stack.layers[idx].visible;
+    return { ok: true, visible: stack.layers[idx].visible };
+  }
+
+  function toggleLayerLock(stack, layerId) {
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    stack.layers[idx].locked = !stack.layers[idx].locked;
+    return { ok: true, locked: stack.layers[idx].locked };
+  }
+
+  function flattenVisibleLayers(stack) {
+    if (!stack || !stack.layers.length) {
+      return createBuffer(1, 1);
+    }
+    const w = stack.width;
+    const h = stack.height;
+    const total = w * h;
+    const premulR = new Float32Array(total);
+    const premulG = new Float32Array(total);
+    const premulB = new Float32Array(total);
+    const accumA = new Float32Array(total);
+
+    for (let li = 0; li < stack.layers.length; li += 1) {
+      const layer = stack.layers[li];
+      if (!layer.visible || layer.width !== w || layer.height !== h) continue;
+      const d = layer.data;
+      for (let i = 0; i < total; i += 1) {
+        const p = i * 4;
+        const sa = d[p + 3] / 255;
+        if (sa <= 0) continue;
+        const invSa = 1 - sa;
+        premulR[i] = (d[p] / 255) * sa + premulR[i] * invSa;
+        premulG[i] = (d[p + 1] / 255) * sa + premulG[i] * invSa;
+        premulB[i] = (d[p + 2] / 255) * sa + premulB[i] * invSa;
+        accumA[i] = sa + accumA[i] * invSa;
+      }
+    }
+
+    const out = new Uint8ClampedArray(total * 4);
+    for (let i = 0; i < total; i += 1) {
+      const p = i * 4;
+      const a = clamp(accumA[i], 0, 1);
+      if (a <= 1e-5) {
+        out[p] = out[p + 1] = out[p + 2] = out[p + 3] = 0;
+      } else {
+        out[p] = clamp(Math.round((premulR[i] / a) * 255), 0, 255);
+        out[p + 1] = clamp(Math.round((premulG[i] / a) * 255), 0, 255);
+        out[p + 2] = clamp(Math.round((premulB[i] / a) * 255), 0, 255);
+        out[p + 3] = clamp(Math.round(a * 255), 0, 255);
+      }
+    }
+    return createBuffer(w, h, out);
+  }
+
+  function brushFalloff(distNorm, hardness) {
+    if (distNorm >= 1) return 0;
+    const h = clamp(finiteNumber(hardness, 0.7), 0, 1);
+    if (h >= 0.999 || distNorm <= h) return 1;
+    const t = clamp((distNorm - h) / Math.max(1e-4, 1 - h), 0, 1);
+    return 1 - t * t * (3 - 2 * t);
+  }
+
+  function rasterizeStrokeMask(w, h, points, brush) {
+    const size = clamp(finiteNumber(brush && brush.size, 32), 1, 512);
+    const radius = Math.max(0.5, size * 0.5);
+    const hardness = clamp(finiteNumber(brush && brush.hardness, 0.75), 0, 1);
+    const opacity = clamp(finiteNumber(brush && brush.opacity, 1), 0, 1);
+    const wrapEdges = Boolean(brush && brush.wrapEdges);
+    const mask = new Float32Array(w * h);
+    if (!Array.isArray(points) || !points.length || opacity <= 0) {
+      return { mask: mask, changedIndices: [] };
+    }
+
+    const rCeil = Math.ceil(radius);
+    const rSq = radius * radius;
+    const touched = new Uint8Array(w * h);
+    const changedIndices = [];
+
+    function stampDab(cx, cy) {
+      const minX = Math.floor(cx - rCeil);
+      const maxX = Math.ceil(cx + rCeil);
+      const minY = Math.floor(cy - rCeil);
+      const maxY = Math.ceil(cy + rCeil);
+      for (let py = minY; py <= maxY; py += 1) {
+        if (!wrapEdges && (py < 0 || py >= h)) continue;
+        const iy = wrapEdges ? wrapIndex(py, h) : py;
+        const dy = (py + 0.5) - cy;
+        for (let px = minX; px <= maxX; px += 1) {
+          if (!wrapEdges && (px < 0 || px >= w)) continue;
+          const dx = (px + 0.5) - cx;
+          const dSq = dx * dx + dy * dy;
+          if (dSq > rSq) continue;
+          const distNorm = Math.sqrt(dSq) / radius;
+          const wVal = brushFalloff(distNorm, hardness) * opacity;
+          if (wVal <= 0) continue;
+          const ix = wrapEdges ? wrapIndex(px, w) : px;
+          const idx = iy * w + ix;
+          if (wVal > mask[idx]) {
+            mask[idx] = wVal;
+            if (!touched[idx]) {
+              touched[idx] = 1;
+              changedIndices.push(idx);
+            }
+          }
+        }
+      }
+    }
+
+    const step = Math.max(1, radius * 0.25);
+    for (let i = 0; i < points.length; i += 1) {
+      const curr = points[i];
+      if (!curr || !Number.isFinite(curr.x) || !Number.isFinite(curr.y)) continue;
+      if (i === 0) {
+        stampDab(curr.x, curr.y);
+      } else {
+        const prev = points[i - 1];
+        const dx = curr.x - prev.x;
+        const dy = curr.y - prev.y;
+        const dist = Math.hypot(dx, dy);
+        const steps = Math.max(1, Math.ceil(dist / step));
+        for (let s = 1; s <= steps; s += 1) {
+          const t = s / steps;
+          stampDab(prev.x + dx * t, prev.y + dy * t);
+        }
+      }
+    }
+    return { mask: mask, changedIndices: changedIndices };
+  }
+
+  function applyEraserStroke(stack, layerId, points, brush) {
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    const layer = stack.layers[idx];
+    if (layer.locked) return { ok: false, reason: "Layer is locked. Unlock before erasing." };
+
+    const { mask, changedIndices } = rasterizeStrokeMask(layer.width, layer.height, points, brush);
+    const d = layer.data;
+    for (let k = 0; k < changedIndices.length; k += 1) {
+      const pixelIdx = changedIndices[k];
+      const wVal = mask[pixelIdx];
+      if (wVal <= 0) continue;
+      const p = pixelIdx * 4;
+      const newAlpha = clamp(Math.round(d[p + 3] * (1 - wVal)), 0, 255);
+      d[p + 3] = newAlpha;
+      if (newAlpha === 0) {
+        d[p] = 0;
+        d[p + 1] = 0;
+        d[p + 2] = 0;
+      }
+    }
+    return { ok: true, modifiedPixels: changedIndices.length };
+  }
+
+  function applyCloneStampStroke(stack, layerId, points, sourcePoint, brush) {
+    const idx = getLayerIndex(stack, layerId);
+    if (idx < 0) return { ok: false, reason: "Layer not found." };
+    const layer = stack.layers[idx];
+    if (layer.locked) return { ok: false, reason: "Layer is locked. Unlock before cloning." };
+    if (!sourcePoint || !Number.isFinite(sourcePoint.x) || !Number.isFinite(sourcePoint.y)) {
+      return { ok: false, reason: "Pick a clone source point first." };
+    }
+    if (!Array.isArray(points) || !points.length) {
+      return { ok: false, reason: "Missing stroke coordinates." };
+    }
+
+    const sampleMode = (brush && brush.sampleMode === "composite") ? "composite" : "active";
+    const wrapEdges = Boolean(brush && brush.wrapEdges);
+    const w = layer.width;
+    const h = layer.height;
+    const srcBuf = sampleMode === "composite"
+      ? flattenVisibleLayers(stack)
+      : createBuffer(w, h, new Uint8ClampedArray(layer.data));
+
+    const first = points[0];
+    const offsetX = sourcePoint.x - first.x;
+    const offsetY = sourcePoint.y - first.y;
+    const { mask, changedIndices } = rasterizeStrokeMask(w, h, points, brush);
+    const dst = layer.data;
+    const src = srcBuf.data;
+
+    for (let k = 0; k < changedIndices.length; k += 1) {
+      const pixelIdx = changedIndices[k];
+      const weight = mask[pixelIdx];
+      if (weight <= 0) continue;
+      const dx = pixelIdx % w;
+      const dy = Math.floor(pixelIdx / w);
+      let sx = Math.round(dx + offsetX);
+      let sy = Math.round(dy + offsetY);
+      if (wrapEdges) {
+        sx = wrapIndex(sx, w);
+        sy = wrapIndex(sy, h);
+      } else if (sx < 0 || sx >= w || sy < 0 || sy >= h) {
+        continue;
+      }
+
+      const sp = (sy * w + sx) * 4;
+      const dp = pixelIdx * 4;
+      const srcA = (src[sp + 3] / 255) * weight;
+      if (srcA <= 1e-5) continue;
+      const dstA = dst[dp + 3] / 255;
+      const outA = clamp(srcA + dstA * (1 - srcA), 0, 1);
+      if (outA <= 1e-5) {
+        dst[dp] = dst[dp + 1] = dst[dp + 2] = dst[dp + 3] = 0;
+      } else {
+        const invSrcA = 1 - srcA;
+        dst[dp] = clamp(Math.round(((src[sp] * srcA + dst[dp] * dstA * invSrcA) / outA)), 0, 255);
+        dst[dp + 1] = clamp(Math.round(((src[sp + 1] * srcA + dst[dp + 1] * dstA * invSrcA) / outA)), 0, 255);
+        dst[dp + 2] = clamp(Math.round(((src[sp + 2] * srcA + dst[dp + 2] * dstA * invSrcA) / outA)), 0, 255);
+        dst[dp + 3] = clamp(Math.round(outA * 255), 0, 255);
+      }
+    }
+    return { ok: true, modifiedPixels: changedIndices.length, offsetX: offsetX, offsetY: offsetY };
+  }
+
   // Cooperative chunked scheduler so UI stays responsive on large textures
   function scheduleChunkedMaps(source, settings, dirtyKeys, hooks) {
     let cancelled = false;
@@ -1171,6 +1535,7 @@
     reflectUnit: reflectUnit,
     luminance01: luminance01,
     createBuffer: createBuffer,
+    cloneBuffer: cloneBuffer,
     hasTransparency: hasTransparency,
     samplePeriodicFbm: samplePeriodicFbm,
     periodicBoxBlur: periodicBoxBlur,
@@ -1189,6 +1554,21 @@
     solveHomography: solveHomography,
     rectifyPerspectivePins: rectifyPerspectivePins,
     evaluateEdgeQa: evaluateEdgeQa,
+    createLayer: createLayer,
+    cloneLayer: cloneLayer,
+    createLayerStack: createLayerStack,
+    cloneLayerStack: cloneLayerStack,
+    getActiveLayer: getActiveLayer,
+    addEmptyLayer: addEmptyLayer,
+    renameLayer: renameLayer,
+    duplicateLayer: duplicateLayer,
+    deleteLayer: deleteLayer,
+    moveLayer: moveLayer,
+    toggleLayerVisibility: toggleLayerVisibility,
+    toggleLayerLock: toggleLayerLock,
+    flattenVisibleLayers: flattenVisibleLayers,
+    applyEraserStroke: applyEraserStroke,
+    applyCloneStampStroke: applyCloneStampStroke,
     crc32: crc32,
     sha256Hex: sha256Hex,
     validateArchivePath: validateArchivePath,

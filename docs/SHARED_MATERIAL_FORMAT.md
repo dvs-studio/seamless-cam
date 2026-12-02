@@ -1,6 +1,6 @@
 # Seamless Studio material package — shared interchange contract
 
-Status: **target contract / migration in progress** (2026-12-02). New canonical exports are planned; the Android exporter currently writes the legacy ZIP layout described below. Do not claim Android has completed migration until the writer, reader and tests are updated.
+Status: **canonical writer, reader, and Blender importer implemented in source (2026-12-02; Android CI & live Blender GUI gates pending)**. `blender-addon/` passes 6/6 Python archive/node tests on canonical & legacy packages; Android `CanonicalMaterialPackage.kt`, `MaterialExporter.kt`, `ProjectRepository.kt`, and `PbrMaterialRenderer.kt` off-screen RGBA sphere thumbnail capture (`test43`–`test46`) await fresh Android CI and physical device verification.
 
 ## 1. One ZIP container, two extensions
 

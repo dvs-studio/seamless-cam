@@ -8,25 +8,15 @@ See docs/BUILD_DIAGNOSTICS.md for run-by-run evidence.
 
 ## PBR-WEB
 
-The Web editor remains an incomplete starter. Its source-audited rebuild plan, Nano Banana 2.1 icon catalogue and standalone root-index build contract are in PBR-WEB/COMPLETION_AUDIT_AND_REBUILD_PLAN.md, PBR-WEB/ICON_GENERATION_SPEC.md and PBR-WEB/AGENTS.md.
+The offline web editor has been rebuilt into `PBR-WEB/src/` and packaged cleanly via `PBR-WEB/tools/build-single-file.mjs` into byte-identical standalone `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html` builds with all **49** embedded icon masks (`dataSlots=0`, `httpUrls=0`). All **12** Node core tests (`node PBR-WEB/tests/pbr-core.test.mjs`) pass, including Edit Paint Layers, Layer Lock, Eraser, Clone Stamp, and `.ssmat` round-trip. Offline `file://` browser GPU checks remain pending.
 
 
 ## Current cross-platform status — 2026-12-02
 
-- **Android / SEAMLESS-CAM:** The latest Android CI run [#46770815229](https://github.com/dvs-studio/seamless-cam/actions/runs/46770815229) passed on commit `5e0f4174`, including the Android build/test job and signing checks. This is CI verification, not a substitute for physical-device validation. The current Edit workspace includes crop/transform, H/V repeat preview, perspective pins, alpha-aware processing and undo/redo, but does not yet have a paint-layer stack, eraser or clone stamp.
-- **PBR-WEB:** The offline editor has the Edit/PBR workspaces, map generation, undo/redo, `.ssmat` ZIP round-trip and local import controls. The latest sphere orientation and MatCap/HDRI picker changes are source-checked; desktop/Android browser GPU acceptance remains pending. The standalone icon-packaging caveat in the PBR-WEB README remains open.
-- **PBR-WINDOWS / PC:** This is an independent .NET 10 WPF + WebView2 desktop implementation. The checked-in scaffold and feature source are not yet verified by a Windows .NET build or GPU runtime test. Its manual build workflow remains opt-in.
-- **Interchange:** `.ssmat` is the shared target contract. Android's current material ZIP is still the legacy `material-settings.json` + map-entry package and needs migration/conversion before it can be called `.ssmat`.
+- **Android / SEAMLESS-CAM:** The latest external CI baseline was run [#46770815229](https://github.com/dvs-studio/seamless-cam/actions/runs/46770815229) on commit `5e0f4174`. Subsequent local source changes (`test01`–`test48` in `SeamlessStudioTestSuite.kt`) add Edit Paint Layers (`EditLayerEngine.kt`), Layer Lock, alpha Eraser, wrap-aware Clone Stamp, canonical `.ssmat`/`.zip` package import/export (`CanonicalMaterialPackage.kt` + `MaterialExporter.kt` + `ProjectRepository.kt`), and off-screen GLES2 RGBA 360° sphere thumbnail capture (`PbrMaterialRenderer.kt`). These require a fresh Android CI run and physical-device testing (JDK/Android SDK are unavailable in this container).
+- **PBR-WEB:** Rebuilt offline editor (`PBR-WEB/index.html` & `PBR-WEB/dist/Seamless-Studio-PBR.html`) with Edit/PBR workspaces, Android-parity channel generators, Perspective Pins, Edit Paint Layers (`EditLayerStack`, Lock, Eraser, Clone Stamp, IndexedDB WIP persistence, JSON editable project save/load), WebGL2 POM/MatCap/HDRI preview, `.ssmat` ZIP round-trip, `49` embedded icon masks, and `12/12` passing Node tests. Desktop/mobile Chromium & Firefox `file://` WebGL2 validation remains pending.
+- **PBR-WINDOWS / PC:** Independent .NET 10 WPF + WebView2 implementation now includes `EditLayerEngine.cs` (BGRA32 layer stack, Layer Lock, Eraser, wrap-aware Clone Stamp, `.ssproj.json` persistence, visible-composite handoff), Perspective Pins, Edit H/V repeat, and calibrated POM (`Assets/Preview/preview.js` passes `node --check`; XAML/C# checked for XML & syntax balance). Windows `.NET 10` MSBuild compilation and WebView2 runtime tests remain pending on a Windows host.
+- **Blender Material Importer (`blender-addon/`):** Built installable `blender-addon/dist/seamless_studio_importer.zip` (`19,973` bytes) supporting canonical `.ssmat`/`.zip` and legacy Android ZIP import regardless of extension rename, batch selection, channel review/reassignment, fallback thumbnail UI, Principled BSDF wiring, and optional Image Titan integration adapter. Passes all **6** Python archive & mock-Blender unit tests (`python3 -m unittest discover -s blender-addon/tests -v`); live Blender 3.0–3.6+ GUI import validation remains pending.
 
-The planned Edit-mode paint-layer tools (clone stamp, eraser and layer locking) are tracked in [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md).
+Implementation briefs and contracts: [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md), [docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md), and [docs/SHARED_MATERIAL_FORMAT.md](docs/SHARED_MATERIAL_FORMAT.md).
 
-
-## Shared material package and Blender importer — 2026-12-02
-
-- `.ssmat` and `.zip` are being standardized as the same ZIP package with one canonical manifest/layout. The extension is not a format discriminator; valid packages must remain importable after renaming.
-- Android currently exports a legacy ZIP with root-level Albedo, Normal, Displacement, Roughness and Metallic maps plus optional `material-settings.json`, original source and tiled preview. This is not yet the canonical `.ssmat` layout.
-- Planned Android export choices: branded `.ssmat` and standard `.zip`, both written by the same canonical package writer.
-- Planned Android thumbnail: transparent PNG of the actual 360° PBR sphere, rendered off-screen from the current GL preview. Thumbnail failure must not block package export.
-- Planned Blender add-on: one selector for both extensions, canonical and legacy archive readers, semantic map pairing, batch import, generic thumbnail fallback and Principled BSDF material creation, with optional Image Titan integration after its real node API is inspected.
-
-Implementation brief: [docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md). Shared archive contract: [docs/SHARED_MATERIAL_FORMAT.md](docs/SHARED_MATERIAL_FORMAT.md). These are planned tasks, not completed features.

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,22 +34,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Compare
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -93,6 +108,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seamlesstexture.studio.gl.SeamlessPreviewRenderer
+import com.seamlesstexture.studio.model.CloneSampleMode
+import com.seamlesstexture.studio.model.EditBrushSettings
+import com.seamlesstexture.studio.model.EditBrushTool
+import com.seamlesstexture.studio.model.EditLayerUiItem
 import com.seamlesstexture.studio.model.EditTilePreviewSettings
 import com.seamlesstexture.studio.model.ImportItemReport
 import com.seamlesstexture.studio.model.NormalizedPoint2D
@@ -123,6 +142,7 @@ fun EditScreen(
     val context = LocalContext.current
     var showTiledCropPreview by remember { mutableStateOf(false) }
     var isTransformMode by remember { mutableStateOf(false) }
+    var showLayersPanel by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -582,112 +602,146 @@ fun EditScreen(
                 }
             }
 
+            EditBrushToolStrip(
+                state = state,
+                showLayersPanel = showLayersPanel,
+                onToggleLayersPanel = { showLayersPanel = !showLayersPanel },
+                onSelectTool = { tool ->
+                    viewModel.updateEditBrushSettings { it.copy(tool = tool, isPickingCloneSource = false) }
+                },
+                onUndo = { viewModel.undoEditLayer() },
+                onRedo = { viewModel.redoEditLayer() }
+            )
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                val stageBitmap = state.editProcessedPreviewBitmap ?: state.editRawCroppedBitmap ?: workingSourceBmp
-                val stageBeforeBitmap = state.editRawCroppedBitmap
-                val renderConfig = SeamlessPreviewRenderer.RenderConfig(
-                    useLiveCamera = false,
-                    bypassSeamless = canonicalReady,
-                    cropSpec = state.editCropSpec.copy(zoom = 1f, panX = 0f, panY = 0f),
-                    seamlessParams = state.seamlessParams,
-                    pauseInspect = state.pauseInspect,
-                    surroundingOpacity = state.cameraSettings.surroundingTileOpacity,
-                    showTileBoundaries = state.cameraSettings.showTileBoundaries,
-                    borderWidthPx = state.cameraSettings.borderWidthPx,
-                    borderOpacity = state.cameraSettings.borderOpacity,
-                    beforeAfterSplit = state.beforeAfterSplit,
-                    sourceAspectRatio = state.editCropSpec.aspectRatio.aspectRatio,
-                    editTilePreview = state.editTilePreviewSettings,
-                    enforceEditAxisBounds = true
-                )
-
-                SeamlessStageView(
-                    renderConfig = renderConfig,
-                    staticBitmap = stageBitmap,
-                    staticBeforeBitmap = stageBeforeBitmap,
-                    touchToCaptureEnabled = false,
-                    onInspectionTransform = { zoomDelta, panDx, panDy, viewportAspect ->
-                        viewModel.setInspectionZoomAndPan(
-                            zoom = state.pauseInspect.zoom * zoomDelta,
-                            panX = state.pauseInspect.panX + panDx,
-                            panY = state.pauseInspect.panY + panDy,
-                            viewportAspect = viewportAspect
-                        )
-                    },
-                    onViewportAspectChanged = { aspect -> viewModel.updateViewportAspect(aspect) },
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                Surface(
-                    color = StudioColors.BgCharcoal.copy(alpha = 0.84f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, StudioColors.BorderSubtle),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                ) {
-                    val xformSuffix = if (state.committedEditTransformSpec.isIdentity) "" else " • Xform"
-                    val pinsSuffix = if (state.committedPerspectivePins.isApplied) " • Pins" else ""
-                    val alphaSuffix = if (state.hasSourceAlpha) " • RGBA Alpha" else ""
-                    val tileLabel = state.editTilePreviewSettings.axisSummary
-                    val badgeText = when {
-                        !canonicalReady || state.editProcessedPreviewBitmap == null ->
-                            "PROCESSING CPU SEAMLESS… • ${state.editCropSpec.aspectRatio.label}"
-                        state.pauseInspect.isInspectionEnabled || state.pauseInspect.zoom < 0.99f ->
-                            "CANONICAL INSPECT $tileLabel$pinsSuffix$xformSuffix$alphaSuffix"
-                        else ->
-                            "CPU $tileLabel • ${state.editCropSpec.aspectRatio.label}$pinsSuffix$xformSuffix$alphaSuffix • rev ${state.activeCanonicalRevision}"
-                    }
-                    Text(
-                        text = badgeText,
-                        color = if (!canonicalReady || state.pauseInspect.isInspectionEnabled) StudioColors.AccentAmber else StudioColors.AccentCyan,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                if (state.editBrushSettings.tool != EditBrushTool.NONE) {
+                    EditLayerPaintCanvas(
+                        bitmap = state.editSourcePreviewBitmap ?: workingSourceBmp,
+                        brush = state.editBrushSettings,
+                        isLocked = state.activeEditLayerLocked,
+                        activeLayerName = state.editLayers.firstOrNull { it.isActive }?.name ?: "Layer",
+                        onPickCloneSource = viewModel::pickCloneSourceAtNormalized,
+                        onBeginStroke = viewModel::beginEditLayerStroke,
+                        onAppendStroke = viewModel::appendEditLayerStroke,
+                        onCommitStroke = viewModel::commitEditLayerStroke,
+                        onCancelStroke = viewModel::cancelEditLayerStroke,
+                        modifier = Modifier.fillMaxSize()
                     )
-                }
+                } else {
+                    val stageBitmap = state.editProcessedPreviewBitmap ?: state.editRawCroppedBitmap ?: workingSourceBmp
+                    val stageBeforeBitmap = state.editRawCroppedBitmap
+                    val renderConfig = SeamlessPreviewRenderer.RenderConfig(
+                        useLiveCamera = false,
+                        bypassSeamless = canonicalReady,
+                        cropSpec = state.editCropSpec.copy(zoom = 1f, panX = 0f, panY = 0f),
+                        seamlessParams = state.seamlessParams,
+                        pauseInspect = state.pauseInspect,
+                        surroundingOpacity = state.cameraSettings.surroundingTileOpacity,
+                        showTileBoundaries = state.cameraSettings.showTileBoundaries,
+                        borderWidthPx = state.cameraSettings.borderWidthPx,
+                        borderOpacity = state.cameraSettings.borderOpacity,
+                        beforeAfterSplit = state.beforeAfterSplit,
+                        sourceAspectRatio = state.editCropSpec.aspectRatio.aspectRatio,
+                        editTilePreview = state.editTilePreviewSettings,
+                        enforceEditAxisBounds = true
+                    )
 
-                state.perspectiveNoticeMessage?.let { msg ->
+                    SeamlessStageView(
+                        renderConfig = renderConfig,
+                        staticBitmap = stageBitmap,
+                        staticBeforeBitmap = stageBeforeBitmap,
+                        touchToCaptureEnabled = false,
+                        onInspectionTransform = { zoomDelta, panDx, panDy, viewportAspect ->
+                            viewModel.setInspectionZoomAndPan(
+                                zoom = state.pauseInspect.zoom * zoomDelta,
+                                panX = state.pauseInspect.panX + panDx,
+                                panY = state.pauseInspect.panY + panDy,
+                                viewportAspect = viewportAspect
+                            )
+                        },
+                        onViewportAspectChanged = { aspect -> viewModel.updateViewportAspect(aspect) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
                     Surface(
-                        color = StudioColors.BgCharcoal.copy(alpha = 0.92f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, StudioColors.AccentAmber),
+                        color = StudioColors.BgCharcoal.copy(alpha = 0.84f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
+                            .align(Alignment.TopStart)
                             .padding(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        val xformSuffix = if (state.committedEditTransformSpec.isIdentity) "" else " • Xform"
+                        val pinsSuffix = if (state.committedPerspectivePins.isApplied) " • Pins" else ""
+                        val alphaSuffix = if (state.hasSourceAlpha) " • RGBA Alpha" else ""
+                        val tileLabel = state.editTilePreviewSettings.axisSummary
+                        val badgeText = when {
+                            !canonicalReady || state.editProcessedPreviewBitmap == null ->
+                                "PROCESSING CPU SEAMLESS… • ${state.editCropSpec.aspectRatio.label}"
+                            state.pauseInspect.isInspectionEnabled || state.pauseInspect.zoom < 0.99f ->
+                                "CANONICAL INSPECT $tileLabel$pinsSuffix$xformSuffix$alphaSuffix"
+                            else ->
+                                "CPU $tileLabel • ${state.editCropSpec.aspectRatio.label}$pinsSuffix$xformSuffix$alphaSuffix • rev ${state.activeCanonicalRevision}"
+                        }
+                        Text(
+                            text = badgeText,
+                            color = if (!canonicalReady || state.pauseInspect.isInspectionEnabled) StudioColors.AccentAmber else StudioColors.AccentCyan,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    state.perspectiveNoticeMessage?.let { msg ->
+                        Surface(
+                            color = StudioColors.BgCharcoal.copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, StudioColors.AccentAmber),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(8.dp)
                         ) {
-                            Text(
-                                text = msg,
-                                color = StudioColors.AccentAmber,
-                                fontSize = 11.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { viewModel.dismissPerspectiveNotice() },
-                                modifier = Modifier.size(28.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Dismiss perspective notice",
-                                    tint = StudioColors.TextPrimary,
-                                    modifier = Modifier.size(16.dp)
+                                Text(
+                                    text = msg,
+                                    color = StudioColors.AccentAmber,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                IconButton(
+                                    onClick = { viewModel.dismissPerspectiveNotice() },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Dismiss perspective notice",
+                                        tint = StudioColors.TextPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            if (showLayersPanel || state.editBrushSettings.tool != EditBrushTool.NONE) {
+                EditLayersAndBrushDrawer(
+                    state = state,
+                    viewModel = viewModel,
+                    showLayersSection = showLayersPanel
+                )
             }
 
             EditTileRepeatAndBackdropBar(
@@ -1473,3 +1527,493 @@ private fun CropOverlayStage(
         }
     }
 }
+
+@Composable
+private fun EditBrushToolStrip(
+    state: StudioUiState,
+    showLayersPanel: Boolean,
+    onToggleLayersPanel: () -> Unit,
+    onSelectTool: (EditBrushTool) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit
+) {
+    Surface(
+        color = StudioColors.SurfaceGraphite,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            EditBrushTool.entries.forEach { tool ->
+                val selected = state.editBrushSettings.tool == tool
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectTool(tool) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = when (tool) {
+                                EditBrushTool.NONE -> Icons.Default.GridOn
+                                EditBrushTool.ERASER -> Icons.Default.AutoFixHigh
+                                EditBrushTool.CLONE_STAMP -> Icons.Default.Brush
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    },
+                    label = {
+                        val txt = if (tool == EditBrushTool.NONE) "Inspect" else tool.label
+                        Text(txt, fontSize = 10.sp)
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioColors.AccentCyan.copy(alpha = 0.2f),
+                        selectedLabelColor = StudioColors.AccentCyan
+                    ),
+                    modifier = Modifier.height(28.dp)
+                )
+            }
+            FilterChip(
+                selected = showLayersPanel,
+                onClick = onToggleLayersPanel,
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (state.activeEditLayerLocked) Icons.Default.Lock else Icons.Default.Layers,
+                        contentDescription = null,
+                        tint = if (state.activeEditLayerLocked) StudioColors.AccentAmber else StudioColors.AccentCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                },
+                label = {
+                    val activeName = state.editLayers.firstOrNull { it.isActive }?.name ?: "Layer"
+                    Text("Layers (${state.editLayers.size}): $activeName", fontSize = 10.sp, maxLines = 1)
+                },
+                modifier = Modifier.height(28.dp)
+            )
+            IconButton(
+                onClick = onUndo,
+                enabled = state.canUndoEditLayer,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    Icons.Default.Undo,
+                    contentDescription = "Undo Layer",
+                    tint = if (state.canUndoEditLayer) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            IconButton(
+                onClick = onRedo,
+                enabled = state.canRedoEditLayer,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    Icons.Default.Redo,
+                    contentDescription = "Redo Layer",
+                    tint = if (state.canRedoEditLayer) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditLayerPaintCanvas(
+    bitmap: Bitmap,
+    brush: EditBrushSettings,
+    isLocked: Boolean,
+    activeLayerName: String,
+    onPickCloneSource: (Float, Float) -> Unit,
+    onBeginStroke: (Float, Float) -> Boolean,
+    onAppendStroke: (Float, Float) -> Unit,
+    onCommitStroke: () -> Unit,
+    onCancelStroke: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val curBitmap by rememberUpdatedState(bitmap)
+    val curBrush by rememberUpdatedState(brush)
+    var pointerNorm by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(StudioColors.BgCharcoal)
+            .border(
+                1.dp,
+                if (isLocked) StudioColors.AccentAmber else StudioColors.AccentCyan.copy(alpha = 0.65f),
+                RoundedCornerShape(8.dp)
+            )
+    ) {
+        val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val imgAspect = curBitmap.width.toFloat() / curBitmap.height.toFloat().coerceAtLeast(1f)
+        val boxAspect = boxW / boxH
+        val drawW = if (boxAspect > imgAspect) boxH * imgAspect else boxW
+        val drawH = if (boxAspect > imgAspect) boxH else boxW / imgAspect
+        val offX = (boxW - drawW) * 0.5f
+        val offY = (boxH - drawH) * 0.5f
+
+        fun toNorm(pos: Offset): Pair<Float, Float> {
+            val nx = ((pos.x - offX) / drawW.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val ny = ((pos.y - offY) / drawH.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            return nx to ny
+        }
+
+        // Checkerboard background so real Eraser transparency shows clearly
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cell = 16f
+            val cols = kotlin.math.ceil((drawW / cell).toDouble()).toInt()
+            val rows = kotlin.math.ceil((drawH / cell).toDouble()).toInt()
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
+                    val col = if ((r + c) % 2 == 0) Color(0xFF333842) else Color(0xFF23272E)
+                    val x = offX + c * cell
+                    val y = offY + r * cell
+                    drawRect(
+                        color = col,
+                        topLeft = Offset(x, y),
+                        size = Size(minOf(cell, offX + drawW - x), minOf(cell, offY + drawH - y))
+                    )
+                }
+            }
+        }
+
+        val imgBmp = remember(bitmap) { bitmap.asImageBitmap() }
+        Image(
+            bitmap = imgBmp,
+            contentDescription = "Editable layer stack composite",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { pos ->
+                        val (nx, ny) = toNorm(pos)
+                        if (curBrush.tool == EditBrushTool.CLONE_STAMP && curBrush.isPickingCloneSource) {
+                            onPickCloneSource(nx, ny)
+                        } else if (onBeginStroke(nx, ny)) {
+                            onCommitStroke()
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { pos ->
+                            val (nx, ny) = toNorm(pos)
+                            pointerNorm = nx to ny
+                            onBeginStroke(nx, ny)
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val (nx, ny) = toNorm(change.position)
+                            pointerNorm = nx to ny
+                            onAppendStroke(nx, ny)
+                        },
+                        onDragEnd = {
+                            pointerNorm = null
+                            onCommitStroke()
+                        },
+                        onDragCancel = {
+                            pointerNorm = null
+                            onCancelStroke()
+                        }
+                    )
+                }
+        )
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val srcX = brush.cloneSourceX
+            val srcY = brush.cloneSourceY
+            if (brush.tool == EditBrushTool.CLONE_STAMP && srcX != null && srcY != null) {
+                val sx = offX + (srcX / bitmap.width.coerceAtLeast(1)) * drawW
+                val sy = offY + (srcY / bitmap.height.coerceAtLeast(1)) * drawH
+                drawCircle(StudioColors.AccentAmber, radius = 10f, center = Offset(sx, sy), style = Stroke(2f))
+                drawLine(StudioColors.AccentAmber, Offset(sx - 14f, sy), Offset(sx + 14f, sy), strokeWidth = 2f)
+                drawLine(StudioColors.AccentAmber, Offset(sx, sy - 14f), Offset(sx, sy + 14f), strokeWidth = 2f)
+            }
+            pointerNorm?.let { (nx, ny) ->
+                val cx = offX + nx * drawW
+                val cy = offY + ny * drawH
+                val rPx = (brush.sizePx * 0.5f / bitmap.width.coerceAtLeast(1)) * drawW
+                drawCircle(
+                    color = if (isLocked) StudioColors.AccentAmber else StudioColors.AccentCyan,
+                    radius = rPx.coerceAtLeast(6f),
+                    center = Offset(cx, cy),
+                    style = Stroke(2f)
+                )
+            }
+        }
+
+        Surface(
+            color = StudioColors.BgCharcoal.copy(alpha = 0.88f),
+            shape = RoundedCornerShape(6.dp),
+            border = BorderStroke(1.dp, if (isLocked) StudioColors.AccentAmber else StudioColors.BorderSubtle),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+        ) {
+            val msg = when {
+                isLocked -> "LOCKED LAYER ($activeLayerName) — UNLOCK TO PAINT"
+                brush.tool == EditBrushTool.CLONE_STAMP && brush.isPickingCloneSource ->
+                    "TAP CANVAS TO SET CLONE SOURCE POINT"
+                brush.tool == EditBrushTool.CLONE_STAMP ->
+                    "CLONE STAMP ($activeLayerName • ${brush.sampleMode.label})"
+                else -> "ERASER ($activeLayerName • Alpha Transparent)"
+            }
+            Text(
+                text = msg,
+                color = if (isLocked || brush.isPickingCloneSource) StudioColors.AccentAmber else StudioColors.AccentCyan,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditLayersAndBrushDrawer(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+    showLayersSection: Boolean
+) {
+    var renamingLayer by remember { mutableStateOf<EditLayerUiItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    val brush = state.editBrushSettings
+
+    Surface(
+        color = StudioColors.SurfaceGraphite,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(8.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (brush.tool != EditBrushTool.NONE) {
+                PrecisionSliderRow(
+                    label = "Brush Size",
+                    value = brush.sizePx,
+                    valueRange = 4f..220f,
+                    valueFormatter = { "${it.roundToInt()} px" },
+                    onValueChange = { v -> viewModel.updateEditBrushSettings { it.copy(sizePx = v) } }
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrecisionSliderRow(
+                        label = "Hardness",
+                        value = brush.hardness,
+                        valueRange = 0f..1f,
+                        onValueChange = { v -> viewModel.updateEditBrushSettings { it.copy(hardness = v) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                    PrecisionSliderRow(
+                        label = "Opacity",
+                        value = brush.opacity,
+                        valueRange = 0.05f..1f,
+                        onValueChange = { v -> viewModel.updateEditBrushSettings { it.copy(opacity = v) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Wrap Edges", color = StudioColors.TextPrimary, fontSize = 11.sp)
+                    Switch(
+                        checked = brush.wrapSeamless,
+                        onCheckedChange = { w -> viewModel.updateEditBrushSettings { it.copy(wrapSeamless = w) } }
+                    )
+                    if (brush.tool == EditBrushTool.CLONE_STAMP) {
+                        FilterChip(
+                            selected = brush.isPickingCloneSource,
+                            onClick = { viewModel.updateEditBrushSettings { it.copy(isPickingCloneSource = !it.isPickingCloneSource) } },
+                            leadingIcon = { Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                            label = {
+                                Text(
+                                    if (brush.isPickingCloneSource) "Tap Image…"
+                                    else if (state.hasCloneSourceSelected) "Reselect Source"
+                                    else "Pick Source",
+                                    fontSize = 10.sp
+                                )
+                            },
+                            modifier = Modifier.height(28.dp)
+                        )
+                        CloneSampleMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = brush.sampleMode == mode,
+                                onClick = { viewModel.updateEditBrushSettings { it.copy(sampleMode = mode) } },
+                                label = { Text(mode.label, fontSize = 10.sp) },
+                                modifier = Modifier.height(28.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showLayersSection) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Layer Stack", color = StudioColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { viewModel.resetToImmutableOriginal() },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("Reset Source", fontSize = 10.sp)
+                        }
+                        Button(
+                            onClick = { viewModel.addEditLayer() },
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Layer", color = StudioColors.BgCharcoal, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                state.editLayers.asReversed().forEach { layer ->
+                    Surface(
+                        color = if (layer.isActive) StudioColors.SurfaceElevated else StudioColors.BgCharcoal.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                layer.isActive && layer.locked -> StudioColors.AccentAmber
+                                layer.isActive -> StudioColors.AccentCyan
+                                else -> StudioColors.BorderSubtle
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.selectEditLayer(layer.id) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            IconButton(
+                                onClick = { viewModel.toggleEditLayerVisibility(layer.id) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = "Toggle visibility",
+                                    tint = if (layer.visible) StudioColors.AccentCyan else StudioColors.TextMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.toggleEditLayerLock(layer.id) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (layer.locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                    contentDescription = "Toggle layer lock",
+                                    tint = if (layer.locked) StudioColors.AccentAmber else StudioColors.TextMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Text(
+                                text = layer.name,
+                                color = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = if (layer.isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { renamingLayer = layer; renameText = layer.name },
+                                enabled = !layer.locked,
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = "Rename", tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+                            }
+                            IconButton(
+                                onClick = { viewModel.duplicateEditLayer(layer.id) },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate", tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+                            }
+                            IconButton(
+                                onClick = { viewModel.moveEditLayer(layer.id, 1) },
+                                enabled = !layer.locked,
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+                            }
+                            IconButton(
+                                onClick = { viewModel.moveEditLayer(layer.id, -1) },
+                                enabled = !layer.locked,
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+                            }
+                            IconButton(
+                                onClick = { viewModel.deleteEditLayer(layer.id) },
+                                enabled = !layer.locked && state.editLayers.size > 1,
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    renamingLayer?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renamingLayer = null },
+            containerColor = StudioColors.SurfaceGraphite,
+            title = { Text("Rename Layer", color = StudioColors.TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text("Layer Name") }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.renameEditLayer(target.id, renameText)
+                        renamingLayer = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentCyan)
+                ) {
+                    Text("Save", color = StudioColors.BgCharcoal, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingLayer = null }) {
+                    Text("Cancel", color = StudioColors.TextMuted)
+                }
+            }
+        )
+    }
+}
+

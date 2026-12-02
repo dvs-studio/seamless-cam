@@ -8,6 +8,9 @@ import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.PbrProjectionMode
 import com.seamlesstexture.studio.model.PreviewGeometry
 import com.seamlesstexture.studio.model.ReliefPreviewQuality
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -15,6 +18,39 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Pure-JVM helper for converting bottom-up OpenGL RGBA byte readback into top-down ARGB pixels
+ * for transparent PNG thumbnail encoding.
+ */
+object SphereThumbnailReadback {
+    fun rgbaBottomUpToArgbTopDown(rgbaBytes: ByteArray, width: Int, height: Int): IntArray {
+        require(width > 0 && height > 0) { "Invalid thumbnail dimensions" }
+        require(rgbaBytes.size >= width * height * 4) { "RGBA buffer smaller than width*height*4" }
+        val out = IntArray(width * height)
+        for (y in 0 until height) {
+            val srcRow = (height - 1 - y) * width * 4
+            val dstRow = y * width
+            for (x in 0 until width) {
+                val p = srcRow + x * 4
+                val r = rgbaBytes[p].toInt() and 0xFF
+                val g = rgbaBytes[p + 1].toInt() and 0xFF
+                val b = rgbaBytes[p + 2].toInt() and 0xFF
+                val a = rgbaBytes[p + 3].toInt() and 0xFF
+                out[dstRow + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return out
+    }
+}
+
+data class SphereThumbnailResult(
+    val pngBytes: ByteArray?,
+    val width: Int,
+    val height: Int,
+    val errorReason: String? = null
+)
 
 /**
  * OpenGL ES 2.0 PBR Material Renderer:
@@ -23,10 +59,16 @@ import kotlin.math.max
  * - Cook-Torrance GGX Specular BRDF + Schlick Fresnel + Metallic/Roughness energy conservation
  * - Procedural dual-hemisphere studio IBL + key & rim studio directional lights
  * - Aspect-preserving GLES2 UV transform + automatic texture re-upload on GL context recreation
+ * - Off-screen transparent RGBA FBO 360-degree sphere thumbnail capture
  */
 class PbrMaterialRenderer(
     private val onPreviewTextureUploaded: (PbrMapType, Int, Int) -> Unit = { _, _, _ -> }
 ) : GLSurfaceView.Renderer {
+
+    private data class PendingThumbnailRequest(
+        val targetSize: Int,
+        val onComplete: (SphereThumbnailResult) -> Unit
+    )
 
     data class ViewerState(
         val geometry: PreviewGeometry = PreviewGeometry.SPHERE,
@@ -76,6 +118,7 @@ class PbrMaterialRenderer(
     private val mapTexIds = ConcurrentHashMap<PbrMapType, Int>()
     private val mapUploadSpecs = ConcurrentHashMap<PbrMapType, GlTextureUploadSpec>()
     private val meshBuffers = mutableMapOf<PreviewGeometry, Triple<FloatBuffer, ShortBuffer, Int>>()
+    private val pendingThumbCapture = AtomicReference<PendingThumbnailRequest?>(null)
 
     private var program = 0
     private var viewportW = 1
@@ -93,6 +136,19 @@ class PbrMaterialRenderer(
             val next = transform(cur)
             if (viewerState.compareAndSet(cur, next)) break
         }
+    }
+
+    fun requestSphereThumbnailCapture(
+        targetSize: Int = 512,
+        onComplete: (SphereThumbnailResult) -> Unit
+    ) {
+        val prev = pendingThumbCapture.getAndSet(
+            PendingThumbnailRequest(
+                targetSize = targetSize.coerceIn(128, 1024),
+                onComplete = onComplete
+            )
+        )
+        prev?.onComplete?.invoke(SphereThumbnailResult(null, 0, 0, "Superseded by newer capture request"))
     }
 
     fun rotateAndZoom(dxPx: Float, dyPx: Float, zoomFactor: Float) {
@@ -176,8 +232,6 @@ class PbrMaterialRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-
         // Upload any newly generated maps safely on GL thread without stretching non-square buffers
         PbrMapType.entries.forEach { type ->
             pendingMaps.remove(type)?.let { bmp ->
@@ -191,20 +245,43 @@ class PbrMaterialRenderer(
         }
 
         val state = viewerState.get()
-        val mesh = meshBuffers[state.geometry] ?: return
+
+        // Render visible live preview pass
+        GLES20.glClearColor(0.08f, 0.09f, 0.11f, 1.0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        renderGeometryPass(
+            state = state,
+            geometry = state.geometry,
+            aspect = viewportW.toFloat() / viewportH.toFloat(),
+            eyeDistance = state.distance.coerceIn(1.1f, 12.0f),
+            projection = state.projection
+        )
+
+        // Execute requested off-screen transparent sphere thumbnail capture without disturbing visible surface
+        pendingThumbCapture.getAndSet(null)?.let { req ->
+            val result = captureOffscreenSphereThumbnail(req.targetSize, state)
+            runCatching { req.onComplete(result) }
+        }
+    }
+
+    private fun renderGeometryPass(
+        state: ViewerState,
+        geometry: PreviewGeometry,
+        aspect: Float,
+        eyeDistance: Float,
+        projection: PbrProjectionMode
+    ) {
+        val mesh = meshBuffers[geometry] ?: return
 
         System.arraycopy(state.rotationMatrix, 0, modelMatrix, 0, 16)
+        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, eyeDistance, 0f, 0f, 0f, 0f, 1f, 0f)
 
-        val eyeZ = state.distance.coerceIn(1.1f, 12.0f)
-        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, eyeZ, 0f, 0f, 0f, 0f, 1f, 0f)
-
-        val aspect = viewportW.toFloat() / viewportH.toFloat()
-        when (state.projection) {
+        when (projection) {
             PbrProjectionMode.PERSPECTIVE -> Matrix.perspectiveM(
                 projMatrix, 0, state.fovDegrees.coerceIn(25f, 85f), aspect, 0.1f, 40f
             )
             PbrProjectionMode.ORTHOGRAPHIC -> {
-                val halfHeight = (eyeZ * 0.42f).coerceIn(0.55f, 5.0f)
+                val halfHeight = (eyeDistance * 0.42f).coerceIn(0.55f, 5.0f)
                 val halfWidth = halfHeight * aspect
                 Matrix.orthoM(projMatrix, 0, -halfWidth, halfWidth, -halfHeight, halfHeight, 0.1f, 40f)
             }
@@ -216,7 +293,7 @@ class PbrMaterialRenderer(
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uModel"), 1, false, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uMvp"), 1, false, mvpMatrix, 0)
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(program, "uCameraPos"), 0f, 0f, eyeZ)
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(program, "uCameraPos"), 0f, 0f, eyeDistance)
         val reliefActive = state.reliefEnabled && state.heightScale > 0.0005f
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uReliefEnabled"), if (reliefActive) 1.0f else 0.0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uHeightScale"), if (reliefActive) state.heightScale else 0.0f)
@@ -230,7 +307,7 @@ class PbrMaterialRenderer(
         bindMapUnit(PbrMapType.ROUGHNESS, 3, "uRoughnessMap", "uRoughnessUvXform")
         bindMapUnit(PbrMapType.METALLIC, 4, "uMetallicMap", "uMetallicUvXform")
 
-        if (state.geometry == PreviewGeometry.PLANE) {
+        if (geometry == PreviewGeometry.PLANE) {
             GLES20.glDisable(GLES20.GL_CULL_FACE)
         } else {
             GLES20.glEnable(GLES20.GL_CULL_FACE)
@@ -269,6 +346,119 @@ class PbrMaterialRenderer(
 
         iBuf.position(0)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, count, GLES20.GL_UNSIGNED_SHORT, iBuf)
+    }
+
+    private fun captureOffscreenSphereThumbnail(requestedSize: Int, state: ViewerState): SphereThumbnailResult {
+        val prevFbo = IntArray(1)
+        val prevViewport = IntArray(4)
+        val prevClearColor = FloatArray(4)
+        val prevActiveTex = IntArray(1)
+        val prevDepthEnabled = GLES20.glIsEnabled(GLES20.GL_DEPTH_TEST)
+        val prevCullEnabled = GLES20.glIsEnabled(GLES20.GL_CULL_FACE)
+        val prevBlendEnabled = GLES20.glIsEnabled(GLES20.GL_BLEND)
+
+        GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
+        GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
+        GLES20.glGetFloatv(GLES20.GL_COLOR_CLEAR_VALUE, prevClearColor, 0)
+        GLES20.glGetIntegerv(GLES20.GL_ACTIVE_TEXTURE, prevActiveTex, 0)
+
+        val maxTex = IntArray(1)
+        val maxRb = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxTex, 0)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_RENDERBUFFER_SIZE, maxRb, 0)
+        val capSize = min(
+            requestedSize.coerceIn(128, 1024),
+            min(maxTex[0].coerceAtLeast(128), maxRb[0].coerceAtLeast(128))
+        )
+
+        val fboIds = IntArray(1)
+        val texIds = IntArray(1)
+        val rbIds = IntArray(1)
+        var tempBitmap: Bitmap? = null
+
+        return try {
+            GLES20.glGenFramebuffers(1, fboIds, 0)
+            GLES20.glGenTextures(1, texIds, 0)
+            GLES20.glGenRenderbuffers(1, rbIds, 0)
+
+            val fboId = fboIds[0]
+            val colorTex = texIds[0]
+            val depthRb = rbIds[0]
+            if (fboId == 0 || colorTex == 0 || depthRb == 0) {
+                return SphereThumbnailResult(null, 0, 0, "GLES2 failed to allocate off-screen FBO resources")
+            }
+
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, colorTex)
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, capSize, capSize, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null
+            )
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, depthRb)
+            GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, GLES20.GL_DEPTH_COMPONENT16, capSize, capSize)
+
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId)
+            GLES20.glFramebufferTexture2D(
+                GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, colorTex, 0
+            )
+            GLES20.glFramebufferRenderbuffer(
+                GLES20.GL_FRAMEBUFFER, GLES20.GL_DEPTH_ATTACHMENT, GLES20.GL_RENDERBUFFER, depthRb
+            )
+
+            val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+            if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+                return SphereThumbnailResult(null, 0, 0, "Off-screen RGBA framebuffer incomplete (status=$status)")
+            }
+
+            GLES20.glViewport(0, 0, capSize, capSize)
+            GLES20.glClearColor(0f, 0f, 0f, 0f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            GLES20.glDisable(GLES20.GL_BLEND)
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+            GLES20.glCullFace(GLES20.GL_BACK)
+
+            // Frame 360° sphere deterministically centered with clear transparent perimeter
+            renderGeometryPass(
+                state = state.copy(fovDegrees = 42f),
+                geometry = PreviewGeometry.SPHERE,
+                aspect = 1.0f,
+                eyeDistance = 2.85f,
+                projection = PbrProjectionMode.PERSPECTIVE
+            )
+            GLES20.glFinish()
+
+            val pixelBuffer = ByteBuffer.allocateDirect(capSize * capSize * 4).order(ByteOrder.nativeOrder())
+            GLES20.glReadPixels(0, 0, capSize, capSize, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixelBuffer)
+            val rgbaBytes = ByteArray(capSize * capSize * 4)
+            pixelBuffer.rewind()
+            pixelBuffer.get(rgbaBytes)
+
+            val argb = SphereThumbnailReadback.rgbaBottomUpToArgbTopDown(rgbaBytes, capSize, capSize)
+            tempBitmap = Bitmap.createBitmap(argb, capSize, capSize, Bitmap.Config.ARGB_8888)
+            val baos = ByteArrayOutputStream()
+            tempBitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
+            SphereThumbnailResult(baos.toByteArray(), capSize, capSize, null)
+        } catch (t: Throwable) {
+            SphereThumbnailResult(null, 0, 0, t.message ?: "Off-screen sphere capture failed")
+        } finally {
+            runCatching { tempBitmap?.recycle() }
+            if (fboIds[0] != 0) GLES20.glDeleteFramebuffers(1, fboIds, 0)
+            if (texIds[0] != 0) GLES20.glDeleteTextures(1, texIds, 0)
+            if (rbIds[0] != 0) GLES20.glDeleteRenderbuffers(1, rbIds, 0)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, prevFbo[0])
+            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, 0)
+            GLES20.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3])
+            GLES20.glClearColor(prevClearColor[0], prevClearColor[1], prevClearColor[2], prevClearColor[3])
+            if (prevDepthEnabled) GLES20.glEnable(GLES20.GL_DEPTH_TEST) else GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+            if (prevCullEnabled) GLES20.glEnable(GLES20.GL_CULL_FACE) else GLES20.glDisable(GLES20.GL_CULL_FACE)
+            if (prevBlendEnabled) GLES20.glEnable(GLES20.GL_BLEND) else GLES20.glDisable(GLES20.GL_BLEND)
+            GLES20.glActiveTexture(prevActiveTex[0])
+        }
     }
 
     private fun bindMapUnit(type: PbrMapType, unit: Int, uniformName: String, xformUniformName: String) {
