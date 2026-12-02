@@ -68,3 +68,18 @@ See [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md). These are ba
 - [ ] **Windows / PBR-WINDOWS:** Implement the same layer stack, lock semantics, eraser and clone-stamp workflow in the desktop Edit workspace.
 - [ ] **Web / PBR-WEB:** Implement equivalent tools so the independent web editor does not diverge from Android/Windows editing behaviour.
 - [ ] Add shared fixtures and cross-platform tests for alpha preservation, locked-layer protection, clone sampling, wrap-around strokes, undo/redo and flattened handoff.
+
+
+## Shared .ssmat / .zip package unification and Blender importer — 2026-12-02
+
+- [ ] Finalize the canonical ZIP package contract so `.ssmat` and standard `.zip` have identical internal contents; extension rename must not affect import.
+- [ ] Implement Blender add-on with one file selector for both extensions, multi-file import, ZIP-signature/content detection, canonical manifest reader and legacy Android root-map reader.
+- [ ] Pair Base Color/Albedo, Normal, Height/Displacement, Roughness and Metallic by semantic manifest fields or fixed legacy filenames; do not invent AO, Emission or Bump maps when absent.
+- [ ] Add generic thumbnail fallback; package preview is optional and never a required texture.
+- [ ] Update Android exporter to offer both `.ssmat` and `.zip` through one canonical writer and identical package schema.
+- [ ] Update Android import to read canonical packages and existing legacy ZIPs under either extension.
+- [ ] Add transparent 360° sphere thumbnail capture from the actual PBR renderer using an off-screen RGBA framebuffer; export without thumbnail if capture fails.
+- [ ] Add cross-platform fixtures and tests for extension renaming, legacy migration, semantic pairing, thumbnail fallback, checksum/path validation and Android transparent PNG output.
+- [ ] Validate Blender 3.6 import and Android device capture before marking complete.
+
+Full implementation brief: [docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md).
