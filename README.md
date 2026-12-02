@@ -19,3 +19,14 @@ The Web editor remains an incomplete starter. Its source-audited rebuild plan, N
 - **Interchange:** `.ssmat` is the shared target contract. Android's current material ZIP is still the legacy `material-settings.json` + map-entry package and needs migration/conversion before it can be called `.ssmat`.
 
 The planned Edit-mode paint-layer tools (clone stamp, eraser and layer locking) are tracked in [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md).
+
+
+## Shared material package and Blender importer — 2026-12-02
+
+- `.ssmat` and `.zip` are being standardized as the same ZIP package with one canonical manifest/layout. The extension is not a format discriminator; valid packages must remain importable after renaming.
+- Android currently exports a legacy ZIP with root-level Albedo, Normal, Displacement, Roughness and Metallic maps plus optional `material-settings.json`, original source and tiled preview. This is not yet the canonical `.ssmat` layout.
+- Planned Android export choices: branded `.ssmat` and standard `.zip`, both written by the same canonical package writer.
+- Planned Android thumbnail: transparent PNG of the actual 360° PBR sphere, rendered off-screen from the current GL preview. Thumbnail failure must not block package export.
+- Planned Blender add-on: one selector for both extensions, canonical and legacy archive readers, semantic map pairing, batch import, generic thumbnail fallback and Principled BSDF material creation, with optional Image Titan integration after its real node API is inspected.
+
+Implementation brief: [docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md). Shared archive contract: [docs/SHARED_MATERIAL_FORMAT.md](docs/SHARED_MATERIAL_FORMAT.md). These are planned tasks, not completed features.
