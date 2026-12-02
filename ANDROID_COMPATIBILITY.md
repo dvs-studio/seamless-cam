@@ -49,3 +49,13 @@ Keep touch controls near or above 48 × 48dp. Use scalable SP text and flexible/
 The PBR N-panel opens from the bottom in portrait and from either side in supported landscape. Landscape is translucent; portrait is opaque. A compact-height phone may use a compact fallback rather than an unusably narrow full-height dock. Recalculate when rotating, split-screening or resizing.
 
 Device acceptance matrix: small/large phones and 7–13 inch tablets in both orientations; compact-height landscape; split-screen where supported; enlarged fonts; TalkBack labels; trigger hit targets; selected tab preservation; camera setting persistence; centred map previews.
+
+
+## Shared material ZIP / .ssmat export and transparent sphere thumbnail — planned (2026-12-02)
+
+- The current Android exporter in `MaterialExporter.kt` writes a legacy ZIP containing root-level `Albedo.*`, `Normal.png`, `Displacement.png`, `Roughness.png`, `Metallic.png`, and optional `material-settings.json`, `source_original.png`, and `preview_tiled_3x3.png`. Do not describe this legacy archive as canonical `.ssmat` yet.
+- Planned export options: branded `.ssmat` and standard `.zip`. Both must use the same canonical writer, manifest and internal paths; only the outer extension changes.
+- Planned import compatibility: Android and the Blender add-on must read both canonical packages and legacy Android ZIPs, regardless of whether the user renames `.zip` to `.ssmat` or vice versa.
+- Planned thumbnail: capture the actual 360-degree PBR sphere from `PbrMaterialRenderer` using an off-screen RGBA framebuffer on the GL thread. Keep the background transparent, save `preview/thumbnail.png`, restore GL state and release resources. The visible surface currently clears with an opaque background, so transparent off-screen rendering is a new feature, not an existing capability.
+- Thumbnail capture is optional and must not block package export. Blender uses a generic fallback when the thumbnail is missing or invalid.
+- Detailed implementation, security limits, schema, legacy aliases and acceptance tests: [docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md) and [docs/SHARED_MATERIAL_FORMAT.md](docs/SHARED_MATERIAL_FORMAT.md).
