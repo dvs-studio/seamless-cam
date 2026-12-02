@@ -20,3 +20,8 @@ The offline web editor has been rebuilt into `PBR-WEB/src/` and packaged cleanly
 
 Implementation briefs and contracts: [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_LAYER_TOOLS_SPEC.md), [docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md), and [docs/SHARED_MATERIAL_FORMAT.md](docs/SHARED_MATERIAL_FORMAT.md).
 
+
+
+## Android compile status — 2026-12-02
+
+The latest Android CI run [#46859233578](https://github.com/dvs-studio/seamless-cam/actions/runs/46859233578) fails debug and release Kotlin compilation because Edit-layer code calls missing `PixelBuffer.deepCopy()` and `PixelBuffer.resized()` methods. The existing equivalents are `copy()` and `resizeBilinear()`. A minimal alias-based repair and regression-test plan are recorded in [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md). This is a source API mismatch, not a Gradle/JDK/SDK/signing failure. Do not treat earlier successful runs as validation of the latest Edit-layer commit.
