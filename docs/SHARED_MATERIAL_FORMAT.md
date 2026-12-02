@@ -1,48 +1,126 @@
-# Seamless Studio material file (.ssmat) — interchange contract
+# Seamless Studio material package — shared interchange contract
 
-Status: target specification. Android's present material ZIP is not yet this archive and needs a converter/migration implementation.
+Status: **target contract / migration in progress** (2026-12-02). New canonical exports are planned; the Android exporter currently writes the legacy ZIP layout described below. Do not claim Android has completed migration until the writer, reader and tests are updated.
 
-## Container layout
+## 1. One ZIP container, two extensions
 
-A .ssmat file is a ZIP archive:
-- manifest.json
-- textures/basecolor.png
-- textures/normal.png
-- textures/height.png
-- textures/roughness.png
-- textures/metallic.png
-- textures/ao.png (optional future channel)
-- preview/material-preview.png (optional)
-- environments/matcap.png or environments/studio-hdri.png (optional)
+`.ssmat` and `.zip` are two filename extensions for the **same ZIP-based material package**. They must not represent separate schemas.
+
+- `.ssmat` is the branded material-package extension.
+- `.zip` is the standard ZIP option for Android and general file sharing.
+- Both use the same canonical internal directory layout and `manifest.json`.
+- Renaming a valid package from `.zip` to `.ssmat`, or vice versa, must not change its ability to import.
+- Importers identify the package by ZIP signature and internal contents, never by extension alone.
+- Android and Blender should share one archive contract and one set of semantic map names.
+
+## 2. Canonical container layout
+
+```
+MaterialName.ssmat   (or MaterialName.zip; identical internal ZIP structure)
+├── manifest.json
+├── textures/
+│   ├── basecolor.png
+│   ├── normal.png
+│   ├── height.png
+│   ├── roughness.png
+│   ├── metallic.png
+│   └── ao.png                 (optional future channel)
+├── preview/
+│   ├── thumbnail.png          (optional transparent 360° sphere render)
+│   └── tiled-preview.png      (optional)
+├── environments/
+│   ├── matcap.png             (optional)
+│   └── studio-hdri.png        (optional)
+└── source/
+    └── original.png           (optional, only when user requests it)
+```
 
 Only referenced files belong in the archive. Use relative forward-slash paths. Reject absolute paths, parent traversal, drive letters, UNC paths, symlinks and entries outside the package root. Never execute archive content.
 
-## Manifest fields
+## 3. Manifest fields
 
-Top-level: format "seamless-studio-material", formatVersion (major/minor), application, material, source, seamless, maps, preview, environment and portability.
+Top-level: `format` = `seamless-studio-material`, `formatVersion` (major/minor), `application`, `material`, `source`, `seamless`, `maps`, `preview`, `environment` and `portability`.
 
 Material: display name, creation/update timestamp, notes.
-Source: original dimensions, known profile, informational source filename, SHA-256 and transform/crop metadata. Absolute local path is never required to reopen.
+
+Source: original dimensions, known profile, informational source filename, optional SHA-256 and transform/crop metadata. An absolute local path is never required to reopen.
+
 Seamless: algorithm version, blend level, seed and parameters.
-Preview: geometry, projection, FOV, UV tiling, background and preview mode.
+
 Maps: semantic channel, relative path, width/height, bit depth, pixel format, colour space, normal convention, wrap mode, source revision, generation settings and SHA-256.
-Environment: studio/matcap/hdri mode, optional local asset path, rotation, intensity, exposure, decoded size and prefilter status.
+
+Preview: optional `thumbnail` path, width/height, PNG/RGBA/alpha declaration, sphere geometry, projection and camera/orbit settings; optional tiled-preview path. A thumbnail is presentation-only and never substitutes for a map.
+
+Environment: optional studio/matcap/hdri mode, asset path, rotation, intensity, exposure, decoded size and prefilter status.
+
 Portability: relative paths only; preserve unknown optional data on round-trip where possible.
 
-## Colour spaces
+## 4. Semantic channels and current Android output
 
-baseColor is sRGB. normal, height, roughness, metallic and AO are linear. Normal must state tangent-space convention (+Y/OpenGL or -Y/DirectX). Height stores scale and midpoint convention. Roughness and metallic clamp to [0,1]. AO is optional and not yet an Android generated output.
+| Semantic | Canonical path | Current Android legacy entry | Notes |
+|---|---|---|---|
+| `baseColor` | `textures/basecolor.png` | `Albedo.png` or `Albedo.jpg` | Base colour/albedo |
+| `normal` | `textures/normal.png` | `Normal.png` | Tangent-space normal; convention must be declared |
+| `height` | `textures/height.png` | `Displacement.png` | Height/displacement; preserve scale and midpoint metadata |
+| `roughness` | `textures/roughness.png` | `Roughness.png` | Linear data |
+| `metallic` | `textures/metallic.png` | `Metallic.png` | Linear data |
+| `ao` | `textures/ao.png` | Not currently exported | Optional future channel |
+| `emission` | Reserved optional channel | Not currently exported | Do not invent |
+| `bump` | Reserved optional channel | Not currently exported | Do not invent |
 
-## Compatibility
+Current Android source (`MaterialExporter.kt`) writes root-level `Albedo.*`, `Normal.png`, `Displacement.png`, `Roughness.png`, `Metallic.png`; optional `source_original.png`, `preview_tiled_3x3.png` and `material-settings.json`. This is the legacy Android ZIP layout, not the canonical manifest layout yet.
+
+Legacy import compatibility must remain:
+- Recognize those root-level filenames case-insensitively.
+- `material-settings.json` is optional; maps can still be imported without it.
+- Accept a legacy package with either `.zip` or `.ssmat` extension.
+- Map legacy `Displacement.png` to semantic `height`, not to normal or bump.
+- Preserve legacy package settings where possible during conversion.
+
+## 5. Colour spaces
+
+- `baseColor` is sRGB.
+- `normal`, `height`, `roughness`, `metallic` and `ao` are linear / Non-Color data.
+- Normal must state tangent-space convention (+Y/OpenGL or -Y/DirectX).
+- Height stores scale and midpoint convention.
+- Roughness, metallic and AO clamp to [0,1].
+- Use manifest declarations when present; legacy defaults must be documented and surfaced in import review.
+
+## 6. Thumbnail contract
+
+Preferred thumbnail: `preview/thumbnail.png`, square PNG RGBA with a transparent background and a rendered 360-degree material sphere. Suggested target size is 512×512, with a smaller bounded fallback on memory-constrained devices.
+
+Android should capture the actual PBR sphere from the existing GLES renderer after the canonical maps are ready. Use an off-screen RGBA framebuffer, transparent clear, depth attachment and GL-thread readback; vertically flip the pixels before PNG encoding. Do not screenshot the app UI or visible opaque GLSurfaceView background. Restore GL state and release all temporary resources. If capture fails, export the maps without a thumbnail and report the fallback; do not fail the material export.
+
+If the thumbnail is absent or invalid, Blender uses a generic neutral sphere/material icon. A missing thumbnail must never block map import. Thumbnail data is never used as a substitute for full-resolution textures.
+
+## 7. Export and import rules
+
+Android should expose both:
+- **Seamless Material (.ssmat)**
+- **Standard ZIP (.zip)**
+
+Both actions call the same canonical writer. Only the output extension differs. Their internal entries and manifest semantics must be the same. Prefer deterministic entry order and stable metadata for reproducible archives.
+
+Android's new importer and the Blender add-on must both read:
+1. canonical `manifest.json` packages with either extension;
+2. legacy Android ZIP packages with either extension.
+
+The Blender importer should present both extensions in the same file selector, allow batch selection, validate the ZIP structure and use the manifest's semantic channel mapping. The extension is not proof of package type.
+
+## 8. Compatibility and archive security
 
 - Unknown optional fields should be preserved or ignored safely.
 - Unknown required major versions report unsupported format.
-- A missing asset or checksum mismatch is surfaced; never silently substitute another map.
-- Preview-only thumbnails cannot replace full-resolution source maps.
+- Missing assets or checksum mismatch are surfaced; never silently substitute another map.
 - Dimension mismatch is reported and never silently stretched.
-- Normal convention mismatch offers an explicit green-channel conversion.
+- Normal convention mismatch offers explicit green-channel conversion.
 - Minor format versions may add optional fields with safe defaults.
+- Set limits for entry count, expanded bytes, per-image bytes, compression ratio, dimensions and path length.
+- Reject traversal, duplicate normalized paths, symlinks, encrypted entries and invalid archive structures.
+- Decode in bounded memory. Do not load network URLs from the manifest.
+- Never execute archive content.
 
-## Archive security
+## 9. Detailed build instructions
 
-Set limits for entry count, expanded bytes, per-image bytes, compression ratio, dimension and path length. Reject traversal and symlink entries. Decode in bounded memory. Validate all hashes. Do not load network URLs from manifest.
+See [BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md) for the full Blender add-on and Android companion implementation brief, including legacy package detection, semantic node pairing, transparent sphere thumbnail capture, test fixtures, security limits and release gates.
