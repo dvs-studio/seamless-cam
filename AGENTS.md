@@ -40,3 +40,13 @@
 - Do not invent absent channels. Current Android generated output is Base Color/Albedo, Normal, Height/Displacement, Roughness and Metallic; AO, Emission and Bump are not currently generated.
 - Keep archive parsing independent of Blender node creation. Use standard Principled nodes as a guaranteed fallback. Integrate Image Titan only after inspecting its real node identifiers and socket API; do not guess custom-node identifiers.
 - Do not mark the feature complete until archive tests, Blender 3.6 import and Android device thumbnail tests pass. Update feature indexes and changelog with evidence.
+
+
+## Android compile regression guard — PixelBuffer/Edit layer API (2026-12-02)
+
+- Read the latest Android failure entry in `BUILD_DIAGNOSTICS.md` before modifying Edit-layer code.
+- `PixelBuffer` currently exposes `copy()` and `resizeBilinear(width, height)`, not `deepCopy()` or `resized(width, height)`. Add explicit delegating aliases or update all PixelBuffer call sites; never assume stack-level `EditLayerStack.resized()` is also a PixelBuffer method.
+- Preserve the existing periodic resize sampler for seamless tile buffers unless a separate, tested non-periodic resize is intentionally introduced.
+- Add tests for independent pixel-array ownership, same-size copy, target dimensions, periodic boundaries and alpha preservation.
+- Do not change Gradle/JDK/AGP/Kotlin/Android SDK or signing to address unresolved Kotlin symbols. Confirm both `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` before running and reporting the full CI suite.
+- CI run #46859233578 on `bd6cc1d9` is a source compile failure. Earlier green runs refer to older source revisions and are not evidence that the current Edit-layer implementation builds.
