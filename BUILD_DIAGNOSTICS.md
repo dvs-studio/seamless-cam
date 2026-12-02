@@ -290,3 +290,62 @@ A green run must point to the corrected source commit, not an older commit. Phys
 - **Off-screen 360° sphere thumbnail (`PbrMaterialRenderer.kt`):** Added GL-thread off-screen RGBA FBO + depth attachment capture with transparent clear, vertical PNG row flip, GL state restoration, resource cleanup, and non-blocking export fallback.
 - **Edit Paint Layers (`EditLayerEngine.kt`, `BitmapBridge.kt`, `EditScreen.kt`, `PbrScreen.kt`, `StudioModels.kt`, `StudioViewModel.kt`):** Added layer stack CRUD, Layer Lock, alpha-clearing Eraser, wrap-aware Clone Stamp (`Active`/`Composite`), Undo/Redo, WIP/project layer persistence, and canonical visible-layer composite handoff to PBR.
 - **Preserved guards & test suite:** Left `MainActivity.kt` `TopWorkspaceBar()` and `PbrMaterialRenderer.kt` `parallaxOcclusionMap()` untouched; checked brace/paren balance across all `.kt` files; extended `SeamlessStudioTestSuite.kt` to **48 pure-JVM tests** (`test43`–`test48`), awaiting fresh Android CI and physical-device verification.
+
+
+## 2026-12-02 — Android Kotlin compile regression: missing PixelBuffer methods
+
+**Current status: debug and release Kotlin compilation both fail.** [Android CI run #46859233578](https://github.com/dvs-studio/seamless-cam/actions/runs/46859233578), commit `bd6cc1d9ca7dbf12ba622d6347abf06ac8d2a1e0`. Java, Android SDK, Gradle and CI signing setup all pass. The failure occurs in `:app:compileDebugKotlin` and `:app:compileReleaseKotlin`, before downstream test/lint/package/signing tasks can complete. This is a source API mismatch, not a Gradle, JDK, Android SDK or signing problem.
+
+### Exact compiler diagnostics
+
+```
+EditLayerEngine.kt:97:33   Unresolved reference: deepCopy
+EditLayerEngine.kt:162:58  Unresolved reference: deepCopy
+EditLayerEngine.kt:186:46  Unresolved reference: resized
+EditLayerEngine.kt:313:33  Unresolved reference: deepCopy
+StudioViewModel.kt:3046:24 Unresolved reference: resized
+```
+
+### Confirmed source cause
+
+`PixelBuffer.kt` currently declares:
+- `fun copy(): PixelBuffer` — constructs a new buffer using `pixels.copyOf()`, so its pixel storage is independent.
+- `fun resizeBilinear(targetWidth: Int, targetHeight: Int): PixelBuffer` — resizes using the existing periodic bilinear sampler and returns a copy when dimensions are unchanged.
+
+It does **not** declare `deepCopy()` or `resized(width, height)`. The new Edit layer implementation calls those missing names. The layer-stack methods `EditLayerStack.deepCopyBuffers()` and `EditLayerStack.resized()` are separate, valid stack-level methods; do not confuse them with methods on `PixelBuffer`.
+
+### Recommended minimal source repair
+
+Add compatibility methods to `PixelBuffer` so the new layer code retains its descriptive call sites and delegates to the existing tested implementation:
+
+```kotlin
+fun deepCopy(): PixelBuffer = copy()
+
+fun resized(targetWidth: Int, targetHeight: Int): PixelBuffer =
+    resizeBilinear(targetWidth, targetHeight)
+```
+
+Place these methods inside `PixelBuffer`, not inside `CropEngine` or its companion object. Alternatively, update every PixelBuffer call site to use `copy()` and `resizeBilinear()`; do not rename or remove the separate `EditLayerStack` methods.
+
+The alias approach is the smaller, lower-risk change because it avoids touching layer-stack logic and the ViewModel call sites. Preserve the current periodic resize behaviour: these buffers represent seamless tile images, and changing the sampler to clamped resizing could create edge discontinuities. Validate positive dimensions and preserve alpha as the existing implementation does.
+
+### Regression tests to add
+
+- `deepCopy()` returns equal dimensions/pixels but owns an independent `IntArray`; modifying the copy must not mutate the source.
+- `resized(w, h)` returns exactly the requested dimensions and preserves periodic sampling at opposite edges.
+- Same-size resize returns an independent copy, not the original buffer or a shared pixel array.
+- Resizing transparent fixtures retains alpha correctly.
+- Exercise layer duplication, `deepCopyBuffers()`, stack resize, WIP restore and project restore because all use these operations.
+
+### Required verification
+
+Run locally from repository root:
+
+```bash
+./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin
+./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+```
+
+Then verify a new GitHub Actions run on the repaired commit. Require debug and release compilation, all JVM tests, lint, debug APK, release APK, release AAB, APK signature verification and artifact upload. The prior successful Android runs on earlier commits do not validate the new Edit-layer code. Physical-device Edit layer/eraser/clone tests remain a separate release gate.
+
+**Diagnosis scope:** this is a confirmed source-level solution recommendation. The Kotlin source has not been repaired by this documentation entry, and no post-fix CI success is claimed.
