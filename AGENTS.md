@@ -28,3 +28,15 @@
 - HeightMapGenerator.generate accepts exactly (baseTexture, params); the test incorrectly passed a seed argument twice. The height generator is deterministic and does not consume a seed. Remove those named arguments.
 - SeamBlender exposes blendSeams(source, params, onProgress?, isCancelled?), not blend(source, params). Tests must call the public blendSeams API.
 - These test-source API mismatches are corrected on main. Run the full Android CI again and inspect any subsequent compiler/test failures separately. Do not claim CI green until tests, lint, APK/AAB assembly and signing verification pass.
+
+
+## Shared material archive and Blender importer contract — 2026-12-02
+
+- Before changing material package import/export, read `docs/SHARED_MATERIAL_FORMAT.md` and `docs/BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md`.
+- Treat `.ssmat` and `.zip` as two extensions for the same ZIP container and canonical manifest. Import by ZIP signature and internal structure, never by extension alone. A valid archive must continue to import after the user renames its extension.
+- Preserve legacy Android ZIP import: root-level `Albedo.*`, `Normal.png`, `Displacement.png`, `Roughness.png`, `Metallic.png`, optional `material-settings.json`, `source_original.png` and `preview_tiled_3x3.png`.
+- Android's canonical writer must produce one package structure for both extensions. Keep the reader backward-compatible with existing legacy ZIPs.
+- The thumbnail is optional presentation data. Android should capture the real 360-degree PBR sphere to a transparent PNG through an off-screen RGBA GLES2 framebuffer; a capture failure must not block export. Blender must show a generic thumbnail fallback and still import the maps.
+- Do not invent absent channels. Current Android generated output is Base Color/Albedo, Normal, Height/Displacement, Roughness and Metallic; AO, Emission and Bump are not currently generated.
+- Keep archive parsing independent of Blender node creation. Use standard Principled nodes as a guaranteed fallback. Integrate Image Titan only after inspecting its real node identifiers and socket API; do not guess custom-node identifiers.
+- Do not mark the feature complete until archive tests, Blender 3.6 import and Android device thumbnail tests pass. Update feature indexes and changelog with evidence.
