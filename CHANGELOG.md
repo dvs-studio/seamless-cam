@@ -152,3 +152,11 @@
 - Root cause identified: an extra closing brace after the screen-rotation `IconButton` in `TopWorkspaceBar()`, prematurely closing the inner toolbar `Row` before the Appearance and About buttons. Introduced in commit `5bab7b9`.
 - Recommended source fix and exact verification sequence are recorded in `BUILD_DIAGNOSTICS.md`, `BUILD_AND_RELEASE.md`, `DEVELOPMENT.md` and `AGENTS.md`.
 - **Documentation-only update:** Kotlin source and workflow YAML have not been changed. CI remains failing until the redundant brace is removed and a fresh run passes.
+
+
+## 2026-12-02 — Android CI compile investigation
+
+- Investigated [Android CI run #46859233578](https://github.com/dvs-studio/seamless-cam/actions/runs/46859233578), commit `bd6cc1d9ca7dbf12ba622d6347abf06ac8d2a1e0`.
+- Confirmed five unresolved Kotlin references caused by Edit-layer code calling `PixelBuffer.deepCopy()` and `PixelBuffer.resized()`, while `PixelBuffer.kt` currently provides `copy()` and `resizeBilinear()`.
+- Documented the minimal compatibility-alias repair, periodic-resize and alpha-preservation requirements, regression tests and debug/release verification sequence in `BUILD_DIAGNOSTICS.md` and `AGENTS.md`.
+- **Documentation only:** Kotlin source and Gradle/workflow configuration have not been changed; the current Android CI remains failed pending source repair and a fresh successful run.
