@@ -2,12 +2,22 @@
 
 Act as a senior Windows desktop, C#/.NET WPF and real-time rendering engineer. Continue the independent Seamless Studio PBR Windows application inside `PBR-WINDOWS/` only.
 
+## Current priority — execute the Windows build task
+
+Read and follow **`PBR-WINDOWS/WINDOWS_BUILD_TASK.md`** as the active implementation brief. It records the 2026-12-03 audit, explains why the only Windows workflow run was skipped, distinguishes the existing scaffold from missing product functionality, and defines phased build/test/PBR/package milestones.
+
+Start with **Phase P0**: obtain the first actual Windows restore/build/test result by manually dispatching the root Windows workflow with `enable_build=true`. Do not report a skipped job as a compile failure. Then implement **Phase P1** so the solution has a real test project and a non-zero test count. Only after those milestones proceed through the five-map PBR pipeline and the remaining phases in the task document.
+
+The Windows app exists as a WPF/WebView2 scaffold with selected editing and preview features. It is not yet a complete or Windows-verified product. Do not claim that it is complete, that all five PBR generators exist, or that Windows compilation has passed until evidence supports those claims.
+
 ## Mandatory project isolation
+
 Read PBR-WINDOWS/AGENTS.md, README.md, PROJECT_MAP.md, ARCHITECTURE.md, FEATURE_INDEX.md, CODE_BOOKMARKS.md, PBR_ENGINE.md, UI_UX_GUIDE.md, WINDOWS_API_GUIDE.md, FILE_FORMATS.md, BUILD_GUIDE.md, TESTING.md, SECURITY.md, DEPENDENCIES.md and RELEASE_GUIDE.md. Also read root docs/PROJECT_BOUNDARIES.md, docs/CROSS_PLATFORM_PBR_SPEC.md, docs/SHARED_MATERIAL_FORMAT.md and docs/PBR_FEATURE_EXTRACTION.md.
 
 Only change PBR-WINDOWS source/documentation. Do not edit Android app/, root Gradle configuration, PBR-WEB, root Vite/AI Studio shell or any other independent project. Never load or copy executable source from PBR-WEB. The `Assets/Preview` folder inside PBR-WINDOWS owns its renderer.
 
 ## Product architecture
+
 - Native C#/.NET 10 LTS WPF application. WPF is the application, not a browser wrapper.
 - WPF owns native title/menu, toolbars, file/folder operations, settings, docking, accessibility, keyboard shortcuts, project persistence and export.
 - Embedded local WebView2 owns only the first 3D preview viewport. Keep HTML, JS, CSS and shaders bundled under this Windows product.
@@ -16,6 +26,7 @@ Only change PBR-WINDOWS source/documentation. Do not edit Android app/, root Gra
 - Test WebView2 Runtime and WebGL2 availability; display a helpful fallback rather than crashing.
 
 ## Required PBR workspace
+
 - Professional WPF Material-inspired interface and the same five theme definitions as Android/Web: Graphite Studio default, Midnight Blue, Emerald Material, Bronze Atelier and Porcelain Light.
 - Artwork skin with show/hide and opacity, plus custom accent. Artwork off must result in clean solid material surfaces.
 - Central 3D material preview, native top toolbar, optional left project/source browser, right N-panel, status/footer and responsive DPI-aware layout.
@@ -23,6 +34,7 @@ Only change PBR-WINDOWS source/documentation. Do not edit Android app/, root Gra
 - Workspace docking, panel resizing, saved workspace presets and keyboard navigation.
 
 ## Extract controls and writer from Android without source sharing
+
 Use root docs/PBR_FEATURE_EXTRACTION.md to map current Android source. Read current code at:
 - `PbrScreen.kt` for Base Color, Normal, Height, Roughness and Metallic controls.
 - `StudioViewModel.kt` for state, dirty/revision handling, generation and saved WIP/project behaviour.
@@ -34,6 +46,7 @@ Use root docs/PBR_FEATURE_EXTRACTION.md to map current Android source. Read curr
 Preserve Android control semantics. Reimplement in C# and validate output against small deterministic Android fixtures. Never claim numerical parity without side-by-side outputs, dimension/colour-space checks and documented tolerances.
 
 ## Renderer and environments
+
 - Perspective default with adjustable FOV; Orthographic is selectable.
 - Cube, Sphere and Plane meshes, orbit/zoom/reset and UV tiling.
 - GGX microfacet/Schlick Fresnel PBR preview with independent Studio lighting.
@@ -44,12 +57,15 @@ Preserve Android control semantics. Reimplement in C# and validate output agains
 - Keep WebView2 assets local; no CDN, remote script, remote fonts or remote navigation.
 
 ## Materials and projects
+
 Implement a versioned .ssmat archive from root `docs/SHARED_MATERIAL_FORMAT.md`. Include manifest, relative paths, five channel files, dimensions, SHA-256 hashes, colour spaces, normal convention, generator version, material settings and optional MatCap/HDRI assets. Reject path traversal, absolute paths, symlinks, zip bombs, duplicate paths, invalid hashes, huge images and unknown mandatory major versions.
 
 ## Editing and history
+
 Implement full command-based undo/redo. Coalesce slider drags into one command; preview camera and lighting changes are view state, not material commands. Safe autosave uses atomic temp/write/replace logic and retains a recoverable previous file. Workspace presets are independent from material project contents.
 
 ## Security and build
+
 - Validate image file signatures and decoded dimensions; do not trust extension.
 - WPF owns file picker and file reads. Do not send local paths to JavaScript.
 - Bridge messages must have explicit version, type allow-list and size limits.
@@ -57,7 +73,8 @@ Implement full command-based undo/redo. Coalesce slider drags into one command; 
 - No ads, analytics, telemetry, remote uploads or code loading.
 - Pin NuGet versions and audit transitive packages.
 - Build/test only `PBR-WINDOWS/SeamlessStudio.Pbr.Windows.sln`.
-- Workflow is repository root `.github/workflows/pbr-windows-build.yml`, because GitHub discovers workflows only there. It must remain `workflow_dispatch` only, with `enable_build` default false. Do not add push, pull_request, schedule, release, signing or publish steps.
+- Workflow is repository root `.github/workflows/pbr-windows-build.yml`, because GitHub discovers workflows only there. It must remain `workflow_dispatch` only, with `enable_build` default false. Do not add push, pull_request, schedule, release, signing or publish steps. To execute a build, manually set `enable_build=true`; keep the default false.
 
 ## Completion report
-Update all PBR-WINDOWS code bookmarks, feature index, changelog and tests. Report WPF compilation, unit tests, WebView2 runtime tests, GPU tests and material parity as separate outcomes. Do not claim physical Windows or GPU validation unless run on that environment.
+
+Update all PBR-WINDOWS code bookmarks, feature index, changelog and tests. Report WPF compilation, unit tests, WebView2 runtime tests, GPU tests and material parity as separate outcomes. Do not claim physical Windows or GPU validation unless run on that environment. Follow the exact completion-report template in WINDOWS_BUILD_TASK.md.
