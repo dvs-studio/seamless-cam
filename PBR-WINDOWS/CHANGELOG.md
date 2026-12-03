@@ -1,5 +1,12 @@
 # PBR-WINDOWS changelog
 
+## 2026-12-03 — Windows build audit and implementation task
+- Confirmed that the standalone WPF/.NET 10 application scaffold and WebView2 preview assets exist.
+- Investigated Windows Actions run [#1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318): it was skipped because `enable_build` defaults to false and the job condition requires true. No Windows compilation or test result was produced.
+- Confirmed the solution currently contains only the WPF app project; a dedicated automated test project is absent.
+- Recorded the current product boundary: selected edit/preview features exist, while the complete five-map PBR pipeline and Windows `.ssmat` package workflow remain outstanding.
+- Added `WINDOWS_BUILD_TASK.md` as the phased AI Studio implementation brief. The first milestone is an actual Windows build and a meaningful non-zero automated test suite.
+
 ## 2026-12-02 — Edit Layer Stack, Layer Lock, Eraser, Clone Stamp & `.ssproj.json` Project Persistence
 - **`Services/EditLayerEngine.cs`:** Implemented pure-C# BGRA32 `EditLayerStack`, `EditLayer`, `EditBrushSettings`, `EditCanvasTool`, and `CloneSampleMode` with strict locked-layer guards (blocking rename, delete, reorder, erase, and clone until unlocked), premultiplied `FlattenVisible`, alpha-clearing `ApplyEraserStroke` with `wrapEdges`, `ApplyCloneStampStroke` with constant per-stroke source offset and `Active`/`Composite` sampling modes, and `EditableProjectDocumentDto` `.ssproj.json` persistence.
 - **`ViewModels/MainViewModel.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs`:** Added top toolbar `Undo`/`Redo`/`Save Project`/`Load Project`, Edit brush strip + pointer reticle `BrushOverlayCanvas`, scrollable layer stack with `EditLayerItemViewModel.DisplayTitle` (avoiding `Converter={x:Null}` binding issues), inline layer rename/visibility/lock/dup/reorder/delete (with accurate lock/unlock undo label polarity), brush controls, `Alt+Click` / `Pick Source` clone sampling, `Esc` stroke cancellation, `Ctrl+Z`/`Ctrl+Y` shortcuts, and `Use Composite in PBR` WebView2 handoff.
@@ -7,7 +14,7 @@
 
 ## 2026-12-01 — POM relief, Geometry/Projection, Edit H/V Repeat, PNG Alpha & Perspective Pins
 - **Calibrated POM & WebGL2 Preview (`Assets/Preview/preview.js`, `MainWindow.xaml`):** Added `Sphere`, `Cube`, and `Plane` meshes with UVs + tangent basis; `Perspective` and `Orthographic` projections; `UV 1×1..4×4` tiling; view-space MatCap lookup; CPU height/normal derivation; and adaptive `parallaxOcclusionMap()` (`Low` 6–12 / `Med` 10–20 / `High` 16–32 steps) with zero-relief bypass, midpoint, grazing clamp, shared displaced `fract(uv)`, and `MainWindow` controls.
-- **Edit Tile & Transparent PNG Workflow (`MainWindow.xaml`, `MainWindow.xaml.cs`, `ViewModels/MainViewModel.cs`):** Added dedicated `Edit Tile & Perspective Pins` tab with independent `Repeat H (U/X)` / `Repeat V (V/Y)` switches decoupled from `PbrUvTiling`, Checkerboard/Grey/Dark/Light backdrop selector, RGBA BGRA32 decode + PNG export, and expanded `DetectImageMime` signatures (PNG, JPEG, WebP, BMP, GIF, TIFF).
+- **Edit Tile & Transparent PNG Workflow (`MainWindow.xaml`, `MainWindow.xaml.cs`):** Added dedicated `Edit Tile & Perspective Pins` tab with independent `Repeat H (U/X)` / `Repeat V (V/Y)` switches decoupled from `PbrUvTiling`, Checkerboard/Grey/Dark/Light backdrop selector, RGBA BGRA32 decode + PNG export, and expanded `DetectImageMime` signatures (PNG, JPEG, WebP, BMP, GIF, TIFF).
 - **Perspective Pins (`Services/PerspectivePinEngine.cs`, `MainWindow.xaml.cs`):** Implemented pure-C# convex/non-crossing quad validation (`ValidateQuad`), 8-DOF homography solver (`SolveHomography`), and premultiplied-alpha inverse BGRA32 rectifier (`RectifyBgra32`), wired to draggable `PinTL`..`PinBL` `Thumb` handles aligned to rendered `EditTileImage` bounds inside `PinCanvas`.
 - **Verification note:** `Assets/Preview/preview.js` passed `node --check`. `.NET 10` (`net10.0-windows`) WPF compilation and WebView2 execution remain pending on a Windows/.NET 10 SDK host.
 
