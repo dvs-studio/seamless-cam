@@ -1700,12 +1700,27 @@ class SeamlessStudioTestSuite {
         assertEquals(16, up.width)
         assertEquals(12, up.height)
         assertEquals(16 * 12, up.pixels.size)
-        // Top row center samples come from y=0 band (alpha=0) -> alpha stays 0
-        assertEquals(0, PixelBuffer.alpha(up.pixels[0 * 16 + 8]))
-        // Side columns x=0 and x=w-1 have alpha=128 in source; periodic wrap keeps left/right edge alpha consistent
-        val leftAlpha = PixelBuffer.alpha(up.pixels[6 * 16 + 0])
-        val rightAlpha = PixelBuffer.alpha(up.pixels[6 * 16 + 15])
-        assertEquals("Periodic resized left & right border alpha must match symmetrically", leftAlpha, rightAlpha)
+        // Resized pixels are sampled at target pixel centres with periodic bilinear interpolation.
+        // Compare a representative output pixel with the canonical sampler rather than assuming
+        // the first and last pixel centres have identical values.
+        val expectedTopCenter = orig.samplePeriodicBilinear(8.5f / 16f, 0.5f / 12f)
+        assertEquals("Resized pixel must match periodic bilinear sampling at its pixel centre",
+            expectedTopCenter, up.pixels[8])
+        assertTrue("Upsampled transparent fixture must retain transparency", up.hasTransparency())
+        for (px in up.pixels) {
+            assertTrue("Upsampled alpha must remain within source alpha range",
+                PixelBuffer.alpha(px) in 0..220)
+        }
+
+        // Periodicity is tested at equivalent UV coordinates (u and u + 1), not
+        // by comparing the first and last pixel centres, which are not equivalent.
+        val seamV = 0.5f
+        assertEquals("Periodic sampler must agree across the horizontal UV seam",
+            orig.samplePeriodicBilinear(0f, seamV),
+            orig.samplePeriodicBilinear(1f, seamV))
+        assertEquals("Periodic sampler must wrap negative UV coordinates",
+            orig.samplePeriodicBilinear(-0.125f, seamV),
+            orig.samplePeriodicBilinear(0.875f, seamV))
 
         // Fully semi-transparent gradient row verifies intermediate alpha interpolation & preservation
         val semi = PixelBuffer(4, 4, IntArray(16) { i ->
