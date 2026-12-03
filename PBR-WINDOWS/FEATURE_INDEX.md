@@ -2,6 +2,18 @@
 
 Status distinguishes checked-in source + JS syntax verification from Windows `.NET 10` MSBuild / WebView2 GPU execution (not available in the Linux container).
 
+## Current verification status — 2026-12-03
+
+- [ ] Windows .NET 10 restore/build verified — **not yet run**.
+- [ ] Dedicated Windows automated test project — **not present in the solution/tree**.
+- [ ] Windows WebView2 desktop runtime/GPU acceptance — **not yet performed**.
+- [ ] Five-map production generation pipeline — **not implemented/verified as a complete Windows pipeline**. Current preview derives simplified Height and Normal textures from the opened source image.
+- [ ] Canonical `.ssmat` / `.zip` material package import/export — **not implemented in PBR-WINDOWS**.
+- [x] Standalone WPF solution and application project exist.
+- [x] Manual Windows workflow exists; it is intentionally gated by `enable_build` (default false). Run #1 was skipped because the job condition was not satisfied, not because compilation failed.
+
+See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the required phases and acceptance criteria.
+
 | Feature | Status | Entry point |
 |---|---|---|
 | Visible POM displacement preview (`Low` / `Med` / `High`, midpoint, depth `0..2`) | Implemented (shader syntax verified; pending Windows build) | `Assets/Preview/preview.js` (`parallaxOcclusionMap`) + `MainWindow.xaml` |
