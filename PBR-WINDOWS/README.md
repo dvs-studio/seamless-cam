@@ -2,7 +2,22 @@
 
 A separately developed Windows desktop application built with C#/.NET 10 WPF. WPF owns the desktop experience; a bundled local WebView2/WebGL2 viewport provides the first GPU preview backend.
 
+## Current status — 2026-12-03
+
+The Windows application is an **in-progress scaffold with selected editing and preview features**, not a completed or Windows-verified PBR port.
+
+The standalone solution and WPF application project exist. Current source includes local image opening, WebView2 preview, Sphere/Cube/Plane preview, POM relief preview, Edit tile repeat, Perspective Pins, raster layers, lock, eraser, clone stamp, undo/redo and `.ssproj.json` project persistence.
+
+The complete five-map generation pipeline (Base Color, Normal, Height, Roughness and Metallic), Windows `.ssmat` package import/export, and full Windows runtime acceptance are still outstanding. The current preview derives simplified Height/Normal textures from the source image; it is not the production PBR generator pipeline.
+
+### Windows CI audit
+
+The only Windows workflow run found during the 2026-12-03 audit was [manual run #1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318). It was **skipped**, not failed: the workflow is `workflow_dispatch` only, its `enable_build` input defaults to `false`, and the job runs only when that input is explicitly true. Therefore no Windows restore, compile or test result was produced by that run.
+
+The solution currently contains only the WPF app project; a dedicated Windows test project has not yet been added. See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the implementation and verification plan.
+
 ## Build
+
 Requirements: Windows 10/11 with .NET 10 Desktop Runtime/SDK and WebView2 Runtime.
 
     dotnet restore PBR-WINDOWS/SeamlessStudio.Pbr.Windows.sln
@@ -12,21 +27,20 @@ Requirements: Windows 10/11 with .NET 10 Desktop Runtime/SDK and WebView2 Runtim
 Run the WPF project from Visual Studio or dotnet run --project PBR-WINDOWS/src/SeamlessStudio.Pbr.Windows/SeamlessStudio.Pbr.Windows.csproj.
 
 ## Rendering
+
 The initial rendering strategy is WebView2 hosting product-local WebGL2 preview assets. It avoids requiring separate D3D9/OpenGL interop for the initial version while keeping a native WPF interface. Check actual WebGL2 support at runtime and expose a fallback. The design leaves room for native D3D11 or OpenGL2 renderer backends later, behind the same preview contract.
 
 MatCap and equirectangular HDRI are separate preview modes. HDRI needs roughness-aware prefiltering for physically useful glossy reflections; a single panorama lookup is preliminary only.
 
-## Scope status
-This is a new independent Windows scaffold, not a feature-complete PBR port. Keep implementation status in FEATURE_INDEX.md honest. Compare map output with Android fixtures before claiming parity.
-
 ## Workflow
-The manual-only workflow is stored at repository-root .github/workflows/pbr-windows-build.yml because GitHub Actions does not load nested project workflow directories. Its enable_build input defaults false. No push/PR/release automation is enabled.
 
-## Current cross-platform status — 2026-12-02
+The manual-only workflow is stored at repository-root `.github/workflows/pbr-windows-build.yml` because GitHub Actions does not load nested project workflow directories. Its `enable_build` input defaults false. To run the build, explicitly dispatch the workflow with `enable_build=true`. No push/PR/release automation is enabled.
 
-- **Android / SEAMLESS-CAM:** External baseline CI run [#46770815229](https://github.com/dvs-studio/seamless-cam/actions/runs/46770815229) passed on `5e0f4174`. Subsequent local source (`test01`–`test48`) implements Edit Paint Layers, Layer Lock, Eraser, Clone Stamp, canonical `.ssmat`/`.zip` package unification, and off-screen GLES2 RGBA 360° sphere thumbnail capture (pending fresh Android CI & device checks).
-- **PBR-WEB:** Rebuilt offline editor (`49` embedded icon masks in byte-identical `PBR-WEB/index.html` === `PBR-WEB/dist/Seamless-Studio-PBR.html`) with Edit Paint Layers, Layer Lock, Eraser, Clone Stamp, IndexedDB WIP persistence, `.ssmat` round-trip, and `12/12` passing Node unit tests (browser GPU acceptance pending).
-- **PBR-WINDOWS / PC:** Independent .NET 10 WPF + WebView2 implementation now includes `Services/EditLayerEngine.cs` (BGRA32 layer stack, Lock guards, Eraser, wrap-aware Clone Stamp, `.ssproj.json` persistence, visible-composite PBR handoff), Perspective Pins, Edit H/V repeat, and calibrated POM (`preview.js` passes `node --check`; XAML/C# checked for XML & brace balance). Windows `.NET 10` MSBuild compilation and WebView2 runtime tests remain pending on a Windows host.
-- **Blender Importer (`blender-addon/`):** Packaged `blender-addon/dist/seamless_studio_importer.zip` passing `6/6` Python unit tests for canonical `.ssmat`/`.zip` and legacy Android ZIP import (live Blender GUI check pending).
+## Cross-platform context — 2026-12-03
+
+- **Android / SEAMLESS-CAM:** Android has its own Gradle workflow and implementation. Do not use Android CI as evidence of a Windows build.
+- **PBR-WEB:** The offline web editor is a separate product with its own tests and packaging. Do not copy its executable source into this application.
+- **PBR-WINDOWS / PC:** This WPF/WebView2 scaffold requires its first actual Windows CI build, a real test project, and later PBR/material-format implementation. See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md).
+- **Blender Importer:** The independent add-on has its own archive/importer test and runtime gates.
 
 Shared feature specs: [docs/EDIT_LAYER_TOOLS_SPEC.md](../docs/EDIT_LAYER_TOOLS_SPEC.md) and [docs/SHARED_MATERIAL_FORMAT.md](../docs/SHARED_MATERIAL_FORMAT.md).
