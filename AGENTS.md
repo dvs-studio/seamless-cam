@@ -50,3 +50,12 @@
 - Regression coverage (`test49`–`test50` in `SeamlessStudioTestSuite.kt`) tests independent pixel-array ownership, same-size copy, target dimensions, periodic boundaries, alpha preservation, non-positive dimension rejection, `EditLayerStack.duplicateLayer()` / `deepCopyBuffers()` / `resized()`, and WIP/project layer manifest round-trips.
 - Do not change Gradle/JDK/AGP/Kotlin/Android SDK or signing to address unresolved Kotlin symbols. Confirm both `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` before running and reporting the full CI suite.
 - CI run #46859233578 on `bd6cc1d9` was a source compile failure; source repair is applied locally, and fresh CI verification on the repaired commit is still required before claiming green.
+
+
+## Android CI follow-up — PixelBuffer compile recovered, test49 assertion corrected (2026-12-03)
+
+- Android CI run #126 on commit `991facd0843b4196bc05596c6c2b92ee5054f634` confirms both `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` now pass. The earlier missing `PixelBuffer.deepCopy()` / `resized()` compile failure is no longer the current blocker.
+- Run #126 fails later in `:app:testDebugUnitTest`, specifically `test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership` at `SeamlessStudioTestSuite.kt:1704`. The test incorrectly expected an upscaled pixel-centre sample to retain the exact alpha of one source row, and incorrectly treated first/last output pixel centres as equivalent seam coordinates.
+- Preserve production `PixelBuffer.resizeBilinear()`: it samples periodic UVs at target pixel centres and uses premultiplied-alpha interpolation. Do not change the sampler to force the first and last output columns to match.
+- Regression test correction: compare a representative resized output pixel with `samplePeriodicBilinear()` at the exact target pixel-centre UV; validate alpha remains within the fixture's source range; test periodicity using equivalent UVs (`u` and `u + 1`, including a negative coordinate) rather than comparing different pixel centres.
+- Run #126 also reached lint and APK/AAB assembly tasks; the workflow remains failed because one JVM test failed, and the separate APK-signature verification step was skipped. A fresh full CI run is required after this test correction. See `BUILD_DIAGNOSTICS.md`.
