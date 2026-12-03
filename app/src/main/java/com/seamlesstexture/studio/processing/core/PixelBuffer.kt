@@ -25,6 +25,8 @@ class PixelBuffer(
 
     fun copy(): PixelBuffer = PixelBuffer(width, height, pixels.copyOf())
 
+    fun deepCopy(): PixelBuffer = copy()
+
     fun mirrored(mirrorX: Boolean, mirrorY: Boolean): PixelBuffer {
         if (!mirrorX && !mirrorY) return copy()
         val out = IntArray(width * height)
@@ -174,6 +176,9 @@ class PixelBuffer(
     }
 
     fun resizeBilinear(targetWidth: Int, targetHeight: Int): PixelBuffer {
+        require(targetWidth > 0 && targetHeight > 0) {
+            "Resize target dimensions must be positive ($targetWidth x $targetHeight)"
+        }
         if (targetWidth == width && targetHeight == height) return copy()
         val out = IntArray(targetWidth * targetHeight)
         for (y in 0 until targetHeight) {
@@ -185,6 +190,9 @@ class PixelBuffer(
         }
         return PixelBuffer(targetWidth, targetHeight, out)
     }
+
+    fun resized(targetWidth: Int, targetHeight: Int): PixelBuffer =
+        resizeBilinear(targetWidth, targetHeight)
 
     companion object {
         fun wrapIndex(i: Int, size: Int): Int {

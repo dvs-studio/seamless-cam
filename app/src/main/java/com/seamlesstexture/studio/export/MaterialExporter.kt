@@ -40,6 +40,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.TreeMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -74,7 +75,7 @@ object CanonicalPackageCodec {
 
     fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xFF) }
     }
 
     fun encodeMaterialSettingsJson(pkg: MaterialSettingsPackage): String = json.encodeToString(pkg)

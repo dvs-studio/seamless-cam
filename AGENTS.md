@@ -45,8 +45,8 @@
 ## Android compile regression guard — PixelBuffer/Edit layer API (2026-12-02)
 
 - Read the latest Android failure entry in `BUILD_DIAGNOSTICS.md` before modifying Edit-layer code.
-- `PixelBuffer` currently exposes `copy()` and `resizeBilinear(width, height)`, not `deepCopy()` or `resized(width, height)`. Add explicit delegating aliases or update all PixelBuffer call sites; never assume stack-level `EditLayerStack.resized()` is also a PixelBuffer method.
+- `PixelBuffer` now declares `fun deepCopy(): PixelBuffer = copy()` and `fun resized(targetWidth: Int, targetHeight: Int): PixelBuffer = resizeBilinear(targetWidth, targetHeight)` directly inside `class PixelBuffer` (with positive-dimension validation and the existing periodic bilinear sampler preserved), keeping stack-level `EditLayerStack.deepCopyBuffers()` and `EditLayerStack.resized()` separate.
 - Preserve the existing periodic resize sampler for seamless tile buffers unless a separate, tested non-periodic resize is intentionally introduced.
-- Add tests for independent pixel-array ownership, same-size copy, target dimensions, periodic boundaries and alpha preservation.
+- Regression coverage (`test49`–`test50` in `SeamlessStudioTestSuite.kt`) tests independent pixel-array ownership, same-size copy, target dimensions, periodic boundaries, alpha preservation, non-positive dimension rejection, `EditLayerStack.duplicateLayer()` / `deepCopyBuffers()` / `resized()`, and WIP/project layer manifest round-trips.
 - Do not change Gradle/JDK/AGP/Kotlin/Android SDK or signing to address unresolved Kotlin symbols. Confirm both `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` before running and reporting the full CI suite.
-- CI run #46859233578 on `bd6cc1d9` is a source compile failure. Earlier green runs refer to older source revisions and are not evidence that the current Edit-layer implementation builds.
+- CI run #46859233578 on `bd6cc1d9` was a source compile failure; source repair is applied locally, and fresh CI verification on the repaired commit is still required before claiming green.

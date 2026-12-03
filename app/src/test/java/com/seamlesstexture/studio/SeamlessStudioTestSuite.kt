@@ -1658,7 +1658,174 @@ class SeamlessStudioTestSuite {
         assertTrue("Clone stamp from red patch must stamp red pixels (r=${PixelBuffer.red(stampedAtRight)})", PixelBuffer.red(stampedAtRight) > 160)
     }
 
+    @Test
+    fun test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership() {
+        // Construct an 8x6 transparent/periodic fixture with distinct RGB and alpha per pixel
+        val w = 8
+        val h = 6
+        val srcPixels = IntArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            // Periodic smooth wave on RGB, varying alpha including transparent (0) and translucent (128)
+            val a = if (x == 0 || x == w - 1) 128 else if (y == 0) 0 else 220
+            val r = (128 + (90 * cos((2.0 * PI * x) / w)).toInt()).coerceIn(0, 255)
+            val g = (128 + (90 * sin((2.0 * PI * y) / h)).toInt()).coerceIn(0, 255)
+            val b = ((x * 20 + y * 30) % 256)
+            PixelBuffer.argb(a, r, g, b)
+        }
+        val orig = PixelBuffer(w, h, srcPixels)
+
+        // 1. deepCopy() preserves width/height/pixels and owns an independent IntArray
+        val dup = orig.deepCopy()
+        assertFalse("deepCopy must return a distinct PixelBuffer instance", dup === orig)
+        assertFalse("deepCopy must own an independent backing IntArray", dup.pixels === orig.pixels)
+        assertEquals(w, dup.width)
+        assertEquals(h, dup.height)
+        assertArrayEquals(orig.pixels, dup.pixels)
+
+        val untouchedCenter = orig.pixels[3 * w + 4]
+        dup.pixels[3 * w + 4] = PixelBuffer.argb(255, 1, 2, 3)
+        assertEquals("Mutating deepCopy must never mutate original buffer", untouchedCenter, orig.pixels[3 * w + 4])
+
+        // 2. Same-size resized() must also return an independent copy
+        val sameSize = orig.resized(w, h)
+        assertFalse("Same-size resized must return a distinct PixelBuffer instance", sameSize === orig)
+        assertFalse("Same-size resized must own an independent backing IntArray", sameSize.pixels === orig.pixels)
+        assertArrayEquals(orig.pixels, sameSize.pixels)
+        sameSize.pixels[1 * w + 2] = PixelBuffer.argb(10, 20, 30, 40)
+        assertFalse(orig.pixels[1 * w + 2] == sameSize.pixels[1 * w + 2])
+
+        // 3. Target-dimension upsample & non-square downsample preserve exact dims, periodic edges, and alpha
+        val up = orig.resized(16, 12)
+        assertEquals(16, up.width)
+        assertEquals(12, up.height)
+        assertEquals(16 * 12, up.pixels.size)
+        // Top row center samples come from y=0 band (alpha=0) -> alpha stays 0
+        assertEquals(0, PixelBuffer.alpha(up.pixels[0 * 16 + 8]))
+        // Side columns x=0 and x=w-1 have alpha=128 in source; periodic wrap keeps left/right edge alpha consistent
+        val leftAlpha = PixelBuffer.alpha(up.pixels[6 * 16 + 0])
+        val rightAlpha = PixelBuffer.alpha(up.pixels[6 * 16 + 15])
+        assertEquals("Periodic resized left & right border alpha must match symmetrically", leftAlpha, rightAlpha)
+
+        // Fully semi-transparent gradient row verifies intermediate alpha interpolation & preservation
+        val semi = PixelBuffer(4, 4, IntArray(16) { i ->
+            val x = i % 4
+            PixelBuffer.argb(if (x < 2) 100 else 200, 180, 60, 40)
+        })
+        val semiResized = semi.resized(6, 4)
+        assertEquals(6, semiResized.width)
+        assertEquals(4, semiResized.height)
+        assertTrue(semiResized.hasTransparency())
+        var sawIntermediateAlpha = false
+        for (px in semiResized.pixels) {
+            val a = PixelBuffer.alpha(px)
+            assertTrue("Alpha must stay within [100, 200] (was $a)", a in 100..200)
+            if (a in 101..199) sawIntermediateAlpha = true
+        }
+        assertTrue("Resized buffer must interpolate translucent alpha without wiping alpha channel", sawIntermediateAlpha)
+
+        // 4. Non-positive dimensions throw IllegalArgumentException
+        var threwZero = false
+        try {
+            orig.resized(0, 8)
+        } catch (_: IllegalArgumentException) {
+            threwZero = true
+        }
+        assertTrue("resized(0, h) must throw IllegalArgumentException", threwZero)
+
+        var threwNeg = false
+        try {
+            orig.resized(8, -2)
+        } catch (_: IllegalArgumentException) {
+            threwNeg = true
+        }
+        assertTrue("resized(w, -2) must throw IllegalArgumentException", threwNeg)
+    }
+
+    @Test
+    fun test50_editLayerStackDuplicateDeepCopyResizeAndManifestPersistence() {
+        val base = PixelBuffer(8, 8, IntArray(64) { i ->
+            PixelBuffer.argb(if (i % 2 == 0) 255 else 180, (i * 4) % 256, 120, 200)
+        })
+        var stack = EditLayerStack.fromSource(base, "Background")
+        val baseLayerId = stack.layers.first().id
+
+        // Source mutation after stack creation must not mutate stack's base layer
+        val savedPx = stack.layers.first().buffer.pixels[0]
+        base.pixels[0] = PixelBuffer.argb(255, 0, 0, 0)
+        assertEquals(savedPx, stack.layers.first().buffer.pixels[0])
+
+        // Duplicate layer produces independent pixel storage
+        stack = stack.duplicateLayer(baseLayerId).stack
+        assertEquals(2, stack.layers.size)
+        val dupId = stack.activeLayerId
+        assertFalse(dupId == baseLayerId)
+        val erased = stack.applyEraserStroke(
+            points = listOf(4f to 4f),
+            settings = EditBrushSettings(tool = EditBrushTool.ERASER, sizePx = 4f, hardness = 1f, opacity = 1f)
+        ).stack
+        assertEquals(0, PixelBuffer.alpha(erased.activeLayer!!.buffer.pixels[4 * 8 + 4]))
+        assertTrue(
+            "Erasing duplicate layer must not alter original base layer",
+            PixelBuffer.alpha(erased.layers.first().buffer.pixels[4 * 8 + 4]) > 0
+        )
+
+        // deepCopyBuffers() returns independent layer buffers across the entire stack
+        val snapshot = erased.deepCopyBuffers()
+        snapshot.layers[0].buffer.pixels[1] = PixelBuffer.argb(255, 9, 9, 9)
+        assertFalse(snapshot.layers[0].buffer.pixels[1] == erased.layers[0].buffer.pixels[1])
+
+        // Stack resize updates all layer dimensions & preserves alpha
+        val resizedStack = erased.resized(16, 12)
+        assertEquals(16, resizedStack.width)
+        assertEquals(12, resizedStack.height)
+        assertEquals(2, resizedStack.layers.size)
+        assertTrue(resizedStack.layers.all { it.buffer.width == 16 && it.buffer.height == 12 })
+        assertTrue(resizedStack.layers[1].buffer.hasTransparency())
+
+        // WIP and SavedProjectRecord layer metadata survive JSON serialization for restore flows
+        val jsonFmt = Json { ignoreUnknownKeys = true }
+        val metas = resizedStack.layers.map { it.toMetadata("${it.id}.png") }
+        val wip = WipManifest(
+            projectId = "wip-layers",
+            sourceRevision = 2L,
+            cropRevision = 2L,
+            seamlessRevision = 2L,
+            pbrRevision = 2L,
+            stage = WipStage.SEAMLESS_PREPARED,
+            materialTitle = "LayeredTile",
+            originalFilename = "tile.png",
+            detectedFormat = "PNG",
+            originalSourceFileName = "wip_tile.png",
+            sourceWidth = 16,
+            sourceHeight = 12,
+            layers = metas,
+            activeLayerId = resizedStack.activeLayerId
+        )
+        val decodedWip = jsonFmt.decodeFromString<WipManifest>(jsonFmt.encodeToString(wip))
+        assertEquals(2, decodedWip.layers.size)
+        assertEquals(resizedStack.activeLayerId, decodedWip.activeLayerId)
+        assertEquals(16, decodedWip.layers.first().width)
+
+        val saved = SavedProjectRecord(
+            id = "proj-layers",
+            name = "LayeredTile",
+            updatedAtEpochMs = 1_796_169_600_000L,
+            sourceWidth = 16,
+            sourceHeight = 12,
+            cropSpec = CropSpec(),
+            seamlessParams = SeamlessParams(),
+            pbrSettings = PbrMaterialSettings(),
+            layers = metas,
+            activeLayerId = resizedStack.activeLayerId
+        )
+        val decodedSaved = jsonFmt.decodeFromString<SavedProjectRecord>(jsonFmt.encodeToString(saved))
+        assertEquals(2, decodedSaved.layers.size)
+        assertEquals(resizedStack.activeLayerId, decodedSaved.activeLayerId)
+    }
+
 }
+
 
 
 
