@@ -1,3 +1,9 @@
+## [Unreleased] — 2026-12-03 Android CI PixelBuffer Compile Recovery & Periodic Resize Test Correction
+
+- **Android CI diagnosis:** Run [#126](https://github.com/dvs-studio/seamless-cam/actions/runs/47096603060) on `991facd` confirms both debug and release Kotlin compilation pass after the PixelBuffer API repair. The workflow then failed because one new JVM test assertion in `test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership` incorrectly expected exact alpha at an interpolated pixel centre (line 1704).
+- **Test correction (`SeamlessStudioTestSuite.kt`):** Replaced the invalid zero-alpha and first/last-pixel-column equality assumptions with checks against the canonical periodic bilinear sampler at target pixel-centre UVs, bounded alpha preservation, and equivalent-UV periodicity (`u` vs `u + 1`, including negative UV wrap). Production PixelBuffer sampling code was not changed.
+- **Verification status:** Run #126 reached `lintDebug`, debug/release APK assembly and release AAB assembly, but the workflow remains failed due to the unit test; APK signature verification was skipped. A fresh full Android CI run is required to verify this correction.
+
 # Changelog
 
 ## [Unreleased] — 2026-12-02 Blender Importer, Canonical `.ssmat`/`.zip` Unification, FBO Sphere Thumbnail & Cross-Platform Edit Paint Layers
