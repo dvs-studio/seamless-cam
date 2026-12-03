@@ -1,8 +1,8 @@
 # Seamless Studio — SEAMLESS-CAM
 
-## Android build status — 2026-12-01
+## Android build status — 2026-12-03
 
-The original TopWorkspaceBar parser error from runs #56–#58 has been corrected. Run #59 then failed during dependency resolution due to Maven Central HTTP 429. A bounded CI retry policy was added; Run #60 passed dependency resolution and reached Kotlin unit-test compilation, exposing three stale test API calls in SeamlessStudioTestSuite.kt: two unsupported seed arguments to HeightMapGenerator.generate and one call to nonexistent SeamBlender.blend instead of blendSeams. Those test call sites have now been corrected. A fresh full CI run is still required; compilation, tests, lint and APK/AAB packaging are not yet confirmed green.
+Android CI run #126 confirms the PixelBuffer API repair compiles in both debug and release variants. The workflow then failed in `test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership` because two test expectations misunderstood periodic bilinear sampling at pixel centres. Those assertions have been corrected without changing production image-processing code. A fresh full CI run is still required to confirm all 50 tests, lint, APK/AAB packaging and APK signature verification. See `BUILD_DIAGNOSTICS.md`.
 
 See docs/BUILD_DIAGNOSTICS.md for run-by-run evidence.
 
@@ -22,6 +22,6 @@ Implementation briefs and contracts: [docs/EDIT_LAYER_TOOLS_SPEC.md](docs/EDIT_L
 
 
 
-## Android compile status — 2026-12-02
+## Android compile and test status — 2026-12-03
 
-Android CI run [#46859233578](https://github.com/dvs-studio/seamless-cam/actions/runs/46859233578) on `bd6cc1d9` failed debug and release Kotlin compilation because Edit-layer code called missing `PixelBuffer.deepCopy()` and `PixelBuffer.resized()` methods. Both compatibility methods have now been added inside `PixelBuffer` (`copy()` and positive-validated periodic `resizeBilinear()`), `CanonicalPackageCodec.sha256Hex` uses `Locale.US`, and `test49`–`test50` (**50 pure-JVM tests total**) have been added in `SeamlessStudioTestSuite.kt`. A fresh Android CI run (`:app:compileDebugKotlin`, `:app:compileReleaseKotlin`, `testDebugUnitTest`, `lintDebug`, APK/AAB assembly, and `apksigner verify`) is still required because JDK/Gradle are unavailable inside this container; earlier green CI runs do not validate the Edit-layer commit. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
+Android CI [run #126](https://github.com/dvs-studio/seamless-cam/actions/runs/47096603060) on `991facd` confirms `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` pass with the new `PixelBuffer.deepCopy()` and `PixelBuffer.resized()` methods. The run failed later in `:app:testDebugUnitTest`: `test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership` contained incorrect assumptions about alpha interpolation and first/last pixel-centre equality. The test has been corrected to check the actual periodic sampler at target pixel-centre UVs and equivalent-UV wrap coordinates; production PixelBuffer code was left unchanged. Run #126 also reached lint and APK/AAB assembly, but APK signature verification was skipped because the test task failed. A fresh full CI run is still required to confirm all 50 tests and the complete workflow. See [BUILD_DIAGNOSTICS.md](BUILD_DIAGNOSTICS.md).
