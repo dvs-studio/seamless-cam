@@ -357,3 +357,53 @@ Then verify a new GitHub Actions run on the repaired commit. Require debug and r
 - **Cross-file Kotlin static audit:** Checked brace/paren balance across all 35 `.kt` files, verified every `Icons.Default.*` import across Compose screens, and cross-checked every UI `viewModel.*` call and `state.*` field against `StudioViewModel.kt` with zero mismatches.
 - **`SeamlessStudioTestSuite.kt` (`test49`–`test50`, 50 tests total):** Added `test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership` and `test50_editLayerStackDuplicateDeepCopyResizeAndManifestPersistence` covering independent `IntArray` ownership on `deepCopy()` and same-size `resized()`, shrink/upsample target dimensions, symmetric periodic border sampling, translucent/zero alpha preservation, non-positive dimension `IllegalArgumentException`, `EditLayerStack.duplicateLayer()` / `deepCopyBuffers()` / `resized()`, and `WipManifest` / `SavedProjectRecord` layer metadata round-trips.
 - **Current CI status:** Pending fresh GitHub Actions Android CI run (`./gradlew --no-daemon clean :app:compileDebugKotlin :app:compileReleaseKotlin testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease` + `apksigner verify`), because `java` / JDK 17 / Android Gradle are unavailable inside this container. Do not claim Android CI green until the repaired commit passes in CI.
+
+
+## 2026-12-03 — Run #126: Kotlin compilation recovered; test49 assertion failure
+
+- **Workflow:** Android CI, run #126
+- **Run ID:** `47096603060`
+- **Run URL:** https://github.com/dvs-studio/seamless-cam/actions/runs/47096603060
+- **Commit under test:** `991facd0843b4196bc05596c6c2b92ee5054f634`
+- **Job:** Build and Test Android App
+- **Job ID:** `144219122825`
+- **Failed task:** `:app:testDebugUnitTest`
+- **Failing test:** `SeamlessStudioTestSuite > test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership`
+- **Failure location:** `app/src/test/java/com/seamlesstexture/studio/SeamlessStudioTestSuite.kt:1704`
+- **Result:** 50 tests completed; 1 failed.
+
+### What the latest run proves
+
+The previous PixelBuffer API compile issue is resolved on the tested commit:
+- `:app:compileDebugKotlin` completed.
+- `:app:compileReleaseKotlin` completed.
+- Unit-test Kotlin compilation completed.
+- The Gradle log proceeded through `lintDebug`, `assembleDebug`, `assembleRelease` and `bundleRelease`.
+- The Android artifact upload completed (artifact ID `15715035191`).
+
+The overall workflow is nevertheless **failed**, because `:app:testDebugUnitTest` reported one assertion failure. The separate APK signing-verification step was skipped after the overall build command returned failure. Do not report the workflow as green or treat the uploaded artifact as proof of verified signing.
+
+### Root cause — incorrect test expectation, not a PixelBuffer compile or resize defect
+
+The failing assertion expected alpha zero for the first row of a 16×12 resize from an 8×6 source. `resizeBilinear()` samples at target pixel centres, so the first output row uses `v = 0.5 / 12`; this lies between source rows and correctly interpolates alpha from the transparent first row toward the next row. The test's expectation that the output alpha must remain exactly zero was invalid.
+
+The following assertion in the same test also compared the first and last output pixel centres as though they represented the same UV coordinate. They do not: their centre coordinates differ. Periodicity should be tested at equivalent UV coordinates such as `u` and `u + 1`, or by checking the output against the periodic sampler at each target pixel centre.
+
+### Applied test-only correction
+
+- Replaced the invalid exact-zero alpha assertion with a check that a representative resized pixel exactly matches `orig.samplePeriodicBilinear()` at that output pixel's centre UV.
+- Asserted that resized alpha stays within the fixture's source alpha range and that transparency remains present.
+- Replaced the invalid first-column/last-column equality assertion with equivalent-UV periodicity checks (`0` vs `1`, and `-0.125` vs `0.875`).
+- Kept production `PixelBuffer` code unchanged. Its independent-copy aliases, positive-dimension validation, periodic bilinear sampling and alpha-aware interpolation remain intact.
+
+### Required verification after the test correction
+
+Run the full workflow command again and require:
+1. `:app:compileDebugKotlin` and `:app:compileReleaseKotlin`.
+2. All 50 JVM tests in `:app:testDebugUnitTest`.
+3. `:app:lintDebug`.
+4. Debug APK, release APK and release AAB assembly.
+5. Separate APK signature verification.
+6. Artifact upload with the expected APK/AAB and test/lint reports.
+
+**Current status:** the Kotlin compile regression is cleared by Run #126; the test49 expectation has been corrected in source, but the corrected test and full workflow still need a fresh CI run. Physical-device testing remains separate.
