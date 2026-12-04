@@ -21,17 +21,14 @@ on:
       city:
         description: "City (certificate L)"
         required: true
-        default: "Lelystad"
         type: string
       state:
         description: "State or province (certificate ST)"
         required: true
-        default: "Flevoland"
         type: string
       country:
         description: "Two-letter country code (certificate C)"
         required: true
-        default: "NL"
         type: string
 
 permissions:
