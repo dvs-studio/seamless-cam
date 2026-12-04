@@ -38,8 +38,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -lt 16 ]; then
-            echo "::error::Create one repository Actions secret named RELEASE_KEYSTORE_PASSWORD with a strong random password of at least 16 characters. This is the only signing secret required."
+          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -ne 8 ]; then
+            echo "::error::Set repository Actions secret RELEASE_KEYSTORE_PASSWORD to an exactly 8-character password."
             exit 1
           fi
           for value in "$COMMON_NAME" "$ORGANIZATION"; do
@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           RANDOM_ID="$(openssl rand -hex 12)"
-          SIGNING_DIR=".signing-$RANDOM_ID"
+          SIGNING_DIR=".szing-$RANDOM_ID"
           KEY_FILE=".android-$RANDOM_ID.bin"
           KEY_ALIAS="android-release-$GITHUB_RUN_ID"
           mkdir -p "$SIGNING_DIR"
@@ -95,19 +95,19 @@ jobs:
           {
             echo "## Android signing certificate created"
             echo
-            echo "- Hidden folder: \`$SIGNING_DIR\`"
-            echo "- Keystore file: \`$KEY_FILE\` (JKS format; raw-looking \`.bin\` extension)"
-            echo "- Alias: \`$KEY_ALIAS\`"
-            echo "- SHA-256: \`$CERT_SHA256\`"
-            echo "- The private key is password-protected using repository secret \`RELEASE_KEYSTORE_PASSWORD\`."
-            echo "- The key is not committed to Git."
+            echo "- Hidden folder: `$SIGNING_DIR`"
+            echo "- Keystore file: `$KEY_FILE` (JKS format; raw-looking `.bin` extension)"
+            echo "- Alias: `$KEY_ALIAS`"
+            echo "- SHA-256: `$CERT_SHA256`"
+            echo "- The private key is password-protected using repository secret `RELEASE_KEYSTORE_PASSWORD`."
+            echo "- The key is not committed to Git; it is retained as a workflow artifact."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload encrypted signing keystore for the generated build workflow
         uses: actions/upload-artifact@v7
         with:
           name: android-signing-${{ github.run_id }}
-          path: .signing-*/
+          path: .szing-*/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 90
