@@ -150,13 +150,21 @@ jobs:
         run: |
           set -euo pipefail
           APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          EXPECTED_CERT_SHA=""
+          if [[ "$USE_PRODUCTION_SIGNING" == "true" ]]; then
+            EXPECTED_CERT_SHA="$(keytool -exportcert -keystore "$SIGNING_KEYSTORE_PATH" -storepass:env SIGNING_KEYSTORE_PASSWORD -alias "$EXPECTED_ALIAS" | openssl dgst -sha256 | awk '{print toupper($2)}')"
+          fi
           for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
             [ -f "$apk" ] || continue
             echo "Verifying signature for $apk"
             "$APKSIGNER" verify --verbose "$apk"
             if [[ "$USE_PRODUCTION_SIGNING" == "true" && "$apk" == *"/release/"* ]]; then
-              "$APKSIGNER" verify --print-certs "$apk" | tee "$RUNNER_TEMP/apk-certificate.txt"
-              echo "Release APK certificate verified. Compare SHA-256 with the saved keystore certificate if needed."
+              ACTUAL_CERT_SHA="$("$APKSIGNER" verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: *//p' | tr -d ':' | tr '[:lower:]' '[:upper:]' | head -n 1)"
+              if [ -z "$ACTUAL_CERT_SHA" ] || [ "$ACTUAL_CERT_SHA" != "$EXPECTED_CERT_SHA" ]; then
+                echo "::error::Release APK certificate fingerprint does not match the selected production keystore."
+                exit 1
+              fi
+              echo "Release APK certificate fingerprint matches the selected production keystore."
             fi
           done
 
