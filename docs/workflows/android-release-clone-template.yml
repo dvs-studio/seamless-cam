@@ -1,0 +1,197 @@
+name: Android Release Build (Generated)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  release:
+    name: Build and Test with Generated Android Signing Certificate
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_COMPILE_SDK: '36'
+      ANDROID_BUILD_TOOLS: '36.0.0'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download generated signing certificate
+        uses: actions/download-artifact@v4
+        with:
+          name: __ARTIFACT_NAME__
+          run-id: __GENERATOR_RUN_ID__
+          github-token: \${{ github.token }}
+          path: .signing-import
+
+      - name: Load and validate generated signing identity
+        env:
+          STORE_PASSWORD: \${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$STORE_PASSWORD" ] || [ "\${#STORE_PASSWORD}" -lt 16 ]; then
+            echo "::error::Set repository secret RELEASE_KEYSTORE_PASSWORD to the strong password used by the certificate generator (minimum 16 characters)."
+            exit 1
+          fi
+
+          MANIFEST="$(find .signing-import -type f -name manifest.env -print -quit)"
+          if [ -z "$MANIFEST" ]; then
+            echo "::error::The signing artifact has no manifest.env. Re-run the certificate generator."
+            exit 1
+          fi
+
+          source "$MANIFEST"
+          KEYSTORE_PATH=".signing-import/$KEYSTORE_RELATIVE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+
+          {
+            echo "SIGNING_KEYSTORE_PATH=$GITHUB_WORKSPACE/$KEYSTORE_PATH"
+            echo "SIGNING_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
+            echo "SIGNING_KEY_PASSWORD=$STORE_PASSWORD"
+            echo "EXPECTED_CERT_SHA256=$CERT_SHA256"
+          } >> "$GITHUB_ENV"
+          echo "Generated Android signing identity loaded. Private key and password are not printed."
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-\${ANDROID_COMPILE_SDK}" \
+            "build-tools;\${ANDROID_BUILD_TOOLS}"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Verify environment
+        run: |
+          java -version
+          ./gradlew --version
+          sdkmanager --list_installed
+
+      - name: Build and test application
+        id: android_build
+        shell: bash
+        run: |
+          set -uo pipefail
+          LOG="$RUNNER_TEMP/android-build.log"
+          MAX_ATTEMPTS=3
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt/$MAX_ATTEMPTS"
+            set +e
+            ./gradlew --no-daemon --stacktrace --continue clean \
+              testDebugUnitTest \
+              lintDebug \
+              assembleDebug \
+              assembleRelease \
+              bundleRelease 2>&1 | tee "$LOG"
+            gradle_status=\${PIPESTATUS[0]}
+            set -e
+            if [ "$gradle_status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ] &&
+               grep -Eqi '429|502|503|504|Could not GET|Could not HEAD|temporarily unavailable|Read timed out|Connection reset|UnknownHostException|Temporary failure in name resolution' "$LOG"; then
+              delay=$((attempt * 30))
+              echo "Transient dependency/network failure detected; retrying after \${delay}s."
+              sleep "$delay"
+              continue
+            fi
+            exit "$gradle_status"
+          done
+          exit 1
+
+      - name: Verify APK uses the generated certificate
+        id: signing_verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKSIGNER="\${ANDROID_HOME}/build-tools/\${ANDROID_BUILD_TOOLS}/apksigner"
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:lower:]' '[:upper:]')"
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            [ -f "$apk" ] || continue
+            echo "Verifying signature for $apk"
+            "$APKSIGNER" verify --verbose "$apk"
+            if [[ "$apk" == *"/release/"* ]]; then
+              ACTUAL="$("$APKSIGNER" verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: *//p' | tr -d ':' | tr '[:lower:]' '[:upper:]' | head -n 1)"
+              if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+                echo "::error::Release APK certificate fingerprint does not match the generated signing identity."
+                exit 1
+              fi
+              echo "Release APK certificate fingerprint matches the generated identity."
+            fi
+          done
+
+      - name: Upload Android release artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seamless-cam-android-release-\${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            app/build/reports/lint-results-debug.html
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Generate CI failure report
+        if: always()
+        env:
+          BUILD_OUTCOME: \${{ steps.android_build.outcome }}
+          SIGNING_OUTCOME: \${{ steps.signing_verify.outcome }}
+        run: |
+          mkdir -p ci-diagnostics
+          {
+            echo "# Seamless-Cam release CI report"
+            echo
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Branch: $GITHUB_REF_NAME"
+            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "- Build/test outcome: **$BUILD_OUTCOME**"
+            echo "- APK signing verification: **$SIGNING_OUTCOME**"
+            echo
+            echo "## Failed unit tests"
+            if [ -d app/build/test-results/testDebugUnitTest ]; then
+              grep -hE '<testsuite|<testcase|<failure|<error' app/build/test-results/testDebugUnitTest/TEST-*.xml || true
+            else
+              echo "No JUnit XML results were produced."
+            fi
+            echo
+            echo "## Relevant Gradle errors"
+            if [ -f "$RUNNER_TEMP/android-build.log" ]; then
+              grep -iE 'FAILURE:|What went wrong:|Execution failed| error:| e: |FAILED' "$RUNNER_TEMP/android-build.log" | tail -n 100 || true
+            else
+              echo "Gradle log was not created."
+            fi
+          } | tee ci-diagnostics/CI_REPORT.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CI diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seamless-cam-release-diagnostics-\${{ github.run_number }}
+          path: |
+            ci-diagnostics/**
+            \${{ runner.temp }}/android-build.log
+            app/build/test-results/testDebugUnitTest/**
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: warn
+          retention-days: 30
