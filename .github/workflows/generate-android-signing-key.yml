@@ -82,7 +82,7 @@ jobs:
             -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" | openssl dgst -sha256 | awk '{print toupper($2)}')"
 
           {
-            printf 'KEYSTORE_RELATIVE_PATH=%s/%s\n' "$SIGNING_DIR" "$KEY_FILE"
+            printf 'KEYSTORE_FILE=%s\n' "$KEY_FILE"
             printf 'KEY_ALIAS=%s\n' "$KEY_ALIAS"
             printf 'KEYSTORE_FORMAT=JKS\n'
             printf 'CERT_SHA256=%s\n' "$CERT_SHA256"
