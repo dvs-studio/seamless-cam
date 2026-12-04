@@ -39,8 +39,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -lt 16 ]; then
-            echo "::error::Set repository secret RELEASE_KEYSTORE_PASSWORD to the strong password used by the certificate generator (minimum 16 characters)."
+          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -ne 8 ]; then
+            echo "::error::Set repository secret RELEASE_KEYSTORE_PASSWORD to the exact 8-character password used by the certificate generator."
             exit 1
           fi
 
@@ -142,7 +142,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: seamless-cam-android-release-${{ github.run_number }}
+          name: android-release-${{ github.run_number }}
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
@@ -160,7 +160,7 @@ jobs:
         run: |
           mkdir -p ci-diagnostics
           {
-            echo "# Seamless-Cam release CI report"
+            echo "# Android release CI report"
             echo
             echo "- Commit: $GITHUB_SHA"
             echo "- Branch: $GITHUB_REF_NAME"
@@ -187,7 +187,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: seamless-cam-release-diagnostics-${{ github.run_number }}
+          name: android-release-diagnostics-${{ github.run_number }}
           path: |
             ci-diagnostics/**
             ${{ runner.temp }}/android-build.log
