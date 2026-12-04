@@ -23,15 +23,49 @@ Full CI-equivalent command:
 
 Run from the repository root. Do not substitute a globally installed Gradle version.
 
-## Release signing and Android installation
+## Android release signing
 
-Android package updates require the same signing identity as the installed package.
+Android package updates require the same signing identity as the installed package unless the app is enrolled in Play App Signing and Google manages the app-signing key. A signing keystore is not a software licence or a public CA certificate: it contains a private key that identifies the publisher of app updates.
+
+### Generate a protected signing keystore through GitHub Actions
+
+1. Open **Repository Settings → Secrets and variables → Actions**.
+2. Create the repository secret **`RELEASE_KEYSTORE_PASSWORD`** with a strong, unique password of at least 12 characters. Do not put this password in workflow inputs, source files, commits, chat messages or logs.
+3. Open **Actions → Generate Android Release Signing Key → Run workflow**.
+4. Choose the key alias and certificate identity fields. The workflow uses the password secret above for both keystore and key entry, creates an RSA-3072 JKS keystore and uploads a one-day backup artifact. It does not commit the key or delete its workflow.
+5. Download the `seamless-studio-android-signing-backup` artifact and store the JKS file and password in separate secure backups. The artifact includes `keystore-base64.txt` for GitHub secret configuration. Treat the artifact as sensitive: anyone who can download it also has the encrypted keystore file.
+6. In repository Actions secrets, add:
+   - `RELEASE_KEYSTORE_BASE64`: the complete contents of `keystore-base64.txt`.
+   - `RELEASE_KEYSTORE_PASSWORD`: the same password used to generate the key.
+   - `RELEASE_KEY_ALIAS`: the exact alias chosen in the generator form.
+   - `RELEASE_KEY_PASSWORD`: the same password (the generator uses the same password for the key entry).
+7. Keep an offline copy of the JKS and password. Never commit `.jks`, `.keystore`, `.p12` or Base64 private-key material to Git.
+
+The generator refuses to run if `RELEASE_KEYSTORE_PASSWORD` is missing or too short. It does not overwrite repository files and does not change any existing signing key. If a signing key already exists, do not generate a replacement for app updates; back up and reuse the original key.
+
+### Choose the signing key in Android CI
+
+The Android workflow retains automatic push/PR validation using a temporary, per-run test key. For a manually dispatched build, GitHub now displays the checkbox:
+
+**Use the saved production Android signing key (repository secrets)**
+
+- **Unchecked (default):** uses a temporary CI key. This is the safe default for ordinary tests and pull requests.
+- **Checked:** loads and validates the four `RELEASE_*` secrets, then signs the release APK and AAB with the saved production key. If any secret is missing or invalid, the workflow stops with an explicit error rather than silently falling back to a different signing identity.
+- The release APK certificate fingerprint is compared against the selected keystore certificate during verification. The debug APK continues to use the normal Android debug key.
+
+Signing is performed by Gradle as part of `assembleRelease` and `bundleRelease`; it is not a separate post-compilation step. The workflow verifies the finished APK signature afterward. The AAB is signed by the same Gradle release signing configuration; APK verification does not by itself prove Play upload or store acceptance.
+
+### Key safety
+
+The signing key is the identity needed to issue compatible updates. Losing it can prevent updates to an already distributed app (unless a supported Play App Signing recovery/upgrade path applies). Keep at least two secure backups, restrict artifact access, and never publish the password beside the keystore. The generated self-signed certificate is for Android app signing; it is not a publicly trusted TLS/website certificate.
+
+### Local and CI signing behaviour
 
 1. **Production release signing:** supply `SIGNING_KEYSTORE_PATH`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS`, and `SIGNING_KEY_PASSWORD` through a secure local environment or GitHub Actions secrets.
-2. **Temporary CI test signing:** when production signing secrets are absent, `.github/workflows/android.yml` generates a temporary PKCS12 certificate under `$RUNNER_TEMP/temp-release-test.p12`. The workflow verifies packaged APKs with `apksigner verify`.
+2. **Temporary CI test signing:** when production signing is not selected, `.github/workflows/android.yml` generates a temporary PKCS12 certificate under `$RUNNER_TEMP/temp-release-test.p12`. It is only for CI validation and is not a stable update identity.
 3. **Local debug-signing fallback:** when release environment values are absent, `app/build.gradle.kts` uses the Android debug signing config unless `-PRELEASE_UNSIGNED=true` is passed.
 
-Temporary certificates are for pre-release testing only. They are not production release credentials and do not provide a stable upgrade identity between CI runs. To install a test APK signed by a different key, uninstall the previously installed test build first. Never commit `.jks`, `.keystore`, or `.p12` files.
+Never use the temporary CI certificate for a public release. To install a test APK signed by a different key, uninstall the previously installed test build first.
 
 ## GitHub Actions
 
@@ -41,7 +75,7 @@ The Android workflow runs:
 - `assembleDebug`
 - `assembleRelease`
 - `bundleRelease`
-- APK signature verification with `apksigner`
+- APK signature verification (and production certificate fingerprint match when selected)
 - Artifact upload for APKs, AAB, lint report, and JVM test XML
 
 A requested task is not proof it completed. Gradle can stop at a failed prerequisite. Read the actual task execution list and first failure. Artifact upload may run with `if: always()`; it can succeed while no APK/AAB exists.
@@ -58,10 +92,9 @@ A later feature-upgrade run on 2026-11-29 compiled both debug and release Kotlin
 
 The latest run's Gradle 8.13 out-of-date/deprecation notice was informational and did not cause the failure. Do not upgrade Gradle, AGP, Kotlin, Java, SDK, or dependencies to address a unit-test assertion. Consider toolchain upgrades separately, with compatibility evidence and their own CI validation.
 
-
 ## Regression tests for image/PBR recovery
 
-Add pure JVM tests to the existing \`testDebugUnitTest\` task for:
+Add pure JVM tests to the existing `testDebugUnitTest` task for:
 - Non-square texture allocation/UV scale math and 3×3 atlas generation.
 - Periodic edge values and edge gradients for all five PBR maps.
 - Deterministic PBR generation from one canonical source revision.
@@ -70,11 +103,9 @@ Add pure JVM tests to the existing \`testDebugUnitTest\` task for:
 - Cancellation that never returns partial pixels as a completed image.
 - WIP manifest/atomic persistence logic wherever it can remain pure JVM.
 
-Photo Picker/SAF decoder behavior (including `*/*` extensionless/wrong-MIME platform codec coverage) and actual GLSurfaceView lifecycle/context loss need emulator/device verification. The current workflow does not run connectedAndroidTest, so do not claim those are covered by JVM CI. Meanwhile pure-JVM unit tests (`test01`–`test34`, including `test34_unrestrictedFormatInspectionIgnoresExtensionAndWrongMime`) cover processing, transforms, container magic-byte inspection, QA metrics, GL layout math, and WIP persistence.
+Photo Picker/SAF decoder behavior (including `*/*` extensionless/wrong-MIME platform codec coverage) and actual GLSurfaceView lifecycle/context loss need emulator/device verification. The current workflow does not run connectedAndroidTest, so do not claim those are covered by JVM CI. Meanwhile pure-JVM unit tests cover processing, transforms, container magic-byte inspection, QA metrics, GL layout math, and WIP persistence.
 
 Preserve the existing workflow, minSdk 24, SDK 36, JDK17, Gradle 8.13, AGP 8.10.1, Kotlin 2.2.10 and GLES2. Do not introduce a new image codec dependency without separate API compatibility, licence, APK-size and release-package review. Full user-decision history is in [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md).
-
-
 
 ## Latest Kotlin compile blocker — 2026-12-01
 
