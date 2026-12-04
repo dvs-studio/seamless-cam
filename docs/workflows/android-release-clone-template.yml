@@ -19,6 +19,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Download generated signing certificate
         uses: actions/download-artifact@v4
         with:
@@ -45,7 +51,7 @@ jobs:
           fi
 
           source "$MANIFEST"
-          KEYSTORE_PATH=".signing-import/$KEYSTORE_RELATIVE_PATH"
+          KEYSTORE_PATH="$(dirname "$MANIFEST")/$KEYSTORE_FILE"
           test -s "$KEYSTORE_PATH"
           keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
 
@@ -57,12 +63,6 @@ jobs:
             echo "EXPECTED_CERT_SHA256=$CERT_SHA256"
           } >> "$GITHUB_ENV"
           echo "Generated Android signing identity loaded. Private key and password are not printed."
-
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
