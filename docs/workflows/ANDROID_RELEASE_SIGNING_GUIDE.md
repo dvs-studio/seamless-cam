@@ -44,8 +44,8 @@ Use this for a new app or an app that has not yet been distributed under a diffe
 3. Manually run the generator. Supply a certificate common name and organisation.
 4. The generator creates an RSA-3072 JKS keystore with a random alias, random filename, and a random hidden folder whose prefix is `.szing-`.
 5. The generator stores a manifest beside the keystore. The manifest contains the keystore filename, alias, format and certificate SHA-256 fingerprint; it does not contain the password.
-6. The generator uploads the keystore folder as a restricted-lifetime Actions artifact and creates a separate `workflow_dispatch`-only release workflow pinned to that generator run.
-7. Manually run the generated release workflow. It retrieves the matching keystore, builds the project, and checks that the release APK fingerprint matches the manifest.
+6. The generator packages the complete `.szing-<random>` folder as a tar.gz Actions artifact and creates a separate `workflow_dispatch`-only release workflow pinned to that generator run.
+7. Manually run the generated release workflow. It downloads and extracts the archive into the workspace, restores the original `.szing-<random>` folder, uses the keystore directly from that folder to sign the build, and checks that the release APK fingerprint matches the manifest.
 8. Download and securely back up the keystore. Actions artifacts expire; they are not permanent key storage.
 
 Do not commit the generated `.szing-*` directory. The hidden folder name is cosmetic and does not provide security.
