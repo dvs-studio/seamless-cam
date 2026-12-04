@@ -1,121 +1,181 @@
-name: Generate Android Release Signing Key
+name: Generate Android Signing Certificate and Release Build Workflow
 
 on:
   workflow_dispatch:
     inputs:
-      key_alias:
-        description: "Alias stored inside the Android signing keystore"
-        required: true
-        default: "seamless-studio-release"
-        type: string
       common_name:
-        description: "Developer or app name (certificate CN)"
+        description: "Certificate developer/app name"
         required: true
         default: "Seamless Studio"
         type: string
       organization:
-        description: "Organization (certificate O)"
+        description: "Certificate organization"
         required: true
         default: "Personal"
         type: string
-      city:
-        description: "City (certificate L)"
+      delete_generator_after_setup:
+        description: "Delete this generator workflow after the manual-only Android release workflow has been created"
         required: true
-        type: string
-      state:
-        description: "State or province (certificate ST)"
-        required: true
-        type: string
-      country:
-        description: "Two-letter country code (certificate C)"
-        required: true
-        type: string
+        default: false
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   generate:
-    name: Generate protected Android signing keystore
+    name: Generate signing identity and create manual Android build
     runs-on: ubuntu-latest
     steps:
-      - name: Validate inputs and signing password
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate signing password and certificate identity
         env:
           STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ inputs.key_alias }}
           COMMON_NAME: ${{ inputs.common_name }}
           ORGANIZATION: ${{ inputs.organization }}
-          CITY: ${{ inputs.city }}
-          STATE: ${{ inputs.state }}
-          COUNTRY: ${{ inputs.country }}
+        shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -lt 12 ]; then
-            echo "::error::Create the RELEASE_KEYSTORE_PASSWORD repository secret first (at least 12 characters). The value is never requested as a workflow input."
+          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -lt 16 ]; then
+            echo "::error::Create one repository Actions secret named RELEASE_KEYSTORE_PASSWORD with a strong random password of at least 16 characters. This is the only signing secret required."
             exit 1
           fi
-          [[ "$KEY_ALIAS" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "::error::Key alias may contain only letters, numbers, dot, underscore and hyphen."; exit 1; }
-          [[ "$COUNTRY" =~ ^[A-Z]{2}$ ]] || { echo "::error::Country must be a two-letter uppercase ISO country code."; exit 1; }
-          for value in "$COMMON_NAME" "$ORGANIZATION" "$CITY" "$STATE"; do
+          for value in "$COMMON_NAME" "$ORGANIZATION"; do
             if [[ "$value" == *","* || "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
               echo "::error::Certificate identity fields cannot contain commas or line breaks."
               exit 1
             fi
           done
 
-      - name: Generate JKS keystore and backup copy
+      - name: Generate certificate in a random hidden folder
+        id: certificate
         env:
           STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ inputs.key_alias }}
           COMMON_NAME: ${{ inputs.common_name }}
           ORGANIZATION: ${{ inputs.organization }}
-          CITY: ${{ inputs.city }}
-          STATE: ${{ inputs.state }}
-          COUNTRY: ${{ inputs.country }}
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p signing-backup
+          RANDOM_ID="$(openssl rand -hex 12)"
+          SIGNING_DIR=".signing-$RANDOM_ID"
+          KEY_FILE=".android-$RANDOM_ID.bin"
+          KEY_ALIAS="android-release-$GITHUB_RUN_ID"
+          mkdir -p "$SIGNING_DIR"
+
           keytool -genkeypair -v \
-            -keystore signing-backup/release-key.jks \
+            -keystore "$SIGNING_DIR/$KEY_FILE" \
             -storetype JKS \
+            -storepass:env STORE_PASSWORD \
+            -keypass:env STORE_PASSWORD \
+            -alias "$KEY_ALIAS" \
             -keyalg RSA \
             -keysize 3072 \
             -validity 10000 \
-            -alias "$KEY_ALIAS" \
-            -storepass:env STORE_PASSWORD \
-            -keypass:env STORE_PASSWORD \
-            -dname "CN=$COMMON_NAME, OU=Mobile, O=$ORGANIZATION, L=$CITY, ST=$STATE, C=$COUNTRY"
+            -dname "CN=$COMMON_NAME, OU=Mobile, O=$ORGANIZATION"
 
-          base64 -w 0 signing-backup/release-key.jks > signing-backup/keystore-base64.txt
-          keytool -list -v \
-            -keystore signing-backup/release-key.jks \
-            -storepass:env STORE_PASSWORD \
-            -alias "$KEY_ALIAS" > signing-backup/certificate-details.txt
+          keytool -list -keystore "$SIGNING_DIR/$KEY_FILE" \
+            -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+
+          CERT_SHA256="$(keytool -exportcert -keystore "$SIGNING_DIR/$KEY_FILE" \
+            -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" | openssl dgst -sha256 | awk '{print toupper($2)}')"
 
           {
-            echo "# Android signing-key backup"
+            printf 'KEYSTORE_RELATIVE_PATH=%s/%s\n' "$SIGNING_DIR" "$KEY_FILE"
+            printf 'KEY_ALIAS=%s\n' "$KEY_ALIAS"
+            printf 'KEYSTORE_FORMAT=JKS\n'
+            printf 'CERT_SHA256=%s\n' "$CERT_SHA256"
+          } > "$SIGNING_DIR/manifest.env"
+
+          echo "artifact_name=android-signing-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "Certificate generated in hidden folder: $SIGNING_DIR"
+          echo "Generated keystore filename: $KEY_FILE"
+          echo "Certificate SHA-256: $CERT_SHA256"
+          {
+            echo "## Android signing certificate created"
             echo
-            echo "- Alias: $KEY_ALIAS"
-            echo "- Format: JKS"
-            echo "- Algorithm: RSA 3072"
-            echo "- Validity: 10000 days"
-            echo "- The private key is password-protected."
-            echo "- Keep the JKS and password in separate secure backups."
-            echo "- Never commit either file to the repository."
-            echo "- To use this key in Android CI, copy keystore-base64.txt into the RELEASE_KEYSTORE_BASE64 repository secret."
-            echo "- Set RELEASE_KEY_ALIAS to the alias shown above."
-            echo "- Set RELEASE_KEY_PASSWORD to the same value as RELEASE_KEYSTORE_PASSWORD (this workflow uses the same password for both)."
-          } > signing-backup/README.txt
+            echo "- Hidden folder: \`$SIGNING_DIR\`"
+            echo "- Keystore file: \`$KEY_FILE\` (JKS format; raw-looking \`.bin\` extension)"
+            echo "- Alias: \`$KEY_ALIAS\`"
+            echo "- SHA-256: \`$CERT_SHA256\`"
+            echo "- The private key is password-protected using repository secret \`RELEASE_KEYSTORE_PASSWORD\`."
+            echo "- The key is not committed to Git."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          SHA256="$(sha256sum signing-backup/release-key.jks | awk '{print $1}')"
-          echo "Keystore SHA-256: $SHA256" >> "$GITHUB_STEP_SUMMARY"
-          echo "Generated alias: $KEY_ALIAS" >> "$GITHUB_STEP_SUMMARY"
-          echo "Backup artifact contains the password-protected JKS and Base64 copy. The password is not included."
-
-      - name: Upload signing-key backup
+      - name: Upload encrypted signing keystore for the generated build workflow
         uses: actions/upload-artifact@v7
         with:
-          name: seamless-studio-android-signing-backup
-          path: signing-backup/
+          name: android-signing-${{ github.run_id }}
+          path: .signing-*/
+          include-hidden-files: true
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 90
+
+      - name: Create manual-only Android release workflow and optionally delete this generator
+        uses: actions/github-script@v7
+        env:
+          DELETE_GENERATOR: ${{ inputs.delete_generator_after_setup }}
+          GENERATOR_RUN_ID: ${{ github.run_id }}
+          ARTIFACT_NAME: android-signing-${{ github.run_id }}
+        with:
+          script: |
+            const fs = require('fs');
+            const templatePath = 'docs/workflows/android-release-clone-template.yml';
+            const generatedPath = '.github/workflows/android-release-generated.yml';
+            const branch = context.ref.replace('refs/heads/', '');
+            const template = fs.readFileSync(templatePath, 'utf8');
+            const content = template
+              .replaceAll('__GENERATOR_RUN_ID__', process.env.GENERATOR_RUN_ID)
+              .replaceAll('__ARTIFACT_NAME__', process.env.ARTIFACT_NAME);
+
+            let existingSha;
+            try {
+              const existing = await github.rest.repos.getContent({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                path: generatedPath,
+                ref: branch
+              });
+              if (!Array.isArray(existing.data)) existingSha = existing.data.sha;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+
+            await github.rest.repos.createOrUpdateFileContents({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path: generatedPath,
+              message: 'ci(android): create manual release workflow from generated signing certificate',
+              content: Buffer.from(content, 'utf8').toString('base64'),
+              branch,
+              ...(existingSha ? { sha: existingSha } : {})
+            });
+
+            core.notice('Created .github/workflows/android-release-generated.yml. It is workflow_dispatch-only and uses this certificate-generation run.');
+            await core.summary
+              .addHeading('Android release workflow created')
+              .addLink('Open Actions', 'https://github.com/' + context.repo.owner + '/' + context.repo.repo + '/actions/workflows/android-release-generated.yml')
+              .addRaw('\nRun Android Release Build (Generated) manually. It is pinned to this certificate-generation run.\n')
+              .write();
+
+            if (process.env.DELETE_GENERATOR === 'true') {
+              const generatorPath = '.github/workflows/generate-android-signing-key.yml';
+              const current = await github.rest.repos.getContent({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                path: generatorPath,
+                ref: branch
+              });
+              await github.rest.repos.deleteFile({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                path: generatorPath,
+                message: 'ci(android): remove one-time signing certificate generator',
+                sha: current.data.sha,
+                branch
+              });
+              core.notice('The certificate generator deleted itself after creating the release workflow. The reusable template remains in docs/workflows/.');
+            } else {
+              core.notice('Generator retained. Select the delete checkbox on a future run if you want it removed after setup.');
+            }
