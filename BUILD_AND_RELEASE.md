@@ -25,47 +25,34 @@ Run from the repository root. Do not substitute a globally installed Gradle vers
 
 ## Android release signing
 
-Android package updates require the same signing identity as the installed package unless the app is enrolled in Play App Signing and Google manages the app-signing key. A signing keystore is not a software licence or a public CA certificate: it contains a private key that identifies the publisher of app updates.
+Android application signing uses a private keystore. It is not a software licence or a publicly trusted website certificate. Keep the private key out of Git source history.
 
-### Generate a protected signing keystore through GitHub Actions
+### One-time setup
 
-1. Open **Repository Settings → Secrets and variables → Actions**.
-2. Create the repository secret **`RELEASE_KEYSTORE_PASSWORD`** with a strong, unique password of at least 12 characters. Do not put this password in workflow inputs, source files, commits, chat messages or logs.
-3. Open **Actions → Generate Android Release Signing Key → Run workflow**.
-4. Choose the key alias and certificate identity fields. The workflow uses the password secret above for both keystore and key entry, creates an RSA-3072 JKS keystore and uploads a one-day backup artifact. It does not commit the key or delete its workflow.
-5. Download the `seamless-studio-android-signing-backup` artifact and store the JKS file and password in separate secure backups. The artifact includes `keystore-base64.txt` for GitHub secret configuration. Treat the artifact as sensitive: anyone who can download it also has the encrypted keystore file.
-6. In repository Actions secrets, add:
-   - `RELEASE_KEYSTORE_BASE64`: the complete contents of `keystore-base64.txt`.
-   - `RELEASE_KEYSTORE_PASSWORD`: the same password used to generate the key.
-   - `RELEASE_KEY_ALIAS`: the exact alias chosen in the generator form.
-   - `RELEASE_KEY_PASSWORD`: the same password (the generator uses the same password for the key entry).
-7. Keep an offline copy of the JKS and password. Never commit `.jks`, `.keystore`, `.p12` or Base64 private-key material to Git.
+1. In **Repository Settings → Secrets and variables → Actions**, create one repository secret named `RELEASE_KEYSTORE_PASSWORD`. Use a strong, unique random password of at least 16 characters. Do not put it in workflow inputs, source files, commits or logs.
+2. Open **Actions → Generate Android Signing Certificate and Release Build Workflow → Run workflow**.
+3. Enter the certificate common name and organization. The workflow generates an RSA-3072 JKS keystore in a random hidden folder (for example `.signing-<random>`) and gives the keystore a random raw-looking `.bin` filename. A manifest records the true format, alias, relative path and SHA-256 certificate fingerprint.
+4. The generator uploads the encrypted keystore folder as a 90-day Actions artifact. It does not commit the keystore or password.
+5. The same run creates `.github/workflows/android-release-generated.yml`. This is a separate **manual-only** clone of Android CI, pinned to the certificate-generation run and artifact.
+6. Open **Actions → Android Release Build (Generated) → Run workflow**. The generated workflow downloads the matching artifact, uses the single `RELEASE_KEYSTORE_PASSWORD` secret, discovers the keystore and alias from the manifest, builds the APK/AAB and verifies the release APK certificate fingerprint.
+7. Download and securely back up the generated artifact before its 90-day expiry. Keep the password in a separate secure password manager. The artifact is encrypted, but anyone who obtains it can attempt offline password guessing; use a strong password.
 
-The generator refuses to run if `RELEASE_KEYSTORE_PASSWORD` is missing or too short. It does not overwrite repository files and does not change any existing signing key. If a signing key already exists, do not generate a replacement for app updates; back up and reuse the original key.
+### Restored Android CI and generated release workflow
 
-### Choose the signing key in Android CI
+- `.github/workflows/android.yml` has been restored to the original build pipeline: push, pull-request and manual triggers; JDK 17; Android SDK 36; Gradle setup; unit tests; lint; debug/release APK and release AAB builds; signature checks; artifacts and CI diagnostics. It continues to use a temporary CI-only key and does not depend on the production certificate.
+- `.github/workflows/android-release-generated.yml` is created only after the certificate generator succeeds. It has only `workflow_dispatch`, downloads the artifact from that exact generator run, and performs the same Gradle build/test sequence with the generated production signing identity.
+- In the generator form, `Delete this generator workflow after the manual-only Android release workflow has been created` defaults to false. Check it to have the generator delete its own workflow file after the generated build workflow has been committed. The reusable template remains at `docs/workflows/android-release-clone-template.yml`.
+- A new generator run creates a new signing identity and updates the generated workflow to point at the new artifact. **Do not regenerate the key for an app that has already been distributed.** Reuse the original signing identity for compatible updates.
+- The 90-day artifact is a transfer mechanism, not permanent storage. If it expires, the generated build workflow can no longer retrieve that artifact. Preserve an offline backup and do not assume re-running the generator recreates the same key.
 
-The Android workflow retains automatic push/PR validation using a temporary, per-run test key. For a manually dispatched build, GitHub now displays the checkbox:
+### Reusing the workflow in another Android project
 
-**Use the saved production Android signing key (repository secrets)**
+Copy:
+- `.github/workflows/generate-android-signing-key.yml`
+- `docs/workflows/android-release-clone-template.yml`
+- The one-secret setup and operator instructions in this section.
 
-- **Unchecked (default):** uses a temporary CI key. This is the safe default for ordinary tests and pull requests.
-- **Checked:** loads and validates the four `RELEASE_*` secrets, then signs the release APK and AAB with the saved production key. If any secret is missing or invalid, the workflow stops with an explicit error rather than silently falling back to a different signing identity.
-- The release APK certificate fingerprint is compared against the selected keystore certificate during verification. The debug APK continues to use the normal Android debug key.
-
-Signing is performed by Gradle as part of `assembleRelease` and `bundleRelease`; it is not a separate post-compilation step. The workflow verifies the finished APK signature afterward. The AAB is signed by the same Gradle release signing configuration; APK verification does not by itself prove Play upload or store acceptance.
-
-### Key safety
-
-The signing key is the identity needed to issue compatible updates. Losing it can prevent updates to an already distributed app (unless a supported Play App Signing recovery/upgrade path applies). Keep at least two secure backups, restrict artifact access, and never publish the password beside the keystore. The generated self-signed certificate is for Android app signing; it is not a publicly trusted TLS/website certificate.
-
-### Local and CI signing behaviour
-
-1. **Production release signing:** supply `SIGNING_KEYSTORE_PATH`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS`, and `SIGNING_KEY_PASSWORD` through a secure local environment or GitHub Actions secrets.
-2. **Temporary CI test signing:** when production signing is not selected, `.github/workflows/android.yml` generates a temporary PKCS12 certificate under `$RUNNER_TEMP/temp-release-test.p12`. It is only for CI validation and is not a stable update identity.
-3. **Local debug-signing fallback:** when release environment values are absent, `app/build.gradle.kts` uses the Android debug signing config unless `-PRELEASE_UNSIGNED=true` is passed.
-
-Never use the temporary CI certificate for a public release. To install a test APK signed by a different key, uninstall the previously installed test build first.
+Then update the package-specific Gradle tasks, output artifact paths, artifact labels and any project-specific build environment. Keep the generated workflow manual-only and preserve the keystore outside Git. The template is intentionally plain YAML so it can be copied and adapted without a third-party signing plugin.
 
 ## GitHub Actions
 
