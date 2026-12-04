@@ -29,13 +29,13 @@ Android application signing uses a private keystore. It is not a software licenc
 
 ### One-time setup
 
-1. In **Repository Settings → Secrets and variables → Actions**, create one repository secret named `RELEASE_KEYSTORE_PASSWORD`. Use a strong, unique random password of at least 16 characters. Do not put it in workflow inputs, source files, commits or logs.
+1. In **Repository Settings → Secrets and variables → Actions**, create one repository secret named `RELEASE_KEYSTORE_PASSWORD`. Use an exactly 8-character password as required by the current generator. This is a security compromise: anyone who obtains the encrypted keystore can attempt offline guessing, so a longer password is safer. Do not put it in workflow inputs, source files, commits or logs.
 2. Open **Actions → Generate Android Signing Certificate and Release Build Workflow → Run workflow**.
 3. Enter the certificate common name and organization. The workflow generates an RSA-3072 JKS keystore in a random hidden folder (for example `.szing-<random>`) and gives the keystore a random raw-looking `.bin` filename. A manifest records the true format, keystore filename, alias and SHA-256 certificate fingerprint.
 4. The generator uploads the encrypted keystore folder as a 90-day Actions artifact. It does not commit the keystore or password.
 5. The same run creates `.github/workflows/android-release-generated.yml`. This is a separate **manual-only** clone of Android CI, pinned to the certificate-generation run and artifact.
 6. Open **Actions → Android Release Build (Generated) → Run workflow**. The generated workflow downloads the matching artifact, uses the single `RELEASE_KEYSTORE_PASSWORD` secret, discovers the keystore and alias from the manifest, builds the APK/AAB and verifies the release APK certificate fingerprint.
-7. Download and securely back up the generated artifact before its 90-day expiry. Keep the password in a separate secure password manager. The artifact is encrypted, but anyone who obtains it can attempt offline password guessing; use a password.
+7. Download and securely back up the generated artifact before its 90-day expiry. Keep the password in a separate secure password manager. The artifact is encrypted, but anyone who obtains it can attempt offline password guessing. An 8-character password is weaker than a longer passphrase; restrict access to the artifact and keep a secure offline backup.
 
 ### Restored Android CI and generated release workflow
 
