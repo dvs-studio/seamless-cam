@@ -24,16 +24,16 @@ jobs:
         with:
           name: __ARTIFACT_NAME__
           run-id: __GENERATOR_RUN_ID__
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: .signing-import
 
       - name: Load and validate generated signing identity
         env:
-          STORE_PASSWORD: \${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$STORE_PASSWORD" ] || [ "\${#STORE_PASSWORD}" -lt 16 ]; then
+          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -lt 16 ]; then
             echo "::error::Set repository secret RELEASE_KEYSTORE_PASSWORD to the strong password used by the certificate generator (minimum 16 characters)."
             exit 1
           fi
@@ -72,8 +72,8 @@ jobs:
           yes | sdkmanager --licenses > /dev/null
           sdkmanager --install \
             "platform-tools" \
-            "platforms;android-\${ANDROID_COMPILE_SDK}" \
-            "build-tools;\${ANDROID_BUILD_TOOLS}"
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -103,13 +103,13 @@ jobs:
               assembleDebug \
               assembleRelease \
               bundleRelease 2>&1 | tee "$LOG"
-            gradle_status=\${PIPESTATUS[0]}
+            gradle_status=${PIPESTATUS[0]}
             set -e
             if [ "$gradle_status" -eq 0 ]; then exit 0; fi
             if [ "$attempt" -lt "$MAX_ATTEMPTS" ] &&
                grep -Eqi '429|502|503|504|Could not GET|Could not HEAD|temporarily unavailable|Read timed out|Connection reset|UnknownHostException|Temporary failure in name resolution' "$LOG"; then
               delay=$((attempt * 30))
-              echo "Transient dependency/network failure detected; retrying after \${delay}s."
+              echo "Transient dependency/network failure detected; retrying after ${delay}s."
               sleep "$delay"
               continue
             fi
@@ -122,7 +122,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APKSIGNER="\${ANDROID_HOME}/build-tools/\${ANDROID_BUILD_TOOLS}/apksigner"
+          APKSIGNER="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
           EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:lower:]' '[:upper:]')"
           for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
             [ -f "$apk" ] || continue
@@ -142,7 +142,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: seamless-cam-android-release-\${{ github.run_number }}
+          name: seamless-cam-android-release-${{ github.run_number }}
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
@@ -155,8 +155,8 @@ jobs:
       - name: Generate CI failure report
         if: always()
         env:
-          BUILD_OUTCOME: \${{ steps.android_build.outcome }}
-          SIGNING_OUTCOME: \${{ steps.signing_verify.outcome }}
+          BUILD_OUTCOME: ${{ steps.android_build.outcome }}
+          SIGNING_OUTCOME: ${{ steps.signing_verify.outcome }}
         run: |
           mkdir -p ci-diagnostics
           {
@@ -187,10 +187,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: seamless-cam-release-diagnostics-\${{ github.run_number }}
+          name: seamless-cam-release-diagnostics-${{ github.run_number }}
           path: |
             ci-diagnostics/**
-            \${{ runner.temp }}/android-build.log
+            ${{ runner.temp }}/android-build.log
             app/build/test-results/testDebugUnitTest/**
             app/build/reports/lint-results-debug.html
           if-no-files-found: warn
