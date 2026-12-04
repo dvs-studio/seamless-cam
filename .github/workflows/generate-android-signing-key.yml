@@ -88,7 +88,11 @@ jobs:
             printf 'CERT_SHA256=%s\n' "$CERT_SHA256"
           } > "$SIGNING_DIR/manifest.env"
 
-          echo "artifact_name=android-signing-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          ARTIFACT_NAME="android-signing-$GITHUB_RUN_ID"
+          ARCHIVE="$RUNNER_TEMP/$ARTIFACT_NAME.tar.gz"
+          tar -czf "$ARCHIVE" "$SIGNING_DIR"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+          echo "archive_path=$ARCHIVE" >> "$GITHUB_OUTPUT"
           echo "Certificate generated in hidden folder: $SIGNING_DIR"
           echo "Generated keystore filename: $KEY_FILE"
           echo "Certificate SHA-256: $CERT_SHA256"
@@ -107,8 +111,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-signing-${{ github.run_id }}
-          path: .szing-*/
-          include-hidden-files: true
+          path: ${{ runner.temp }}/android-signing-${{ github.run_id }}.tar.gz
           if-no-files-found: error
           retention-days: 90
 
