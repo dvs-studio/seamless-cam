@@ -31,7 +31,19 @@ jobs:
           name: __ARTIFACT_NAME__
           run-id: __GENERATOR_RUN_ID__
           github-token: ${{ github.token }}
-          path: .signing-import
+          path: .certificate-artifact
+
+      - name: Restore generated hidden certificate folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$(find .certificate-artifact -maxdepth 1 -type f -name 'android-signing-*.tar.gz' -print -quit)"
+          if [ -z "$ARCHIVE" ]; then
+            echo "::error::The generated signing archive is missing. Re-run the certificate generator."
+            exit 1
+          fi
+          tar -xzf "$ARCHIVE" -C "$GITHUB_WORKSPACE"
+          find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -type d -name '.szing-*' -print
 
       - name: Load and validate generated signing identity
         env:
@@ -44,14 +56,16 @@ jobs:
             exit 1
           fi
 
-          MANIFEST="$(find .signing-import -type f -name manifest.env -print -quit)"
-          if [ -z "$MANIFEST" ]; then
-            echo "::error::The signing artifact has no manifest.env. Re-run the certificate generator."
+          mapfile -t MANIFESTS < <(find "$GITHUB_WORKSPACE" -mindepth 2 -maxdepth 2 -type f -path "$GITHUB_WORKSPACE/.szing-*/manifest.env" -print)
+          if [ "${#MANIFESTS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one restored .szing-* folder containing manifest.env; found ${#MANIFESTS[@]}."
             exit 1
           fi
 
+          MANIFEST="${MANIFESTS[0]}"
+          SIGNING_DIR="$(dirname "$MANIFEST")"
           source "$MANIFEST"
-          KEYSTORE_PATH="$(dirname "$MANIFEST")/$KEYSTORE_FILE"
+          KEYSTORE_PATH="$SIGNING_DIR/$KEYSTORE_FILE"
           test -s "$KEYSTORE_PATH"
           keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
 
