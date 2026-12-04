@@ -91,3 +91,8 @@ A release is not complete merely because Gradle reports that a task was requeste
 ## 8. Instructions for a future AI coding agent
 
 Read this document and all existing project agent instructions before editing. Inspect the repository's Android/Gradle structure, preserve the current toolchain, and adapt module names, tasks, artifact paths, package identity and signing configuration to the actual project. Implement baseline CI plus the selected signing mode (random or fixed personalised). Keep release signing separate from pull-request CI. Add diagnostics, update the project's agentic and release documentation, run the workflows, inspect actual logs and artifacts, and report verified results. Never claim a successful release signature until the APK fingerprint check passes.
+
+
+## Random hidden-folder build handoff
+
+The generator packages the complete `.szing-<random>` directory as a tar.gz Actions artifact. The generated release workflow extracts it into the checked-out workspace, preserving the original random hidden folder name. It locates the single `.szing-*/manifest.env` and resolves the keystore relative to that manifest, so the signing build uses the certificate directly from its generated hidden folder. The keystore is not committed to the repository.
