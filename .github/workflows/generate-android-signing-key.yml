@@ -1,0 +1,124 @@
+name: Generate Android Release Signing Key
+
+on:
+  workflow_dispatch:
+    inputs:
+      key_alias:
+        description: "Alias stored inside the Android signing keystore"
+        required: true
+        default: "seamless-studio-release"
+        type: string
+      common_name:
+        description: "Developer or app name (certificate CN)"
+        required: true
+        default: "Seamless Studio"
+        type: string
+      organization:
+        description: "Organization (certificate O)"
+        required: true
+        default: "Personal"
+        type: string
+      city:
+        description: "City (certificate L)"
+        required: true
+        default: "Lelystad"
+        type: string
+      state:
+        description: "State or province (certificate ST)"
+        required: true
+        default: "Flevoland"
+        type: string
+      country:
+        description: "Two-letter country code (certificate C)"
+        required: true
+        default: "NL"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Generate protected Android signing keystore
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate inputs and signing password
+        env:
+          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ inputs.key_alias }}
+          COMMON_NAME: ${{ inputs.common_name }}
+          ORGANIZATION: ${{ inputs.organization }}
+          CITY: ${{ inputs.city }}
+          STATE: ${{ inputs.state }}
+          COUNTRY: ${{ inputs.country }}
+        run: |
+          set -euo pipefail
+          if [ -z "$STORE_PASSWORD" ] || [ "${#STORE_PASSWORD}" -lt 12 ]; then
+            echo "::error::Create the RELEASE_KEYSTORE_PASSWORD repository secret first (at least 12 characters). The value is never requested as a workflow input."
+            exit 1
+          fi
+          [[ "$KEY_ALIAS" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "::error::Key alias may contain only letters, numbers, dot, underscore and hyphen."; exit 1; }
+          [[ "$COUNTRY" =~ ^[A-Z]{2}$ ]] || { echo "::error::Country must be a two-letter uppercase ISO country code."; exit 1; }
+          for value in "$COMMON_NAME" "$ORGANIZATION" "$CITY" "$STATE"; do
+            if [[ "$value" == *","* || "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+              echo "::error::Certificate identity fields cannot contain commas or line breaks."
+              exit 1
+            fi
+          done
+
+      - name: Generate JKS keystore and backup copy
+        env:
+          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ inputs.key_alias }}
+          COMMON_NAME: ${{ inputs.common_name }}
+          ORGANIZATION: ${{ inputs.organization }}
+          CITY: ${{ inputs.city }}
+          STATE: ${{ inputs.state }}
+          COUNTRY: ${{ inputs.country }}
+        run: |
+          set -euo pipefail
+          mkdir -p signing-backup
+          keytool -genkeypair -v \
+            -keystore signing-backup/release-key.jks \
+            -storetype JKS \
+            -keyalg RSA \
+            -keysize 3072 \
+            -validity 10000 \
+            -alias "$KEY_ALIAS" \
+            -storepass:env STORE_PASSWORD \
+            -keypass:env STORE_PASSWORD \
+            -dname "CN=$COMMON_NAME, OU=Mobile, O=$ORGANIZATION, L=$CITY, ST=$STATE, C=$COUNTRY"
+
+          base64 -w 0 signing-backup/release-key.jks > signing-backup/keystore-base64.txt
+          keytool -list -v \
+            -keystore signing-backup/release-key.jks \
+            -storepass:env STORE_PASSWORD \
+            -alias "$KEY_ALIAS" > signing-backup/certificate-details.txt
+
+          {
+            echo "# Android signing-key backup"
+            echo
+            echo "- Alias: $KEY_ALIAS"
+            echo "- Format: JKS"
+            echo "- Algorithm: RSA 3072"
+            echo "- Validity: 10000 days"
+            echo "- The private key is password-protected."
+            echo "- Keep the JKS and password in separate secure backups."
+            echo "- Never commit either file to the repository."
+            echo "- To use this key in Android CI, copy keystore-base64.txt into the RELEASE_KEYSTORE_BASE64 repository secret."
+            echo "- Set RELEASE_KEY_ALIAS to the alias shown above."
+            echo "- Set RELEASE_KEY_PASSWORD to the same value as RELEASE_KEYSTORE_PASSWORD (this workflow uses the same password for both)."
+          } > signing-backup/README.txt
+
+          SHA256="$(sha256sum signing-backup/release-key.jks | awk '{print $1}')"
+          echo "Keystore SHA-256: $SHA256" >> "$GITHUB_STEP_SUMMARY"
+          echo "Generated alias: $KEY_ALIAS" >> "$GITHUB_STEP_SUMMARY"
+          echo "Backup artifact contains the password-protected JKS and Base64 copy. The password is not included."
+
+      - name: Upload signing-key backup
+        uses: actions/upload-artifact@v7
+        with:
+          name: seamless-studio-android-signing-backup
+          path: signing-backup/
+          if-no-files-found: error
+          retention-days: 1
