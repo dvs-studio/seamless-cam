@@ -1,3 +1,11 @@
+## [Unreleased] — 2026-12-04 Android release signing-key workflow
+
+- Added manual-only `.github/workflows/generate-android-signing-key.yml` to generate a password-protected RSA-3072 JKS keystore and a Base64 backup artifact. The password is supplied only through the `RELEASE_KEYSTORE_PASSWORD` repository secret; the workflow never commits the private key or deletes itself.
+- Added the `use_release_signing` checkbox to manual Android CI dispatch. Checked means load the saved signing identity from repository secrets; unchecked and automatic push/PR builds continue to use an ephemeral CI test key.
+- Added early validation for missing/invalid signing secrets and release APK SHA-256 certificate fingerprint matching against the selected keystore.
+- Documented secret setup, secure backup, manual generation and release signing in `BUILD_AND_RELEASE.md`, `BUILD_DIAGNOSTICS.md` and `AGENTS.md`.
+- **Verification pending:** workflow files are committed, but no fresh Actions run has yet exercised keystore generation or production signing. Repository secrets must be configured by the owner before the checkbox can be used successfully.
+
 ## [Unreleased] — 2026-12-03 Android CI PixelBuffer Compile Recovery & Periodic Resize Test Correction
 
 - **Android CI diagnosis:** Run [#126](https://github.com/dvs-studio/seamless-cam/actions/runs/47096603060) on `991facd` confirms both debug and release Kotlin compilation pass after the PixelBuffer API repair. The workflow then failed because one new JVM test assertion in `test49_pixelBufferDeepCopyAndResizedPeriodicAlphaOwnership` incorrectly expected exact alpha at an interpolated pixel centre (line 1704).
