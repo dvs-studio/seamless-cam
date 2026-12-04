@@ -2,17 +2,15 @@
 
 Last inspected: 2026-12-04.
 
-## Production signing workflow update — 2026-12-04
+## Android signing workflow redesign — 2026-12-04
 
-- Added `.github/workflows/generate-android-signing-key.yml`, a manual-only workflow that generates an RSA-3072 JKS Android signing keystore.
-- The keystore password is read from the repository secret `RELEASE_KEYSTORE_PASSWORD`; it is never collected as a workflow-dispatch input or printed in logs.
-- The generated JKS and Base64 copy are uploaded as a one-day artifact. The workflow does not commit the key, delete itself, or overwrite a repository key.
-- Updated `.github/workflows/android.yml` with a manual boolean input `use_release_signing` (default false). When checked, it requires `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`, then signs the release APK/AAB using Gradle's release signing configuration.
-- When the checkbox is unchecked, and for automatic push/PR runs, CI generates a temporary test key. Missing production secrets when production signing is explicitly selected cause an early failure; there is no silent fallback to a different release identity.
-- Added APK verification and a SHA-256 certificate fingerprint match against the selected production keystore for the release APK.
-- This is a self-signed Android application signing identity, not a software licence or a publicly trusted website certificate. The user must configure repository secrets and securely back up the JKS/password.
-- No signing key, password, Base64 private-key material, or certificate secret was committed.
-- Workflow edits are committed but have not yet been executed by a fresh GitHub Actions run. See [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) for the setup steps and secret names.
+- Restored `.github/workflows/android.yml` from the pre-production-signing baseline at commit `e9efa1339cfdff64abf27632316d322bc221c5da`. It again handles push, pull-request and manual CI with temporary test signing.
+- Reworked `.github/workflows/generate-android-signing-key.yml` into a manual-only certificate generator. It uses the single `RELEASE_KEYSTORE_PASSWORD` repository secret (minimum 16 characters), creates an RSA-3072 JKS in a random hidden directory with a random `.bin` filename, and writes a non-secret manifest containing path, format, alias and certificate SHA-256.
+- The generator uploads the encrypted keystore directory as a 90-day artifact, then creates `.github/workflows/android-release-generated.yml` from `docs/workflows/android-release-clone-template.yml`. The generated workflow is `workflow_dispatch`-only and embeds the generator run/artifact ID.
+- The generated release workflow downloads the matching artifact, validates the JKS with the one repository password, exports the signing environment variables for Gradle, runs the same unit-test/lint/debug/release APK/AAB tasks as Android CI, and compares the release APK certificate fingerprint with the manifest fingerprint.
+- Added the generator checkbox `delete_generator_after_setup`. When selected, the workflow deletes its own workflow file after successfully creating the generated release workflow. The reusable template remains in `docs/workflows/`.
+- The repository is public, so the artifact must never contain the password. It contains only the password-protected keystore and non-secret manifest. Use a strong random password because the encrypted artifact can be downloaded by repository readers and attacked offline.
+- **Verification pending:** workflow files are committed, but the new certificate generator and generated release workflow have not yet been run. The owner must add the single `RELEASE_KEYSTORE_PASSWORD` secret, run the generator, then manually run the generated Android release workflow. No production signing success is claimed.
 
 ## Latest run — #59: dependency resolution rate limit
 
