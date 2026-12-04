@@ -1,10 +1,11 @@
-## [Unreleased] — 2026-12-04 Android release signing-key workflow
+## [Unreleased] — 2026-12-04 Android signing workflow redesign
 
-- Added manual-only `.github/workflows/generate-android-signing-key.yml` to generate a password-protected RSA-3072 JKS keystore and a Base64 backup artifact. The password is supplied only through the `RELEASE_KEYSTORE_PASSWORD` repository secret; the workflow never commits the private key or deletes itself.
-- Added the `use_release_signing` checkbox to manual Android CI dispatch. Checked means load the saved signing identity from repository secrets; unchecked and automatic push/PR builds continue to use an ephemeral CI test key.
-- Added early validation for missing/invalid signing secrets and release APK SHA-256 certificate fingerprint matching against the selected keystore.
-- Documented secret setup, secure backup, manual generation and release signing in `BUILD_AND_RELEASE.md`, `BUILD_DIAGNOSTICS.md` and `AGENTS.md`.
-- **Verification pending:** workflow files are committed, but no fresh Actions run has yet exercised keystore generation or production signing. Repository secrets must be configured by the owner before the checkbox can be used successfully.
+- Restored `.github/workflows/android.yml` to the original push/PR/manual Android CI baseline with temporary CI signing.
+- Reworked the manual certificate generator to create a random hidden directory and random `.bin` keystore filename, write a non-secret manifest, and upload the password-protected JKS as a 90-day artifact.
+- The generator now creates a separate `workflow_dispatch`-only Android release workflow pinned to the exact certificate-generation run. That workflow downloads the artifact, uses the single `RELEASE_KEYSTORE_PASSWORD` repository secret, builds APK/AAB outputs, and verifies the release certificate fingerprint.
+- Added the `delete_generator_after_setup` checkbox to optionally delete the generator workflow after the generated release workflow is created. Preserved a reusable workflow template under `docs/workflows/`.
+- Updated Android signing documentation and agent instructions. **Fresh generator and production release workflow verification remains pending.**
+
 
 ## [Unreleased] — 2026-12-03 Android CI PixelBuffer Compile Recovery & Periodic Resize Test Correction
 
