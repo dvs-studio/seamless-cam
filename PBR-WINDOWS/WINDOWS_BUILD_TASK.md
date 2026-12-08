@@ -43,7 +43,7 @@ A real, separate Windows application scaffold exists. It is not yet a completed 
 
 ### Missing or unverified foundations
 
-- No successful Windows .NET build has been recorded for the current Windows source.
+- A successful Windows .NET 10 restore and Debug/Release build was recorded on [run #10](https://github.com/dvs-studio/seamless-cam/actions/runs/47974387000), commit `603e70a3027219e4d85e47f5cee6301d6abdc02b` (0 warnings, 0 errors in each build). A dedicated test project is still absent, so automated test coverage is not yet established.
 - The solution currently contains only the WPF application project. There is no Windows test project in the checked-in solution/tree.
 - Existing `dotnet test` workflow step therefore does not yet establish meaningful Windows unit-test coverage.
 - The preview currently derives simplified Height and Normal textures from the opened image at a fixed 256×256 working size. This is a preview convenience, not the full PBR map-generation pipeline.
@@ -245,4 +245,4 @@ Never use one label as proof of another. A green build is not proof of UI correc
 
 ## Definition of done
 
-The first milestone is complete only when the manual Windows workflow has actually run with `enable_build=true`, the WPF application compiles in Release, a real test project discovers and passes tests, and a Windows x64 build artifact is available for inspection. The broader Windows product is complete only when the five-map pipeline, renderer integration, canonical material package, desktop workflows and manual Windows acceptance matrix are also verified.
+The first compile milestone is complete: the automatic Windows workflow has run and the WPF application compiles in Debug and Release. The broader P0 validation milestone remains open until a real test project discovers and passes tests and a Windows x64 build artifact is available for inspection. The broader Windows product is complete only when the five-map pipeline, renderer integration, canonical material package, desktop workflows and manual Windows acceptance matrix are also verified.
