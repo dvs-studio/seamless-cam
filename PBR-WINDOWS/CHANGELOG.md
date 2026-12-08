@@ -5,7 +5,7 @@
 - Removed the job condition that caused historical run #1 to be skipped without compiling.
 - Added .NET environment reporting, Debug and Release builds, and test-project discovery. If no test project exists, CI emits a warning rather than implying tests passed.
 - Updated the Windows README, build guide, feature index and implementation task to match the new CI behaviour.
-- Verification is pending: the available Actions-run query has not yet returned a confirmed Windows run for the updated workflow. The first actual run is needed to reveal restore or WPF compiler errors.
+- First automatic validation completed successfully on [run #10](https://github.com/dvs-studio/seamless-cam/actions/runs/47974387000), commit `603e70a3027219e4d85e47f5cee6301d6abdc02b`: SDK 10.0.404 selected, restore passed, Debug and Release builds passed with 0 warnings and 0 errors. The test step emitted the expected warning because no Windows test project exists yet.
 
 ## 2026-12-03 — Windows build audit and implementation task
 - Confirmed that the standalone WPF/.NET 10 application scaffold and WebView2 preview assets exist.
