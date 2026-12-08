@@ -15,7 +15,7 @@
 The WPF host probes WebView2 Runtime and WebGL2. Missing WebView2 or WebGL2 must produce a readable fallback panel rather than a crash. No internet connection is required for local preview assets after runtime is installed.
 
 ## CI
-The root workflow is .github/workflows/pbr-windows-build.yml. It is manually dispatched and enable_build defaults false. GitHub Actions does not load nested PBR-WINDOWS/.github folders as workflows. The workflow restores, builds and tests only PBR-WINDOWS. It does not sign, release or publish automatically.
+The root workflow is `.github/workflows/pbr-windows-build.yml`. GitHub Actions does not load nested `PBR-WINDOWS/.github` folders as workflows. The workflow runs automatically on pushes and pull requests that change `PBR-WINDOWS/**` or the workflow file, and it remains manually dispatchable. It restores and builds the WPF solution in Debug and Release. It runs automated tests when a test project exists; until then it emits a warning rather than claiming test coverage. It does not sign binaries or publish releases.
 
 ## Signing
 Development builds are unsigned. Production signing is a separate manual owner-controlled release procedure using secured repository/environment secrets, never checked into source.
