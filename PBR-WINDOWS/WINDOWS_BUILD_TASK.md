@@ -88,7 +88,7 @@ This is the first deliverable. Do not begin a broad feature expansion before thi
 
 1. Inspect the complete solution, project file, XAML, C# code-behind, services, models, WebView2 assets and NuGet references.
 2. Check the installed .NET 10 SDK and Windows Desktop targeting/runtime requirements on the Windows runner.
-3. Dispatch the existing GitHub Actions workflow manually with `enable_build=true`. Keep its trigger manual-only.
+3. Let the updated GitHub Actions workflow run automatically for changes under `PBR-WINDOWS/**` (or dispatch it manually when needed). The former `enable_build` gate has been removed.
 4. Run, in order:
    - `dotnet --info`
    - `dotnet restore PBR-WINDOWS/SeamlessStudio.Pbr.Windows.sln`
@@ -99,7 +99,7 @@ This is the first deliverable. Do not begin a broad feature expansion before thi
 7. Verify that the output contains the WPF executable and all required local preview assets. Verify the WebView2 package/runtime expectation separately.
 8. Record exact run URL, commit SHA, job ID, compiler result and test count.
 
-Do not change the workflow to push/PR/schedule/release triggers. Do not silently remove the `enable_build` guard or change its default from false. To run it, explicitly choose true in the manual dispatch form. A skipped job is not a build result.
+Keep automatic triggers scoped to `PBR-WINDOWS/**` and the workflow file, plus manual dispatch. Do not add schedule or release triggers. A skipped job is not a build result.
 
 ## 5. Phase P1 — add meaningful Windows automated tests
 
@@ -186,8 +186,8 @@ Do not build every advanced panel as a non-functional visual placeholder. A cont
 
 Update `.github/workflows/pbr-windows-build.yml` only as needed to validate the Windows product.
 
-- Keep `workflow_dispatch` as the only trigger.
-- Keep `enable_build` default false and require explicit true to execute.
+- Run automatically on push and pull-request changes affecting `PBR-WINDOWS/**` or the workflow file; retain `workflow_dispatch` for manual runs.
+- Build Debug and Release, and report clearly when no test project exists rather than claiming tests passed.
 - Restore, build Debug/Release as appropriate, run the real test project, and publish a Windows x64 validation output.
 - Upload a clearly named CI validation artifact if packaging is implemented. This is a build artifact only, not a public release.
 - Do not sign binaries, create a public GitHub release, publish installers, add secrets or alter repository visibility.
