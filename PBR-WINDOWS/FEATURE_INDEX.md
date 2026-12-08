@@ -4,13 +4,14 @@ Status distinguishes checked-in source + JS syntax verification from Windows `.N
 
 ## Current verification status — 2026-12-03
 
-- [ ] Windows .NET 10 restore/build verified — **not yet run**.
+- [x] Windows .NET 10 restore/build verified — run #10 passed with SDK 10.0.404; Debug and Release builds each reported 0 warnings and 0 errors.
+- [ ] Dedicated Windows automated test project — **not present**; CI reports this honestly as a warning.
 - [ ] Dedicated Windows automated test project — **not present in the solution/tree**.
 - [ ] Windows WebView2 desktop runtime/GPU acceptance — **not yet performed**.
 - [ ] Five-map production generation pipeline — **not implemented/verified as a complete Windows pipeline**. Current preview derives simplified Height and Normal textures from the opened source image.
 - [ ] Canonical `.ssmat` / `.zip` material package import/export — **not implemented in PBR-WINDOWS**.
 - [x] Standalone WPF solution and application project exist.
-- [x] Windows workflow now runs automatically for pushes and pull requests touching `PBR-WINDOWS/**` or the workflow file; manual dispatch is also available. Historical run #1 was skipped under the previous `enable_build=false` gate, not because compilation failed.
+- [x] Windows workflow runs automatically for pushes and pull requests touching `PBR-WINDOWS/**` or the workflow file; manual dispatch is also available. Historical run #1 was skipped under the old `enable_build=false` gate. Current run #10 passed restore and Debug/Release compilation.
 
 See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the required phases and acceptance criteria.
 
