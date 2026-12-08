@@ -12,7 +12,7 @@ The complete five-map generation pipeline (Base Color, Normal, Height, Roughness
 
 ### Windows CI audit
 
-The historical Windows workflow run [#1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318) was **skipped**, not failed: the old workflow was manual-only, `enable_build` defaulted to `false`, and its job condition required that input to be true. The workflow has since been changed to run automatically on pushes and pull requests that change `PBR-WINDOWS/**` or the workflow file itself. Manual dispatch remains available. The first run after this change is still required to establish a real compile result.
+The historical Windows workflow run [#1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318) was **skipped**, not failed: the old workflow was manual-only, `enable_build` defaulted to `false`, and its job condition required that input to be true. The workflow has since been changed to run automatically on pushes and pull requests that change `PBR-WINDOWS/**` or the workflow file itself. Manual dispatch remains available. The updated workflow passed on [run #10](https://github.com/dvs-studio/seamless-cam/actions/runs/47974387000), commit `603e70a3027219e4d85e47f5cee6301d6abdc02b`: .NET SDK 10.0.404 restore succeeded and both Debug and Release builds completed with 0 warnings and 0 errors. The test step emitted a warning because no Windows test project exists yet. This verifies compilation only, not desktop UI, WebView2 or GPU runtime behaviour.
 
 The solution currently contains only the WPF app project; a dedicated Windows test project has not yet been added. See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the implementation and verification plan.
 
