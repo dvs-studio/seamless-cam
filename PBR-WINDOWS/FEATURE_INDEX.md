@@ -10,7 +10,7 @@ Status distinguishes checked-in source + JS syntax verification from Windows `.N
 - [ ] Five-map production generation pipeline — **not implemented/verified as a complete Windows pipeline**. Current preview derives simplified Height and Normal textures from the opened source image.
 - [ ] Canonical `.ssmat` / `.zip` material package import/export — **not implemented in PBR-WINDOWS**.
 - [x] Standalone WPF solution and application project exist.
-- [x] Manual Windows workflow exists; it is intentionally gated by `enable_build` (default false). Run #1 was skipped because the job condition was not satisfied, not because compilation failed.
+- [x] Windows workflow now runs automatically for pushes and pull requests touching `PBR-WINDOWS/**` or the workflow file; manual dispatch is also available. Historical run #1 was skipped under the previous `enable_build=false` gate, not because compilation failed.
 
 See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the required phases and acceptance criteria.
 
