@@ -12,7 +12,7 @@ The complete five-map generation pipeline (Base Color, Normal, Height, Roughness
 
 ### Windows CI audit
 
-The only Windows workflow run found during the 2026-12-03 audit was [manual run #1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318). It was **skipped**, not failed: the workflow is `workflow_dispatch` only, its `enable_build` input defaults to `false`, and the job runs only when that input is explicitly true. Therefore no Windows restore, compile or test result was produced by that run.
+The historical Windows workflow run [#1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318) was **skipped**, not failed: the old workflow was manual-only, `enable_build` defaulted to `false`, and its job condition required that input to be true. The workflow has since been changed to run automatically on pushes and pull requests that change `PBR-WINDOWS/**` or the workflow file itself. Manual dispatch remains available. The first run after this change is still required to establish a real compile result.
 
 The solution currently contains only the WPF app project; a dedicated Windows test project has not yet been added. See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the implementation and verification plan.
 
@@ -34,7 +34,7 @@ MatCap and equirectangular HDRI are separate preview modes. HDRI needs roughness
 
 ## Workflow
 
-The manual-only workflow is stored at repository-root `.github/workflows/pbr-windows-build.yml` because GitHub Actions does not load nested project workflow directories. Its `enable_build` input defaults false. To run the build, explicitly dispatch the workflow with `enable_build=true`. No push/PR/release automation is enabled.
+The workflow is stored at repository-root `.github/workflows/pbr-windows-build.yml` because GitHub Actions does not load nested project workflow directories. It runs automatically on pushes and pull requests affecting `PBR-WINDOWS/**` or the workflow file; it can also be started manually. It does not publish releases or sign binaries.
 
 ## Cross-platform context — 2026-12-03
 
