@@ -1,5 +1,12 @@
 # PBR-WINDOWS changelog
 
+## 2026-12-08 — Automatic Windows CI trigger
+- Replaced the manual-only, boolean-gated workflow with automatic push and pull-request triggers scoped to PBR-WINDOWS/** and the workflow file; manual dispatch remains available.
+- Removed the job condition that caused historical run #1 to be skipped without compiling.
+- Added .NET environment reporting, Debug and Release builds, and test-project discovery. If no test project exists, CI emits a warning rather than implying tests passed.
+- Updated the Windows README, build guide, feature index and implementation task to match the new CI behaviour.
+- Verification is pending: the available Actions-run query has not yet returned a confirmed Windows run for the updated workflow. The first actual run is needed to reveal restore or WPF compiler errors.
+
 ## 2026-12-03 — Windows build audit and implementation task
 - Confirmed that the standalone WPF/.NET 10 application scaffold and WebView2 preview assets exist.
 - Investigated Windows Actions run [#1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318): it was skipped because `enable_build` defaults to false and the job condition requires true. No Windows compilation or test result was produced.
