@@ -2,7 +2,7 @@
 
 ## Supported toolchain
 - Windows 10/11 x64.
-- .NET 10 SDK/Desktop Runtime (WPF target net10.0-windows).
+- .NET 10 SDK/Desktop Runtime (WPF target net10.0-windows). The project pins SDK `10.0.404` in `global.json` with `latestPatch` roll-forward.
 - Evergreen WebView2 Runtime.
 - Visual Studio 2026 or VS Code with C# tooling (optional).
 
