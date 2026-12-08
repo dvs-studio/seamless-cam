@@ -1,20 +1,26 @@
-name: PBR-WINDOWS · Manual build
+name: PBR-WINDOWS · Automatic build
 
 on:
+  push:
+    paths:
+      - 'PBR-WINDOWS/**'
+      - '.github/workflows/pbr-windows-build.yml'
+  pull_request:
+    paths:
+      - 'PBR-WINDOWS/**'
+      - '.github/workflows/pbr-windows-build.yml'
   workflow_dispatch:
-    inputs:
-      enable_build:
-        description: Explicitly enable the Windows validation build
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: pbr-windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-build:
-    if: ${{ inputs.enable_build == true }}
+    name: Windows .NET 10 build
     runs-on: windows-latest
     defaults:
       run:
@@ -22,13 +28,41 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      - name: Report .NET environment
+        run: dotnet --info
+
       - name: Restore
         run: dotnet restore SeamlessStudio.Pbr.Windows.sln
-      - name: Build
+
+      - name: Build Debug
+        run: dotnet build SeamlessStudio.Pbr.Windows.sln --configuration Debug --no-restore
+
+      - name: Build Release
         run: dotnet build SeamlessStudio.Pbr.Windows.sln --configuration Release --no-restore
-      - name: Test
-        run: dotnet test SeamlessStudio.Pbr.Windows.sln --configuration Release --no-build
+
+      - name: Run Windows tests when a test project exists
+        shell: pwsh
+        run: |
+          $testProjects = Get-ChildItem -Path . -Recurse -Filter *.csproj | Where-Object {
+            $projectText = Get-Content $_.FullName -Raw
+            $projectText -match 'Microsoft\.NET\.Test\.Sdk' -or $projectText -match '<IsTestProject>true</IsTestProject>'
+          }
+
+          if (-not $testProjects) {
+            Write-Host "::warning::No Windows test project is currently present. The WPF application build was checked, but automated test coverage is not yet available."
+            exit 0
+          }
+
+          foreach ($project in $testProjects) {
+            Write-Host "Running tests in $($project.FullName)"
+            dotnet test $project.FullName --configuration Release --no-build --no-restore
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
