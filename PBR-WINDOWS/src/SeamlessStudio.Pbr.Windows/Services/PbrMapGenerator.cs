@@ -30,7 +30,10 @@ public sealed record PbrMapSet(
     int Width, int Height,
     byte[] BaseColor, byte[] Normal, byte[] HeightMap,
     byte[] Roughness, byte[] Metallic,
-    string NormalConvention = "OpenGL (+Y)");
+    string NormalConvention = "OpenGL (+Y)",
+    byte[]? OriginalSource = null,
+    int OriginalSourceWidth = 0,
+    int OriginalSourceHeight = 0);
 
 public static class PbrMapGenerator
 {
@@ -96,7 +99,7 @@ public static class PbrMapGenerator
             double v = smooth[i] + (smooth[i] - coarse[i]) * Clamp(s.HeightDetail, 0, 1.5) * 2;
             v = Clamp((v - black) * inv, 0, 1);
             v = Clamp((v - mid) * contrast + mid + brightness, 0, 1);
-            v = Clamp(mid + (v - mid) * (0.3 + scale * 1.4), 0, 1);
+            v = Clamp(mid + (v - mid) * scale, 0, 1);
             if (s.InvertHeight) v = 1 - v;
             WriteGray(output, i, ToByte(v));
         }

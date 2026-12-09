@@ -256,6 +256,17 @@
                 </DockPanel>
 
                 <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
+                <TextBlock Text="MIRROR OPPOSITE EDGES · NON-DESTRUCTIVE" Foreground="{StaticResource StudioAccent}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
+                <TextBlock x:Name="MirrorSourceInsetLabel" Text="Opposite Source Inset: 30 px" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
+                <Slider x:Name="MirrorSourceInsetSlider" Minimum="0" Maximum="256" Value="30" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                <TextBlock x:Name="MirrorBleedDistanceLabel" Text="Bleed / Fade Distance: 30 px" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
+                <Slider x:Name="MirrorBleedDistanceSlider" Minimum="1" Maximum="256" Value="30" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                <TextBlock x:Name="MirrorOpacityLabel" Text="Mirrored Layer Opacity: 100%" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
+                <Slider x:Name="MirrorOpacitySlider" Minimum="0" Maximum="1" Value="1" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                <TextBlock x:Name="MirrorSoftnessLabel" Text="Bleed Softness: 0.65" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
+                <Slider x:Name="MirrorSoftnessSlider" Minimum="0.05" Maximum="1" Value="0.65" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                <Button Content="Create Mirrored Edge Layer" Click="ApplyMirroredEdgeBlend_Click" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold" Margin="0,4,0,6"/>
+                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
                 <TextBlock Text="ERASER &amp; CLONE STAMP BRUSH" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
                 <TextBlock x:Name="BrushSizeLabel" Text="Brush Size: 32 px" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
                 <Slider x:Name="BrushSizeSlider" Minimum="4" Maximum="180" Value="32" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>

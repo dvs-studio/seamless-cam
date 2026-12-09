@@ -14,6 +14,7 @@
   }
   function chooseMode() {
     const isIp = mode.value === "ip";
+    if (!isIp) window.chrome?.webview?.postMessage({version:1,type:"cancelIp"});
     $("deviceControls").hidden = isIp;
     $("ipControls").hidden = !isIp;
     video.hidden = isIp; ipImage.hidden = !isIp;
@@ -83,6 +84,8 @@
       ipFrameReady = true; $("captureFrame").disabled = false; $("placeholder").hidden = true;
     } else if (msg.type === "ipEnded") {
       status(msg.message || "IP webcam stream ended.");
+    } else if (msg.type === "status" && typeof msg.message === "string") {
+      status(msg.message);
     }
   });
   mode.addEventListener("change",chooseMode);

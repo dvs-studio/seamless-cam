@@ -143,6 +143,20 @@ public sealed class EditLayerStack
         return new LayerOperationResult(true, string.Empty);
     }
 
+    public LayerOperationResult AddRasterLayer(byte[] bgraPixels, string? name = null)
+    {
+        if (bgraPixels is null || bgraPixels.LongLength != (long)Width * Height * 4)
+            return new LayerOperationResult(false, "Raster layer dimensions do not match the document.");
+        string id = $"layer-{_nextId++}";
+        string cleanName = string.IsNullOrWhiteSpace(name) ? $"Layer {_layers.Count + 1}" : name.Trim();
+        var layer = new EditLayer(id, cleanName, Width, Height, bgraPixels, visible: true, locked: false);
+        int activeIdx = _layers.FindIndex(l => l.Id == ActiveLayerId);
+        int insertIdx = activeIdx >= 0 ? activeIdx + 1 : _layers.Count;
+        _layers.Insert(insertIdx, layer);
+        ActiveLayerId = id;
+        return new LayerOperationResult(true, string.Empty);
+    }
+
     public LayerOperationResult RenameLayer(string layerId, string newName)
     {
         int idx = _layers.FindIndex(l => l.Id == layerId);

@@ -97,6 +97,11 @@ public partial class CaptureWindow : Window
                 string address = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() ?? "" : "";
                 _ = ConnectIpAsync(address);
             }
+            else if (type == "cancelIp")
+            {
+                _ipStreamCancellation?.Cancel();
+                PostStatus("IP webcam connection stopped.");
+            }
             else if (type == "captured")
             {
                 string dataUrl = root.TryGetProperty("dataUrl", out var dataElement) ? dataElement.GetString() ?? "" : "";
@@ -242,7 +247,7 @@ public partial class CaptureWindow : Window
         if (_core is null) return;
         string dataUrl = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
         string json = JsonSerializer.Serialize(new { version = 1, type = "ipFrame", dataUrl });
-        Dispatcher.BeginInvoke(() => _core?.PostWebMessageAsJson(json));
+        Dispatcher.BeginInvoke(new Action(() => _core?.PostWebMessageAsJson(json)));
     }
 
     private void PostStatus(string message)

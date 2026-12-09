@@ -400,6 +400,57 @@ public partial class MainWindow : Window
         UpdateBrushReticles(null);
     }
 
+    private void MirrorEdgeSlider_Changed(object sender, RoutedEventArgs e)
+    {
+        if (MirrorSourceInsetLabel is null || MirrorBleedDistanceLabel is null || MirrorOpacityLabel is null || MirrorSoftnessLabel is null) return;
+        MirrorSourceInsetLabel.Text = $"Opposite Source Inset: {(int)MirrorSourceInsetSlider.Value} px";
+        MirrorBleedDistanceLabel.Text = $"Bleed / Fade Distance: {(int)MirrorBleedDistanceSlider.Value} px";
+        MirrorOpacityLabel.Text = $"Mirrored Layer Opacity: {MirrorOpacitySlider.Value:P0}";
+        MirrorSoftnessLabel.Text = $"Bleed Softness: {MirrorSoftnessSlider.Value:F2}";
+    }
+
+    private void ApplyMirroredEdgeBlend_Click(object sender, RoutedEventArgs e)
+    {
+        if (_layerStack is null)
+        {
+            _viewModel.Status = "Open a texture before applying mirrored edge blending.";
+            return;
+        }
+
+        try
+        {
+            var preState = _layerStack.Clone();
+            var source = _layerStack.FlattenVisible();
+            var mirrored = MirroredEdgeBlender.Apply(
+                source,
+                _srcWidth,
+                _srcHeight,
+                (int)MirrorSourceInsetSlider.Value,
+                (int)MirrorBleedDistanceSlider.Value,
+                MirrorOpacitySlider.Value,
+                MirrorSoftnessSlider.Value);
+
+            if (source.AsSpan().SequenceEqual(mirrored))
+            {
+                _viewModel.Status = "Mirrored edge settings produced no pixel changes; no new layer was added.";
+                return;
+            }
+
+            var result = _layerStack.AddRasterLayer(mirrored, "Mirrored Edge Bleed");
+            if (!result.Ok) throw new InvalidOperationException(result.Reason);
+
+            CommitLayerSnapshot(preState, "Create mirrored edge layer");
+            _activeBgra = _layerStack.FlattenVisible();
+            RefreshEditPreviewBitmap();
+            RefreshLayerListUi();
+            _viewModel.Status = $"Created non-destructive mirrored edge layer · inset {(int)MirrorSourceInsetSlider.Value}px · fade {(int)MirrorBleedDistanceSlider.Value}px · {_srcWidth}×{_srcHeight}";
+        }
+        catch (Exception ex)
+        {
+            _viewModel.Status = "Mirrored edge processing failed: " + ex.Message;
+        }
+    }
+
     private void SendCompositeToPbr_Click(object sender, RoutedEventArgs e)
     {
         if (_layerStack is null) { _viewModel.Status = "Open an image first."; return; }
@@ -1204,6 +1255,43 @@ public partial class MainWindow : Window
         stream.Write(bytes, 0, bytes.Length);
     }
 
+    private static object BuildCanonicalPbrSettings(PbrGenerationSettings s) => new
+    {
+        albedo = new
+        {
+            hueShift = s.HueShift, saturation = s.Saturation, lightness = s.Lightness,
+            inputBlack = s.InputBlack, inputWhite = s.InputWhite, gamma = s.Gamma,
+            outputBlack = s.OutputBlack, outputWhite = s.OutputWhite
+        },
+        normal = new
+        {
+            strength = s.NormalStrength, fineDetail = s.NormalDetail, smoothing = s.NormalSmoothing,
+            contrast = s.NormalContrast, invertGreen = s.InvertNormalGreen,
+            convention = s.DirectXNormal ? "DIRECTX" : "OPENGL",
+            @operator = s.UseSobel ? "SOBEL" : "SCHARR"
+        },
+        height = new
+        {
+            heightScale = s.HeightScale, midpoint = s.HeightMidpoint, contrast = s.HeightContrast,
+            brightness = s.HeightBrightness, blackLevel = s.HeightBlackLevel,
+            whiteLevel = s.HeightWhiteLevel, fineDetail = s.HeightDetail,
+            smoothing = s.HeightSmoothing, invertHeight = s.InvertHeight
+        },
+        roughness = new
+        {
+            baseRoughness = s.BaseRoughness, contrast = s.RoughnessContrast,
+            fineVariation = s.RoughnessFineVariation, largeVariation = s.RoughnessLargeVariation,
+            highlightBehavior = s.HighlightBehavior, smoothing = s.RoughnessSmoothing,
+            invert = s.InvertRoughness
+        },
+        metallic = new
+        {
+            metallicAmount = s.MetallicAmount, maskStrength = s.MetallicMaskStrength,
+            threshold = s.MetallicThreshold, contrast = s.MetallicContrast,
+            variation = s.MetallicVariation
+        }
+    };
+
     private async void ExportPbrMaterial_Click(object sender, RoutedEventArgs e)
     {
         if (_activePbrMaps is null)
@@ -1230,6 +1318,9 @@ public partial class MainWindow : Window
                 ["roughness"] = EncodeBgra32ToPngBytes(maps.Roughness, maps.Width, maps.Height),
                 ["metallic"] = EncodeBgra32ToPngBytes(maps.Metallic, maps.Width, maps.Height)
             };
+            byte[]? originalSourcePng = _originalBgra is not null
+                ? EncodeBgra32ToPngBytes(_originalBgra, _srcWidth, _srcHeight)
+                : null;
             var descriptors = new Dictionary<string, object>();
             foreach (var item in files)
             {
@@ -1238,9 +1329,11 @@ public partial class MainWindow : Window
                 {
                     path = relative, width = maps.Width, height = maps.Height,
                     bitDepth = 8, pixelFormat = "RGBA8",
-                    colorSpace = item.Key == "baseColor" ? "sRGB" : "linear",
-                    normalConvention = item.Key == "normal" ? maps.NormalConvention : null,
+                    colorSpace = item.Key == "baseColor" ? "sRGB" : "Non-Color",
+                    normalConvention = item.Key == "normal" ? (ReadPbrSettings().DirectXNormal ? "directx" : "opengl") : null,
                     wrapMode = "repeat", sourceRevision = _viewModel.SourceRevision,
+                    heightScale = item.Key == "height" ? ReadPbrSettings().HeightScale : (double?)null,
+                    heightMidpoint = item.Key == "height" ? ReadPbrSettings().HeightMidpoint : (double?)null,
                     sha256 = Convert.ToHexString(SHA256.HashData(item.Value)).ToLowerInvariant()
                 };
             }
@@ -1250,9 +1343,10 @@ public partial class MainWindow : Window
                 formatVersion = new { major = 1, minor = 0 },
                 application = new { name = "Seamless Studio", version = "1.0.0", platform = "windows" },
                 material = new { name = Path.GetFileNameWithoutExtension(dialog.FileName), createdAt = DateTimeOffset.UtcNow.ToString("O"), notes = "Generated by PBR-WINDOWS" },
-                source = new { width = maps.Width, height = maps.Height, sourceRevision = _viewModel.SourceRevision },
-                seamless = new { algorithm = "source-composite", version = 1 },
+                source = new { width = _srcWidth, height = _srcHeight, originalPath = originalSourcePng is null ? null : "source/original.png", sourceRevision = _viewModel.SourceRevision },
+                seamless = new { algorithm = "mirror-opposite-edges", version = 1, @params = new { seamAlgorithm = "MIRRORED_OPPOSITE_EDGES", mirrorSourceOffsetPx = (int)MirrorSourceInsetSlider.Value, mirrorBlendDistancePx = (int)MirrorBleedDistanceSlider.Value, mirrorOpacity = MirrorOpacitySlider.Value, blendSoftness = MirrorSoftnessSlider.Value } },
                 maps = descriptors,
+                pbrSettings = BuildCanonicalPbrSettings(ReadPbrSettings()),
                 preview = new { geometry = _viewModel.Geometry, projection = _viewModel.Projection },
                 environment = new { mode = _viewModel.PreviewMode },
                 portability = new { relativePathsOnly = true }
@@ -1264,6 +1358,8 @@ public partial class MainWindow : Window
                 AddZipEntry(archive, "manifest.json", manifestBytes);
                 foreach (var item in files)
                     AddZipEntry(archive, "textures/" + (item.Key == "baseColor" ? "basecolor" : item.Key) + ".png", item.Value);
+                if (originalSourcePng is not null)
+                    AddZipEntry(archive, "source/original.png", originalSourcePng);
             }
             _viewModel.Status = $"Exported canonical five-map material package · {new FileInfo(dialog.FileName).Length / 1024:N0} KiB";
         }
@@ -1286,16 +1382,20 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("Material archive must be non-empty and no larger than 256 MiB.");
             PbrMapSet imported = await Task.Run(() => ReadMaterialArchive(dialog.FileName));
             _activePbrMaps = imported;
-            _srcWidth = imported.Width; _srcHeight = imported.Height;
-            _activeBgra = (byte[])imported.BaseColor.Clone();
-            _originalBgra = (byte[])imported.BaseColor.Clone();
-            _layerStack = EditLayerStack.Create(_activeBgra, _srcWidth, _srcHeight, "Imported Base Color");
+            byte[] importSource = imported.OriginalSource ?? imported.BaseColor;
+            _srcWidth = imported.OriginalSourceWidth > 0 ? imported.OriginalSourceWidth : imported.Width;
+            _srcHeight = imported.OriginalSourceHeight > 0 ? imported.OriginalSourceHeight : imported.Height;
+            _activeBgra = (byte[])importSource.Clone();
+            _originalBgra = (byte[])importSource.Clone();
+            _layerStack = EditLayerStack.Create(_activeBgra, _srcWidth, _srcHeight, "Imported Original Source");
             _viewModel.SourceName = Path.GetFileName(dialog.FileName);
-            _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px · imported five-map material";
+            _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px source · {imported.Width} × {imported.Height} px PBR maps";
             SaveProjectMenuItem.IsEnabled = true;
             RefreshEditPreviewBitmap(); RefreshLayerListUi(); PushInitialHistory();
             ShowSelectedMapPreview(); SendGeneratedMapsToPreview(imported);
-            _viewModel.Status = "Imported five-map material package. Source editing starts from imported Base Color.";
+            _viewModel.Status = imported.OriginalSource is null
+                ? "Imported five-map material package. No embedded original was present; source editing starts from Base Color."
+                : "Imported five-map material package with preserved original source and independent Base Color.";
         }
         catch (Exception ex) { _viewModel.Status = "Material import failed: " + ex.Message; }
     }
@@ -1360,8 +1460,45 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("Material map dimensions do not match; automatic stretching is not allowed.");
         string convention = "OpenGL (+Y)";
         if (mapContainer.TryGetProperty("normal", out var nd) && nd.TryGetProperty("normalConvention", out var nc))
-            convention = nc.GetString() ?? convention;
-        return new PbrMapSet(baseColor.width, baseColor.height, baseColor.bgra, normal.bgra, height.bgra, rough.bgra, metal.bgra, convention);
+        {
+            string? encodedConvention = nc.GetString();
+            convention = string.Equals(encodedConvention, "directx", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(encodedConvention, "DirectX (-Y)", StringComparison.OrdinalIgnoreCase)
+                ? "DirectX (-Y)" : "OpenGL (+Y)";
+        }
+
+        byte[]? originalSource = null;
+        int originalWidth = 0, originalHeight = 0;
+        if (root.TryGetProperty("source", out var sourceMetadata) &&
+            sourceMetadata.TryGetProperty("originalPath", out var originalPathElement) &&
+            originalPathElement.ValueKind == JsonValueKind.String)
+        {
+            string originalPath = originalPathElement.GetString() ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(originalPath))
+            {
+                if (originalPath.Contains("..") || originalPath.StartsWith('/') ||
+                    originalPath.Contains(':') || originalPath.Contains('\\'))
+                    throw new InvalidDataException("Manifest contains an unsafe original-source path.");
+                var originalEntry = archive.GetEntry(originalPath)
+                    ?? throw new InvalidDataException("The manifest references a missing original source.");
+                if (originalEntry.Length <= 0 || originalEntry.Length > 64L * 1024 * 1024)
+                    throw new InvalidDataException("Original source exceeds the 64 MiB limit.");
+                using var originalStream = originalEntry.Open();
+                using var originalMemory = new MemoryStream();
+                originalStream.CopyTo(originalMemory);
+                var decodedOriginal = DecodePngOrImageBytesToBgra32(originalMemory.ToArray());
+                originalSource = decodedOriginal.bgra;
+                originalWidth = decodedOriginal.width;
+                originalHeight = decodedOriginal.height;
+                if (sourceMetadata.TryGetProperty("width", out var sw) &&
+                    sourceMetadata.TryGetProperty("height", out var sh) &&
+                    (sw.GetInt32() != originalWidth || sh.GetInt32() != originalHeight))
+                    throw new InvalidDataException("Original source dimensions do not match the manifest.");
+            }
+        }
+
+        return new PbrMapSet(baseColor.width, baseColor.height, baseColor.bgra, normal.bgra,
+            height.bgra, rough.bgra, metal.bgra, convention, originalSource, originalWidth, originalHeight);
     }
 
     private void ChannelTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
