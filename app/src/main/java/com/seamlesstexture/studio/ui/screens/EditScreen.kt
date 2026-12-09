@@ -146,7 +146,6 @@ fun EditScreen(
     var isTransformMode by remember { mutableStateOf(false) }
     var showLayersPanel by remember { mutableStateOf(false) }
     var showPrePbrColorPrep by remember { mutableStateOf(false) }
-    var showPrePbrColorPrep by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
