@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Seamless Studio Camera Capture</title>
+<link rel="stylesheet" href="capture.css">
+</head>
+<body>
+  <header>
+    <label class="field">Input source
+      <select id="sourceMode">
+        <option value="device" selected>Windows / attached camera</option>
+        <option value="ip">IP webcam address</option>
+      </select>
+    </label>
+    <div id="deviceControls" class="controls">
+      <label class="field grow">Camera device<select id="cameraDevice"><option value="">Default camera</option></select></label>
+      <button id="refreshDevices" class="secondary">Refresh devices</button>
+      <button id="startCamera">Start camera</button>
+    </div>
+    <div id="ipControls" class="controls" hidden>
+      <label class="field grow">IP webcam URL
+        <input id="ipAddress" type="url" autocomplete="off" placeholder="http://192.168.1.25:8080/video">
+      </label>
+      <button id="connectIp">Connect</button>
+    </div>
+  </header>
+  <main>
+    <div id="cameraStage" class="stage">
+      <video id="localPreview" autoplay muted playsinline></video>
+      <img id="ipPreview" alt="IP webcam live frame" hidden>
+      <div id="placeholder">Choose an input source, then start the camera or connect to its IP address.</div>
+      <div id="status" role="status">Ready · camera permission is requested only after Start camera.</div>
+    </div>
+  </main>
+  <footer>
+    <span>Still-image and MJPEG IP feeds are supported. IP feeds are read by the desktop host, so browser CORS is not required.</span>
+    <button id="captureFrame" disabled>Capture Current Frame</button>
+  </footer>
+  <script src="capture.js"></script>
+</body>
+</html>

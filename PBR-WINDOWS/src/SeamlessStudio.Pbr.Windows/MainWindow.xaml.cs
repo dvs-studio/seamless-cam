@@ -1,10 +1,14 @@
 using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using SeamlessStudio.Pbr.Windows.Models;
@@ -19,6 +23,9 @@ public partial class MainWindow : Window
     private readonly MainViewModel _viewModel = new();
     private PreviewBridge? _bridge;
     private bool _previewReady;
+    private DispatcherTimer? _pbrRefreshTimer;
+    private int _pbrGenerationToken;
+    private PbrMapSet? _activePbrMaps;
 
     private byte[]? _originalBgra;
     private byte[]? _activeBgra;
@@ -47,12 +54,14 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _viewModel;
+        _pbrRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+        _pbrRefreshTimer.Tick += async (_, _) => { _pbrRefreshTimer.Stop(); await RegeneratePbrMapsAsync(); };
         SourceName.DataContext = _viewModel;
         SourceName.SetBinding(TextBlock.TextProperty, "SourceName");
         SourceDimensions.SetBinding(TextBlock.TextProperty, "Dimensions");
         StatusText.SetBinding(TextBlock.TextProperty, "Status");
         Loaded += MainWindow_Loaded;
-        Closed += (_, _) => _bridge?.Dispose();
+        Closed += (_, _) => { _pbrRefreshTimer?.Stop(); _bridge?.Dispose(); };
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         EditPreviewHost.SizeChanged += (_, _) => { UpdatePinVisuals(); UpdateBrushReticles(null); };
         EditTileImage.SizeChanged += (_, _) => { UpdatePinVisuals(); UpdateBrushReticles(null); };
@@ -135,6 +144,37 @@ public partial class MainWindow : Window
         }
     }
 
+
+    private void CaptureTexture_Click(object sender, RoutedEventArgs e)
+    {
+        string previewRoot = Path.Combine(AppContext.BaseDirectory, "Assets", "Preview");
+        var capture = new CaptureWindow(previewRoot, LocalHost) { Owner = this };
+        if (capture.ShowDialog() != true || capture.CapturedImageBytes is not { Length: > 0 } bytes)
+            return;
+
+        try
+        {
+            DecodeBgraForEdit(bytes);
+            RefreshEditPreviewBitmap();
+            RefreshLayerListUi();
+            PushInitialHistory();
+            _viewModel.SourceName = "Camera Capture " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".png";
+            _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px · captured locally";
+            SaveProjectMenuItem.IsEnabled = true;
+            if (_previewReady && _bridge is not null)
+            {
+                string dataUrl = "data:image/png;base64," + Convert.ToBase64String(EncodeBgra32ToPngBytes(_activeBgra!, _srcWidth, _srcHeight));
+                _bridge.Send(new PreviewMessage(1, "loadImage", DataUrl: dataUrl, FileName: _viewModel.SourceName));
+            }
+            SchedulePbrGeneration();
+            _viewModel.Status = "Camera frame captured locally · generating PBR maps";
+        }
+        catch (Exception ex)
+        {
+            _viewModel.Status = "Could not load camera frame: " + ex.Message;
+        }
+    }
+
     private async void OpenTexture_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
@@ -170,7 +210,9 @@ public partial class MainWindow : Window
             _viewModel.SourceName = Path.GetFileName(dialog.FileName);
             _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px (RGBA alpha preserved)";
             _viewModel.Status = "Loaded local image · no upload or network request";
-            SaveProjectButton.IsEnabled = true;
+            SaveProjectMenuItem.IsEnabled = true;
+            SchedulePbrGeneration();
+            SaveProjectMenuItem.IsEnabled = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
         {
@@ -368,6 +410,7 @@ public partial class MainWindow : Window
             var url = "data:image/png;base64," + Convert.ToBase64String(png);
             _bridge.Send(new PreviewMessage(1, "loadImage", DataUrl: url, FileName: _viewModel.SourceName));
         }
+        SchedulePbrGeneration();
         _viewModel.Status = $"Sent visible layer composite (Rev {_viewModel.SourceRevision}) to PBR preview";
     }
 
@@ -445,7 +488,7 @@ public partial class MainWindow : Window
             _viewModel.Dimensions = $"{ow} × {oh} px ({layers.Count} layer(s))";
             _viewModel.SourceRevision = Math.Max(1, doc.SourceRevision);
             _cloneSourcePoint = null;
-            SaveProjectButton.IsEnabled = true;
+            SaveProjectMenuItem.IsEnabled = true;
             RefreshEditPreviewBitmap();
             RefreshLayerListUi();
             PushInitialHistory();
@@ -1005,10 +1048,327 @@ public partial class MainWindow : Window
         };
     }
 
+
+    private void PbrParameter_Changed(object sender, RoutedEventArgs e) => SchedulePbrGeneration();
+
+    private void PbrParameter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source is ComboBox) SchedulePbrGeneration();
+    }
+
+    private void SchedulePbrGeneration()
+    {
+        if (_activeBgra is null || _pbrRefreshTimer is null) return;
+        _pbrRefreshTimer.Stop();
+        _pbrRefreshTimer.Start();
+        _viewModel.Status = "PBR settings changed · generation queued";
+    }
+
+    private PbrGenerationSettings ReadPbrSettings()
+    {
+        string TagOf(ComboBox combo, string fallback) =>
+            (combo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? fallback;
+        return new PbrGenerationSettings(
+            InputBlack: ColorInputBlack.Value, InputWhite: ColorInputWhite.Value,
+            Gamma: ColorGamma.Value, OutputBlack: ColorOutputBlack.Value,
+            OutputWhite: ColorOutputWhite.Value, HueShift: ColorHue.Value,
+            Saturation: ColorSaturation.Value, Lightness: ColorLightness.Value,
+            NormalStrength: NormalStrength.Value, NormalDetail: NormalDetail.Value,
+            NormalSmoothing: NormalSmoothing.Value, NormalContrast: NormalContrast.Value,
+            InvertNormalGreen: NormalInvertGreen.IsChecked == true,
+            DirectXNormal: TagOf(NormalConventionCombo, "opengl") == "directx",
+            UseSobel: TagOf(NormalOperatorCombo, "scharr") == "sobel",
+            HeightScale: HeightScale.Value, HeightMidpoint: HeightMidpoint.Value,
+            HeightBlackLevel: HeightBlack.Value, HeightWhiteLevel: HeightWhite.Value,
+            HeightContrast: HeightContrast.Value, HeightBrightness: HeightBrightness.Value,
+            HeightSmoothing: HeightSmoothing.Value, HeightDetail: HeightDetail.Value,
+            InvertHeight: HeightInvert.IsChecked == true,
+            BaseRoughness: RoughBase.Value, RoughnessContrast: RoughContrast.Value,
+            RoughnessFineVariation: RoughFine.Value, RoughnessLargeVariation: RoughLarge.Value,
+            HighlightBehavior: RoughHighlight.Value, RoughnessSmoothing: RoughSmoothing.Value,
+            InvertRoughness: RoughInvert.IsChecked == true,
+            MetallicAmount: MetalAmount.Value, MetallicMaskStrength: MetalMask.Value,
+            MetallicThreshold: MetalThreshold.Value, MetallicContrast: MetalContrast.Value,
+            MetallicVariation: MetalVariation.Value);
+    }
+
+    private async void GeneratePbr_Click(object sender, RoutedEventArgs e)
+    {
+        _pbrRefreshTimer?.Stop();
+        await RegeneratePbrMapsAsync();
+    }
+
+    private async Task RegeneratePbrMapsAsync()
+    {
+        if (_activeBgra is null || _srcWidth <= 0 || _srcHeight <= 0)
+        {
+            _viewModel.Status = "Open or capture a texture before generating PBR maps.";
+            return;
+        }
+
+        int token = Interlocked.Increment(ref _pbrGenerationToken);
+        byte[] source = (byte[])_activeBgra.Clone();
+        var settings = ReadPbrSettings();
+        int width = _srcWidth, height = _srcHeight;
+        _viewModel.Status = $"Generating five PBR maps from {width}×{height} source pixels…";
+        try
+        {
+            var maps = await Task.Run(() => PbrMapGenerator.Generate(source, width, height, settings));
+            if (token != Volatile.Read(ref _pbrGenerationToken)) return;
+            _activePbrMaps = maps;
+            ShowSelectedMapPreview();
+            SendGeneratedMapsToPreview(maps);
+            _viewModel.Status = $"PBR maps ready · {width}×{height} · Base Color graded separately · {maps.NormalConvention} normals";
+        }
+        catch (Exception ex)
+        {
+            if (token == Volatile.Read(ref _pbrGenerationToken))
+                _viewModel.Status = "PBR map generation failed: " + ex.Message;
+        }
+    }
+
+    private static BitmapSource MapToBitmap(byte[] bgra, int width, int height)
+    {
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private void ShowSelectedMapPreview()
+    {
+        if (_activePbrMaps is null || Map2DPreview is null) return;
+        string channel = _viewModel.Channel;
+        byte[] pixels = channel switch
+        {
+            "Normal" => _activePbrMaps.Normal,
+            "Height" => _activePbrMaps.HeightMap,
+            "Roughness" => _activePbrMaps.Roughness,
+            "Metallic" => _activePbrMaps.Metallic,
+            _ => _activePbrMaps.BaseColor
+        };
+        Map2DPreview.Source = MapToBitmap(pixels, _activePbrMaps.Width, _activePbrMaps.Height);
+        MapPreviewLabel.Text = $"{channel} · {_activePbrMaps.Width}×{_activePbrMaps.Height} · 2D map preview";
+    }
+
+    private static (byte[] pixels, int width, int height) ResizePreviewMap(byte[] source, int width, int height, int maximumEdge = 1024)
+    {
+        double scale = Math.Min(1.0, maximumEdge / (double)Math.Max(width, height));
+        int targetWidth = Math.Max(1, (int)Math.Round(width * scale));
+        int targetHeight = Math.Max(1, (int)Math.Round(height * scale));
+        if (targetWidth == width && targetHeight == height) return ((byte[])source.Clone(), width, height);
+        var output = new byte[targetWidth * targetHeight * 4];
+        for (int y = 0; y < targetHeight; y++)
+        for (int x = 0; x < targetWidth; x++)
+        {
+            double sx = (x + 0.5) * width / targetWidth - 0.5;
+            double sy = (y + 0.5) * height / targetHeight - 0.5;
+            int x0 = Math.Clamp((int)Math.Floor(sx), 0, width - 1);
+            int y0 = Math.Clamp((int)Math.Floor(sy), 0, height - 1);
+            int x1 = Math.Min(width - 1, x0 + 1), y1 = Math.Min(height - 1, y0 + 1);
+            double tx = Math.Clamp(sx - Math.Floor(sx), 0, 1), ty = Math.Clamp(sy - Math.Floor(sy), 0, 1);
+            int dst = (y * targetWidth + x) * 4;
+            int p00 = (y0 * width + x0) * 4, p10 = (y0 * width + x1) * 4;
+            int p01 = (y1 * width + x0) * 4, p11 = (y1 * width + x1) * 4;
+            for (int c = 0; c < 4; c++)
+            {
+                double a = source[p00 + c] * (1 - tx) + source[p10 + c] * tx;
+                double b = source[p01 + c] * (1 - tx) + source[p11 + c] * tx;
+                output[dst + c] = (byte)Math.Clamp((int)Math.Round(a * (1 - ty) + b * ty), 0, 255);
+            }
+        }
+        return (output, targetWidth, targetHeight);
+    }
+
+    private static string PngDataUrl(byte[] source, int width, int height)
+    {
+        var resized = ResizePreviewMap(source, width, height);
+        return "data:image/png;base64," + Convert.ToBase64String(EncodeBgra32ToPngBytes(resized.pixels, resized.width, resized.height));
+    }
+
+    private void SendGeneratedMapsToPreview(PbrMapSet maps)
+    {
+        if (!_previewReady || _bridge is null) return;
+        _bridge.Send(new PreviewMessage(
+            1, "setMaps",
+            BaseColorDataUrl: PngDataUrl(maps.BaseColor, maps.Width, maps.Height),
+            NormalDataUrl: PngDataUrl(maps.Normal, maps.Width, maps.Height),
+            HeightDataUrl: PngDataUrl(maps.HeightMap, maps.Width, maps.Height),
+            RoughnessDataUrl: PngDataUrl(maps.Roughness, maps.Width, maps.Height),
+            MetallicDataUrl: PngDataUrl(maps.Metallic, maps.Width, maps.Height)));
+    }
+
+    private static void AddZipEntry(ZipArchive archive, string name, byte[] bytes)
+    {
+        var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+        using var stream = entry.Open();
+        stream.Write(bytes, 0, bytes.Length);
+    }
+
+    private async void ExportPbrMaterial_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activePbrMaps is null)
+        {
+            await RegeneratePbrMapsAsync();
+            if (_activePbrMaps is null) return;
+        }
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export five-map Seamless Studio material",
+            Filter = "Seamless Material|*.ssmat|Standard ZIP|*.zip",
+            FileName = Path.GetFileNameWithoutExtension(_viewModel.SourceName) + ".ssmat",
+            AddExtension = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var maps = _activePbrMaps;
+            var files = new Dictionary<string, byte[]>
+            {
+                ["baseColor"] = EncodeBgra32ToPngBytes(maps.BaseColor, maps.Width, maps.Height),
+                ["normal"] = EncodeBgra32ToPngBytes(maps.Normal, maps.Width, maps.Height),
+                ["height"] = EncodeBgra32ToPngBytes(maps.HeightMap, maps.Width, maps.Height),
+                ["roughness"] = EncodeBgra32ToPngBytes(maps.Roughness, maps.Width, maps.Height),
+                ["metallic"] = EncodeBgra32ToPngBytes(maps.Metallic, maps.Width, maps.Height)
+            };
+            var descriptors = new Dictionary<string, object>();
+            foreach (var item in files)
+            {
+                string relative = "textures/" + (item.Key == "baseColor" ? "basecolor" : item.Key) + ".png";
+                descriptors[item.Key] = new
+                {
+                    path = relative, width = maps.Width, height = maps.Height,
+                    bitDepth = 8, pixelFormat = "RGBA8",
+                    colorSpace = item.Key == "baseColor" ? "sRGB" : "linear",
+                    normalConvention = item.Key == "normal" ? maps.NormalConvention : null,
+                    wrapMode = "repeat", sourceRevision = _viewModel.SourceRevision,
+                    sha256 = Convert.ToHexString(SHA256.HashData(item.Value)).ToLowerInvariant()
+                };
+            }
+            var manifest = new
+            {
+                format = "seamless-studio-material",
+                formatVersion = new { major = 1, minor = 0 },
+                application = new { name = "Seamless Studio", version = "1.0.0", platform = "windows" },
+                material = new { name = Path.GetFileNameWithoutExtension(dialog.FileName), createdAt = DateTimeOffset.UtcNow.ToString("O"), notes = "Generated by PBR-WINDOWS" },
+                source = new { width = maps.Width, height = maps.Height, sourceRevision = _viewModel.SourceRevision },
+                seamless = new { algorithm = "source-composite", version = 1 },
+                maps = descriptors,
+                preview = new { geometry = _viewModel.Geometry, projection = _viewModel.Projection },
+                environment = new { mode = _viewModel.PreviewMode },
+                portability = new { relativePathsOnly = true }
+            };
+            byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, new JsonSerializerOptions { WriteIndented = true });
+            using (var file = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: false))
+            {
+                AddZipEntry(archive, "manifest.json", manifestBytes);
+                foreach (var item in files)
+                    AddZipEntry(archive, "textures/" + (item.Key == "baseColor" ? "basecolor" : item.Key) + ".png", item.Value);
+            }
+            _viewModel.Status = $"Exported canonical five-map material package · {new FileInfo(dialog.FileName).Length / 1024:N0} KiB";
+        }
+        catch (Exception ex) { _viewModel.Status = "Material export failed: " + ex.Message; }
+    }
+
+    private async void ImportPbrMaterial_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import a Seamless Studio material package",
+            Filter = "Seamless Material / ZIP|*.ssmat;*.zip|All files|*.*",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var info = new FileInfo(dialog.FileName);
+            if (info.Length <= 0 || info.Length > 256L * 1024 * 1024)
+                throw new InvalidDataException("Material archive must be non-empty and no larger than 256 MiB.");
+            PbrMapSet imported = await Task.Run(() => ReadMaterialArchive(dialog.FileName));
+            _activePbrMaps = imported;
+            _srcWidth = imported.Width; _srcHeight = imported.Height;
+            _activeBgra = (byte[])imported.BaseColor.Clone();
+            _originalBgra = (byte[])imported.BaseColor.Clone();
+            _layerStack = EditLayerStack.Create(_activeBgra, _srcWidth, _srcHeight, "Imported Base Color");
+            _viewModel.SourceName = Path.GetFileName(dialog.FileName);
+            _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px · imported five-map material";
+            SaveProjectMenuItem.IsEnabled = true;
+            RefreshEditPreviewBitmap(); RefreshLayerListUi(); PushInitialHistory();
+            ShowSelectedMapPreview(); SendGeneratedMapsToPreview(imported);
+            _viewModel.Status = "Imported five-map material package. Source editing starts from imported Base Color.";
+        }
+        catch (Exception ex) { _viewModel.Status = "Material import failed: " + ex.Message; }
+    }
+
+    private static PbrMapSet ReadMaterialArchive(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: false);
+        if (archive.Entries.Count is < 1 or > 64) throw new InvalidDataException("Archive entry count is outside safe limits.");
+        long expanded = 0;
+        var normalized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in archive.Entries)
+        {
+            string name = entry.FullName.Replace('\\', '/');
+            if (name.StartsWith('/') || name.Contains(':') || name.Split('/').Any(part => part == ".." || part == "."))
+                throw new InvalidDataException("Archive contains an unsafe path.");
+            if (!normalized.Add(name)) throw new InvalidDataException("Archive contains duplicate normalized paths.");
+            expanded += entry.Length;
+            if (entry.Length > 64L * 1024 * 1024 || expanded > 256L * 1024 * 1024)
+                throw new InvalidDataException("Archive exceeds the expanded size limit.");
+        }
+        var manifestEntry = archive.GetEntry("manifest.json")
+            ?? throw new InvalidDataException("Canonical manifest.json is missing.");
+        if (manifestEntry.Length > 2L * 1024 * 1024) throw new InvalidDataException("Manifest is too large.");
+        using var manifestStream = manifestEntry.Open();
+        using var document = JsonDocument.Parse(manifestStream);
+        var root = document.RootElement;
+        if (root.GetProperty("format").GetString() != "seamless-studio-material")
+            throw new InvalidDataException("Unsupported material package format.");
+        int major = root.GetProperty("formatVersion").GetProperty("major").GetInt32();
+        if (major != 1) throw new InvalidDataException("Unsupported material package major version.");
+        var mapContainer = root.GetProperty("maps");
+        byte[] ReadMap(string semantic, string legacyName)
+        {
+            string? relative = null, expectedHash = null;
+            if (mapContainer.TryGetProperty(semantic, out var descriptor))
+            {
+                relative = descriptor.GetProperty("path").GetString();
+                if (descriptor.TryGetProperty("sha256", out var hash)) expectedHash = hash.GetString();
+            }
+            relative ??= legacyName;
+            if (relative.Contains("..") || relative.StartsWith('/') || relative.Contains(':') || relative.Contains('\\'))
+                throw new InvalidDataException("Manifest contains an unsafe map path.");
+            var entry = archive.GetEntry(relative) ?? throw new InvalidDataException($"Missing {semantic} texture: {relative}");
+            if (entry.Length <= 0 || entry.Length > 64L * 1024 * 1024) throw new InvalidDataException($"Invalid {semantic} map size.");
+            using var stream = entry.Open();
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            byte[] bytes = ms.ToArray();
+            if (expectedHash is not null &&
+                !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expectedHash), SHA256.HashData(bytes)))
+                throw new InvalidDataException($"SHA-256 mismatch for {semantic} map.");
+            return bytes;
+        }
+        var baseColor = DecodePngOrImageBytesToBgra32(ReadMap("baseColor", "Albedo.png"));
+        var normal = DecodePngOrImageBytesToBgra32(ReadMap("normal", "Normal.png"));
+        var height = DecodePngOrImageBytesToBgra32(ReadMap("height", "Displacement.png"));
+        var rough = DecodePngOrImageBytesToBgra32(ReadMap("roughness", "Roughness.png"));
+        var metal = DecodePngOrImageBytesToBgra32(ReadMap("metallic", "Metallic.png"));
+        foreach (var m in new[] { normal, height, rough, metal })
+            if (m.width != baseColor.width || m.height != baseColor.height)
+                throw new InvalidDataException("Material map dimensions do not match; automatic stretching is not allowed.");
+        string convention = "OpenGL (+Y)";
+        if (mapContainer.TryGetProperty("normal", out var nd) && nd.TryGetProperty("normalConvention", out var nc))
+            convention = nc.GetString() ?? convention;
+        return new PbrMapSet(baseColor.width, baseColor.height, baseColor.bgra, normal.bgra, height.bgra, rough.bgra, metal.bgra, convention);
+    }
+
     private void ChannelTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != ChannelTabs || ChannelTabs.SelectedItem is not TabItem tab) return;
         _viewModel.Channel = tab.Header?.ToString() ?? "Base Color";
+        ShowSelectedMapPreview();
     }
 
     private void Appearance_Click(object sender, RoutedEventArgs e)

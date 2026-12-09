@@ -16,12 +16,21 @@
           <StackPanel><TextBlock Text="Seamless Studio" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="PBR MATERIAL EDITOR" FontSize="9" Foreground="{StaticResource StudioMuted}"/></StackPanel>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Button Content="Open Texture" Click="OpenTexture_Click"/>
+          <Menu VerticalAlignment="Center" Background="Transparent" Foreground="{StaticResource StudioText}" Margin="0,0,8,0">
+            <MenuItem Header="_File">
+              <MenuItem Header="Open Texture…" Click="OpenTexture_Click"/>
+              <MenuItem Header="Capture Texture…" Click="CaptureTexture_Click" ToolTip="Open a local Windows camera or connect to an IP webcam"/>
+              <Separator/>
+              <MenuItem Header="Load Project…" Click="LoadProject_Click"/>
+              <MenuItem x:Name="SaveProjectMenuItem" Header="Save Project…" Click="SaveProject_Click" IsEnabled="False"/>
+              <Separator/>
+              <MenuItem Header="Export Edited Tile PNG…" Click="ExportTilePng_Click"/>
+              <MenuItem Header="Export PBR Material (.ssmat / .zip)…" Click="ExportPbrMaterial_Click"/>
+              <MenuItem Header="Import PBR Material…" Click="ImportPbrMaterial_Click"/>
+            </MenuItem>
+          </Menu>
           <Button x:Name="UndoButton" Content="Undo" Click="Undo_Click" IsEnabled="False"/>
           <Button x:Name="RedoButton" Content="Redo" Click="Redo_Click" IsEnabled="False"/>
-          <Button x:Name="SaveProjectButton" Content="Save Project" Click="SaveProject_Click" IsEnabled="False" ToolTip="Save editable layer project JSON"/>
-          <Button Content="Load Project" Click="LoadProject_Click" ToolTip="Open saved editable layer project JSON"/>
-          <Button Content="Export Tile PNG" Click="ExportTilePng_Click"/>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
           <Button Content="Appearance" Click="Appearance_Click"/>
@@ -59,9 +68,79 @@
                 <TextBlock Text="MATERIAL CHANNELS" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
                 <TextBlock Text="PBR &amp; POM Relief Controls" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,8"/>
                 <TabControl x:Name="ChannelTabs" SelectionChanged="ChannelTabs_SelectionChanged">
-                  <TabItem Header="Base Color"/><TabItem Header="Normal"/><TabItem Header="Height"/><TabItem Header="Roughness"/><TabItem Header="Metallic"/>
+                  <TabItem Header="Base Color">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
+                      <TextBlock Text="NON-DESTRUCTIVE BASE COLOR GRADING" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}" Margin="0,2,0,6"/>
+                      <TextBlock Text="Levels + HSL produce the Base Color layer. The original source remains the input context for all data maps." TextWrapping="Wrap" FontSize="10" Foreground="{StaticResource StudioMuted}" Margin="0,0,0,8"/>
+                      <TextBlock Text="Input Black" FontSize="10"/><Slider x:Name="ColorInputBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Input White" FontSize="10"/><Slider x:Name="ColorInputWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Gamma" FontSize="10"/><Slider x:Name="ColorGamma" Minimum="0.1" Maximum="5" Value="1" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Output Black" FontSize="10"/><Slider x:Name="ColorOutputBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Output White" FontSize="10"/><Slider x:Name="ColorOutputWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Hue Shift" FontSize="10"/><Slider x:Name="ColorHue" Minimum="-180" Maximum="180" Value="0" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Saturation" FontSize="10"/><Slider x:Name="ColorSaturation" Minimum="0" Maximum="2.5" Value="1" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Lightness" FontSize="10"/><Slider x:Name="ColorLightness" Minimum="-0.6" Maximum="0.6" Value="0" ValueChanged="PbrParameter_Changed"/>
+                    </StackPanel></ScrollViewer>
+                  </TabItem>
+                  <TabItem Header="Normal">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
+                      <TextBlock Text="TANGENT-SPACE NORMAL" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
+                      <TextBlock Text="Strength"/><Slider x:Name="NormalStrength" Minimum="0.05" Maximum="10" Value="2.5" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Fine Detail"/><Slider x:Name="NormalDetail" Minimum="0" Maximum="1.5" Value="0.35" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Smoothing"/><Slider x:Name="NormalSmoothing" Minimum="0" Maximum="1" Value="0.15" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Contrast"/><Slider x:Name="NormalContrast" Minimum="0.2" Maximum="3" Value="1" ValueChanged="PbrParameter_Changed"/>
+                      <CheckBox x:Name="NormalInvertGreen" Content="Invert green channel" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
+                      <TextBlock Text="Normal Convention" Margin="0,5,0,0"/>
+                      <ComboBox x:Name="NormalConventionCombo" SelectedIndex="0" SelectionChanged="PbrParameter_SelectionChanged"><ComboBoxItem Content="OpenGL (+Y)" Tag="opengl"/><ComboBoxItem Content="DirectX (-Y)" Tag="directx"/></ComboBox>
+                      <TextBlock Text="Gradient Operator" Margin="0,5,0,0"/>
+                      <ComboBox x:Name="NormalOperatorCombo" SelectedIndex="1" SelectionChanged="PbrParameter_SelectionChanged"><ComboBoxItem Content="Sobel" Tag="sobel"/><ComboBoxItem Content="Scharr" Tag="scharr"/></ComboBox>
+                    </StackPanel></ScrollViewer>
+                  </TabItem>
+                  <TabItem Header="Height">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
+                      <TextBlock Text="HEIGHT / DISPLACEMENT MAP" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
+                      <TextBlock Text="Height Scale"/><Slider x:Name="HeightScale" Minimum="0" Maximum="1.5" Value="0.5" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Midpoint"/><Slider x:Name="HeightMidpoint" Minimum="0.1" Maximum="0.9" Value="0.5" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Contrast"/><Slider x:Name="HeightContrast" Minimum="0.1" Maximum="3" Value="1" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Brightness"/><Slider x:Name="HeightBrightness" Minimum="-0.5" Maximum="0.5" Value="0" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Black Level"/><Slider x:Name="HeightBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="White Level"/><Slider x:Name="HeightWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Fine Detail"/><Slider x:Name="HeightDetail" Minimum="0" Maximum="1.5" Value="0.3" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Smoothing"/><Slider x:Name="HeightSmoothing" Minimum="0" Maximum="1" Value="0.1" ValueChanged="PbrParameter_Changed"/>
+                      <CheckBox x:Name="HeightInvert" Content="Invert height" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
+                    </StackPanel></ScrollViewer>
+                  </TabItem>
+                  <TabItem Header="Roughness">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
+                      <TextBlock Text="MICRO-SURFACE ROUGHNESS" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
+                      <TextBlock Text="Base Roughness"/><Slider x:Name="RoughBase" Minimum="0" Maximum="1" Value="0.55" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Contrast"/><Slider x:Name="RoughContrast" Minimum="0.1" Maximum="3" Value="1.1" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Fine Variation"/><Slider x:Name="RoughFine" Minimum="0" Maximum="1" Value="0.25" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Large Variation"/><Slider x:Name="RoughLarge" Minimum="0" Maximum="1" Value="0.2" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Highlight Behaviour"/><Slider x:Name="RoughHighlight" Minimum="0" Maximum="1" Value="0.5" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Smoothing"/><Slider x:Name="RoughSmoothing" Minimum="0" Maximum="1" Value="0.1" ValueChanged="PbrParameter_Changed"/>
+                      <CheckBox x:Name="RoughInvert" Content="Invert roughness" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
+                    </StackPanel></ScrollViewer>
+                  </TabItem>
+                  <TabItem Header="Metallic">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
+                      <TextBlock Text="MANUAL METALLIC MASK" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
+                      <TextBlock Text="Metallic Amount"/><Slider x:Name="MetalAmount" Minimum="0" Maximum="1" Value="0" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Mask Strength"/><Slider x:Name="MetalMask" Minimum="0" Maximum="1" Value="0.6" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Threshold"/><Slider x:Name="MetalThreshold" Minimum="0" Maximum="1" Value="0.62" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Contrast"/><Slider x:Name="MetalContrast" Minimum="0.1" Maximum="3" Value="1.2" ValueChanged="PbrParameter_Changed"/>
+                      <TextBlock Text="Variation"/><Slider x:Name="MetalVariation" Minimum="0" Maximum="1" Value="0.15" ValueChanged="PbrParameter_Changed"/>
+                    </StackPanel></ScrollViewer>
+                  </TabItem>
                 </TabControl>
               </StackPanel>
+              <Border Margin="0,8,0,0" Background="#151A20" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="8" Padding="6">
+                  <StackPanel>
+                    <TextBlock x:Name="MapPreviewLabel" Text="Base Color · 2D map preview" FontSize="10" Foreground="{StaticResource StudioMuted}" Margin="0,0,0,4"/>
+                    <Image x:Name="Map2DPreview" Height="104" Stretch="Uniform"/>
+                  </StackPanel>
+                </Border>
+                <Button Content="Generate / Refresh PBR Maps" Click="GeneratePbr_Click" Margin="0,8,0,0" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold"/>
               <StackPanel Margin="0,10,0,0">
                 <TextBlock Text="PARALLAX OCCLUSION MAPPING (POM)" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
                 <CheckBox x:Name="PomEnabledCheck" Content="Enable POM relief preview" IsChecked="True" Foreground="{StaticResource StudioText}" Margin="0,6" Checked="PomControl_Changed" Unchecked="PomControl_Changed"/>

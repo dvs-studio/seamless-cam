@@ -2,7 +2,7 @@
   "use strict";
   const canvas = document.getElementById("preview");
   const status = document.getElementById("status");
-  let gl = null, program = null, baseTex = null, heightTex = null, normalTex = null;
+  let gl = null, program = null, baseTex = null, heightTex = null, normalTex = null, roughnessTex = null, metallicTex = null;
   let mode = "studio", geometry = "sphere", projection = "perspective";
   let yaw = 0.35, pitch = 0.2, distance = 3.1, fov = 50, uvTiling = 1;
   let reliefEnabled = true, reliefDepth = 0.65, reliefMidpoint = 0.5, reliefQuality = "medium";
@@ -49,6 +49,8 @@
   uniform sampler2D baseTex;
   uniform sampler2D heightTex;
   uniform sampler2D normalTex;
+  uniform sampler2D roughnessTex;
+  uniform sampler2D metallicTex;
   uniform int mode;
   uniform vec3 cameraPos;
   uniform float uvTiling;
@@ -111,13 +113,32 @@
       outColor = vec4(texture(baseTex, envUv(R)).rgb, baseSample.a);
       return;
     }
+    float roughness = clamp(texture(roughnessTex, uv).r, 0.045, 1.0);
+    float metallic = clamp(texture(metallicTex, uv).r, 0.0, 1.0);
     vec3 L = normalize(vec3(-0.45, 0.72, 0.9));
-    float diff = max(dot(N, L), 0.0);
     vec3 H = normalize(V + L);
-    float spec = pow(max(dot(N, H), 0.0), 32.0) * 0.35;
-    vec3 color = base * (0.14 + 0.86 * diff) + vec3(spec);
+    float nDotL = max(dot(N, L), 0.0);
+    float nDotV = max(dot(N, V), 0.001);
+    float nDotH = max(dot(N, H), 0.0);
+    float vDotH = max(dot(V, H), 0.0);
+    float alpha = roughness * roughness;
+    float alpha2 = alpha * alpha;
+    float denom = nDotH * nDotH * (alpha2 - 1.0) + 1.0;
+    float D = alpha2 / max(3.14159265 * denom * denom, 0.0001);
+    float k = (roughness + 1.0);
+    k = (k * k) * 0.125;
+    float Gv = nDotV / (nDotV * (1.0 - k) + k);
+    float Gl = nDotL / (nDotL * (1.0 - k) + k);
+    vec3 F0 = mix(vec3(0.04), base, metallic);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - vDotH, 5.0);
+    vec3 specular = (D * Gv * Gl * F) / max(4.0 * nDotV * nDotL, 0.001);
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    vec3 radiance = vec3(3.0, 2.85, 2.65);
+    vec3 direct = (kD * base / 3.14159265 + specular) * radiance * nDotL;
+    vec3 ambient = base * (0.12 + 0.08 * (1.0 - roughness)) * (1.0 - metallic);
+    vec3 color = ambient + direct;
     color = color / (color + vec3(1.0));
-    outColor = vec4(pow(color, vec3(1.0 / 2.2)), baseSample.a);
+    outColor = vec4(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)), baseSample.a);
   }`;
 
   function shader(type, source) {
@@ -223,6 +244,54 @@
     image.onerror = () => window.chrome?.webview?.postMessage({ version: 1, type: "status", message: "Preview image decode failed" });
     image.src = source;
   }
+  function uploadImageTexture(image) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return tex;
+  }
+
+  async function setGeneratedMaps(msg) {
+    const entries = [
+      ["baseColor", msg.baseColorDataUrl],
+      ["normal", msg.normalDataUrl],
+      ["height", msg.heightDataUrl],
+      ["roughness", msg.roughnessDataUrl],
+      ["metallic", msg.metallicDataUrl]
+    ];
+    if (entries.some(pair => typeof pair[1] !== "string" || pair[1].length > 32 * 1024 * 1024)) {
+      window.chrome?.webview?.postMessage({ version: 1, type: "status", message: "PBR map payload rejected (missing channel or size limit)." });
+      return;
+    }
+    const token = (setGeneratedMaps.token || 0) + 1;
+    setGeneratedMaps.token = token;
+    try {
+      const loaded = await Promise.all(entries.map(([name, src]) => new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve([name, image]);
+        image.onerror = () => reject(new Error("Could not decode " + name + " map."));
+        image.src = src;
+      })));
+      if (token !== setGeneratedMaps.token || !gl) return;
+      const next = Object.fromEntries(loaded.map(([name, image]) => [name, uploadImageTexture(image)]));
+      [baseTex, normalTex, heightTex, roughnessTex, metallicTex].forEach(texture => {
+        if (texture) gl.deleteTexture(texture);
+      });
+      baseTex = next.baseColor; normalTex = next.normal; heightTex = next.height;
+      roughnessTex = next.roughness; metallicTex = next.metallic;
+      draw();
+      window.chrome?.webview?.postMessage({ version: 1, type: "status", message: "Ready · all 5 generated PBR maps active (GGX + POM)" });
+    } catch (err) {
+      window.chrome?.webview?.postMessage({ version: 1, type: "status", message: "PBR map upload failed: " + String(err.message || err) });
+    }
+  }
+
   let meshes = {};
   function draw() {
     if (!gl || !program) return;
@@ -251,6 +320,8 @@
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, baseTex); gl.uniform1i(gl.getUniformLocation(program, "baseTex"), 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, heightTex); gl.uniform1i(gl.getUniformLocation(program, "heightTex"), 1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, normalTex); gl.uniform1i(gl.getUniformLocation(program, "normalTex"), 2);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, roughnessTex); gl.uniform1i(gl.getUniformLocation(program, "roughnessTex"), 3);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, metallicTex); gl.uniform1i(gl.getUniformLocation(program, "metallicTex"), 4);
     const m = meshes[geometry] || meshes.sphere;
     if (geometry === "plane") gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0); gl.bindVertexArray(null);
@@ -264,6 +335,8 @@
     baseTex = makeSolidTex([185, 190, 198, 255]);
     heightTex = makeSolidTex([128, 128, 128, 255]);
     normalTex = makeSolidTex([128, 128, 255, 255]);
+    roughnessTex = makeSolidTex([140, 140, 140, 255]);
+    metallicTex = makeSolidTex([0, 0, 0, 255]);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); canvas._dx = e.clientX; canvas._dy = e.clientY; canvas._yaw = yaw; canvas._pitch = pitch; });
     canvas.addEventListener("pointermove", e => { if (canvas.hasPointerCapture(e.pointerId)) { yaw = canvas._yaw + (e.clientX - canvas._dx)*0.009; pitch = Math.max(-1.35, Math.min(1.35, canvas._pitch + (e.clientY - canvas._dy)*0.009)); draw(); } });
@@ -280,6 +353,7 @@
   function handleMessage(msg) {
     if (!msg || msg.version !== 1 || typeof msg.type !== "string") return;
     if (msg.type === "loadImage" && typeof msg.dataUrl === "string" && msg.dataUrl.length < 48 * 1024 * 1024) setImage(msg.dataUrl);
+    else if (msg.type === "setMaps") setGeneratedMaps(msg);
     else if (msg.type === "setPreviewMode" && ["studio", "matcap", "hdri"].includes(msg.mode)) { mode = msg.mode; draw(); }
     else if (msg.type === "setGeometry") {
       if (["sphere", "cube", "plane"].includes(msg.geometry)) geometry = msg.geometry;

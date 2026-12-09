@@ -19,7 +19,12 @@ public sealed record PreviewMessage(
     int? TileCountX = null,
     int? TileCountY = null,
     string? Backdrop = null,
-    string? Workspace = null
+    string? Workspace = null,
+    string? BaseColorDataUrl = null,
+    string? NormalDataUrl = null,
+    string? HeightDataUrl = null,
+    string? RoughnessDataUrl = null,
+    string? MetallicDataUrl = null
 );
 
 public sealed record PreviewStatusMessage(int Version, string Type, string Message);
