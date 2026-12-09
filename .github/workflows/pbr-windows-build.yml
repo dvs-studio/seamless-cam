@@ -61,6 +61,9 @@ jobs:
       - name: Run deterministic PBR algorithm smoke tests
         run: dotnet run --project tests/PbrMapGenerator.SmokeTests/PbrMapGenerator.SmokeTests.csproj --configuration Release --no-build --no-restore
 
+      - name: Run PBR-WEB core regression suite
+        run: node ../PBR-WEB/tests/pbr-core.test.mjs
+
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/SeamlessStudio.Pbr.Windows/SeamlessStudio.Pbr.Windows.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/SeamlessStudio-PBR-Windows-x64
 
