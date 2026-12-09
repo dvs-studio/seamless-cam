@@ -56,7 +56,7 @@ Console.WriteLine("PASS: Base Color grading and alpha preservation");
 Console.WriteLine("PASS: default metallic mask");
 Console.WriteLine("PASS: OpenGL / DirectX normal convention");
 Console.WriteLine("PASS: height inversion and roughness generation");
-const mirrorWidth = 64, mirrorHeight = 48;
+const int mirrorWidth = 64, mirrorHeight = 48;
 var mirrorSource = new byte[mirrorWidth * mirrorHeight * 4];
 for (int y = 0; y < mirrorHeight; y++)
 for (int x = 0; x < mirrorWidth; x++)
