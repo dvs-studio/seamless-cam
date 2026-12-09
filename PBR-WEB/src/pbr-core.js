@@ -747,6 +747,104 @@
     return createBuffer(w, h, out);
   }
 
+  // Mirrored opposite-edge bleed: opposite sides are sampled through a mirrored
+  // coordinate mapping, then faded smoothly toward the untouched centre.
+  function blendMirroredEdges(source, sourceOffsetPx, blendDistancePx, opacity, blendSoftness) {
+    const w = source.width;
+    const h = source.height;
+    const d = source.data;
+    if (w < 2 || h < 2) return createBuffer(w, h, new Uint8ClampedArray(d));
+    const maxBandX = Math.max(1, Math.floor(w / 2));
+    const maxBandY = Math.max(1, Math.floor(h / 2));
+    const bandX = clamp(Math.round(finiteNumber(blendDistancePx, 30)), 1, maxBandX);
+    const bandY = clamp(Math.round(finiteNumber(blendDistancePx, 30)), 1, maxBandY);
+    const offsetX = clamp(Math.round(finiteNumber(sourceOffsetPx, 0)), 0, Math.max(0, maxBandX - bandX));
+    const offsetY = clamp(Math.round(finiteNumber(sourceOffsetPx, 0)), 0, Math.max(0, maxBandY - bandY));
+    const strength = clamp(finiteNumber(opacity, 1), 0, 1);
+    const softness = clamp(finiteNumber(blendSoftness, 0.65), 0.05, 1);
+    if (strength <= 0) return createBuffer(w, h, new Uint8ClampedArray(d));
+
+    const horizontalA = new Uint8ClampedArray(d.length);
+    const horizontalB = new Uint8ClampedArray(d.length);
+    const out = new Uint8ClampedArray(d.length);
+
+    function blendPixel(src, p0, p1, t, dst, target) {
+      const a0 = src[p0 + 3] / 255;
+      const a1 = src[p1 + 3] / 255;
+      const t0 = 1 - t;
+      const a = a0 * t0 + a1 * t;
+      if (a <= 1e-6) {
+        dst[target] = dst[target + 1] = dst[target + 2] = dst[target + 3] = 0;
+        return;
+      }
+      for (let c = 0; c < 3; c += 1) {
+        dst[target + c] = clamp(Math.round((src[p0 + c] * a0 * t0 + src[p1 + c] * a1 * t) / a), 0, 255);
+      }
+      dst[target + 3] = clamp(Math.round(a * 255), 0, 255);
+    }
+
+    function weight(distance, band) {
+      if (distance >= band) return 0;
+      const cosine = 0.5 * (1 + Math.cos(Math.PI * distance / band));
+      return Math.pow(cosine, 1.5 - softness * 0.9) * strength;
+    }
+
+    for (let y = 0; y < h; y += 1) {
+      const dy = Math.min(y, h - 1 - y);
+      const wy = weight(dy, bandY);
+      const my = y < h / 2
+        ? clamp(h - 1 - offsetY - y, 0, h - 1)
+        : clamp(offsetY + h - 1 - y, 0, h - 1);
+      for (let x = 0; x < w; x += 1) {
+        const dx = Math.min(x, w - 1 - x);
+        const wx = weight(dx, bandX);
+        const mx = x < w / 2
+          ? clamp(w - 1 - offsetX - x, 0, w - 1)
+          : clamp(offsetX + w - 1 - x, 0, w - 1);
+        const p = (y * w + x) * 4;
+        const px = (y * w + mx) * 4;
+        const py = (my * w + x) * 4;
+        const pxy = (my * w + mx) * 4;
+        blendPixel(d, p, px, wx, horizontalA, p);
+        blendPixel(d, py, pxy, wx, horizontalB, p);
+        // Vertical interpolation uses two row-specific horizontal composites.
+        blendPixelBetween(horizontalA, p, horizontalB, p, wy, out, p);
+      }
+    }
+
+    function blendPixelBetween(a, p0, b, p1, t, dst, target) {
+      const a0 = a[p0 + 3] / 255;
+      const a1 = b[p1 + 3] / 255;
+      const t0 = 1 - t;
+      const alpha = a0 * t0 + a1 * t;
+      if (alpha <= 1e-6) {
+        dst[target] = dst[target + 1] = dst[target + 2] = dst[target + 3] = 0;
+        return;
+      }
+      for (let c = 0; c < 3; c += 1) {
+        dst[target + c] = clamp(Math.round((a[p0 + c] * a0 * t0 + b[p1 + c] * a1 * t) / alpha), 0, 255);
+      }
+      dst[target + 3] = clamp(Math.round(alpha * 255), 0, 255);
+    }
+
+    // Average mirrored boundary pairs in premultiplied-alpha space to lock the wrap seam.
+    function averagePair(p0, p1) {
+      const a0 = out[p0 + 3] / 255;
+      const a1 = out[p1 + 3] / 255;
+      const alpha = (a0 + a1) * 0.5;
+      const rgba = [0, 0, 0, clamp(Math.round(alpha * 255), 0, 255)];
+      if (alpha > 1e-6) {
+        for (let c = 0; c < 3; c += 1) {
+          rgba[c] = clamp(Math.round((out[p0 + c] * a0 + out[p1 + c] * a1) * 0.5 / alpha), 0, 255);
+        }
+      }
+      for (let c = 0; c < 4; c += 1) out[p0 + c] = out[p1 + c] = rgba[c];
+    }
+    for (let y = 0; y < h; y += 1) averagePair((y * w) * 4, (y * w + w - 1) * 4);
+    for (let x = 0; x < w; x += 1) averagePair(x * 4, ((h - 1) * w + x) * 4);
+    return createBuffer(w, h, out);
+  }
+
   // Perspective Pins: planar quad validator, 3x3 homography solver & inverse alpha-preserving rectifier
   function orient2D(a, b, c) {
     return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -1550,6 +1648,7 @@
     generateAll: generateAll,
     applyEditTransformAndCrop: applyEditTransformAndCrop,
     blendSeams: blendSeams,
+    blendMirroredEdges: blendMirroredEdges,
     validateQuad: validateQuad,
     solveHomography: solveHomography,
     rectifyPerspectivePins: rectifyPerspectivePins,

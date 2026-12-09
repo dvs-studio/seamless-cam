@@ -143,6 +143,23 @@
 
         <div class="control-list" id="editControlBody">
           <!-- Crop & Seam panel -->
+          <details class="edit-prep-card">
+            <summary>
+              <span>Pre-PBR Base Color Preparation</span>
+              <small>Levels + HSL · Base Color only</small>
+            </summary>
+            <p class="empty-controls">This graded output becomes the Base Color layer. The canonical source remains unchanged and continues to drive Normal, Height, Roughness and Metallic.</p>
+            <div class="control-row"><label for="editPrepInputBlack">Input Black</label><output id="editPrepInputBlackVal">0.00</output><input id="editPrepInputBlack" type="range" min="0" max="0.98" step="0.01" value="0"></div>
+            <div class="control-row"><label for="editPrepInputWhite">Input White</label><output id="editPrepInputWhiteVal">1.00</output><input id="editPrepInputWhite" type="range" min="0.02" max="1" step="0.01" value="1"></div>
+            <div class="control-row"><label for="editPrepGamma">Gamma / Midtones</label><output id="editPrepGammaVal">1.00</output><input id="editPrepGamma" type="range" min="0.2" max="3" step="0.02" value="1"></div>
+            <div class="control-row"><label for="editPrepOutputBlack">Output Black</label><output id="editPrepOutputBlackVal">0.00</output><input id="editPrepOutputBlack" type="range" min="0" max="0.98" step="0.01" value="0"></div>
+            <div class="control-row"><label for="editPrepOutputWhite">Output White</label><output id="editPrepOutputWhiteVal">1.00</output><input id="editPrepOutputWhite" type="range" min="0.02" max="1" step="0.01" value="1"></div>
+            <div class="control-row"><label for="editPrepHue">Hue</label><output id="editPrepHueVal">0°</output><input id="editPrepHue" type="range" min="-180" max="180" step="1" value="0"></div>
+            <div class="control-row"><label for="editPrepSaturation">Saturation</label><output id="editPrepSaturationVal">1.00</output><input id="editPrepSaturation" type="range" min="0" max="2.5" step="0.01" value="1"></div>
+            <div class="control-row"><label for="editPrepLightness">Lightness</label><output id="editPrepLightnessVal">0.00</output><input id="editPrepLightness" type="range" min="-0.6" max="0.6" step="0.01" value="0"></div>
+            <canvas id="editPrepBaseColorPreview" class="edit-prep-preview" width="1" height="1" hidden aria-label="Graded Base Color preview"></canvas>
+          </details>
+
           <div class="edit-subpanel" id="editSubCrop">
             <div class="control-row">
               <label for="editOutWidth">Output Width</label>
@@ -156,9 +173,24 @@
             <div class="control-row"><label for="editCropZoom">Crop Zoom</label><output id="editCropZoomVal">1.00×</output><input id="editCropZoom" type="range" min="0.5" max="4" step="0.05" value="1"></div>
             <div class="control-row"><label for="editCropPanX">Crop Pan X</label><output id="editCropPanXVal">0.00</output><input id="editCropPanX" type="range" min="-1" max="1" step="0.01" value="0"></div>
             <div class="control-row"><label for="editCropPanY">Crop Pan Y</label><output id="editCropPanYVal">0.00</output><input id="editCropPanY" type="range" min="-1" max="1" step="0.01" value="0"></div>
-            <div class="control-row"><label for="editSeamLevel">Seam Blend Level</label><output id="editSeamLevelVal">0 (Off)</output><input id="editSeamLevel" type="range" min="0" max="5" step="1" value="0"></div>
-            <div class="control-row"><label for="editSeamWidth">Blend Width</label><output id="editSeamWidthVal">0.18</output><input id="editSeamWidth" type="range" min="0.02" max="0.45" step="0.01" value="0.18"></div>
+            <div class="control-row">
+              <label for="editSeamAlgorithm">Seam Algorithm</label>
+              <select id="editSeamAlgorithm">
+                <option value="multiscale" selected>Multiscale / Frequency Blend</option>
+                <option value="mirror">Mirror Opposite Edges</option>
+              </select>
+            </div>
+            <div id="editSeamMultiscaleControls">
+              <div class="control-row"><label for="editSeamLevel">Seam Blend Level</label><output id="editSeamLevelVal">0 (Off)</output><input id="editSeamLevel" type="range" min="0" max="5" step="1" value="0"></div>
+              <div class="control-row"><label for="editSeamWidth">Blend Width</label><output id="editSeamWidthVal">0.18</output><input id="editSeamWidth" type="range" min="0.02" max="0.45" step="0.01" value="0.18"></div>
+            </div>
             <div class="control-row"><label for="editSeamSoftness">Blend Softness</label><output id="editSeamSoftnessVal">0.65</output><input id="editSeamSoftness" type="range" min="0.05" max="1" step="0.05" value="0.65"></div>
+            <div id="editMirrorControls" hidden>
+              <p class="empty-controls">The boundary samples are mirrored from the opposite edge. The overlay fades into the original pixels across the selected distance.</p>
+              <div class="control-row"><label for="editMirrorSourceOffset">Opposite Source Inset (px)</label><output id="editMirrorSourceOffsetVal">0 px</output><input id="editMirrorSourceOffset" type="range" min="0" max="512" step="1" value="0"></div>
+              <div class="control-row"><label for="editMirrorBlendDistance">Bleed / Fade Distance (px)</label><output id="editMirrorBlendDistanceVal">30 px</output><input id="editMirrorBlendDistance" type="range" min="1" max="512" step="1" value="30"></div>
+              <div class="control-row"><label for="editMirrorOpacity">Mirrored Layer Opacity</label><output id="editMirrorOpacityVal">100%</output><input id="editMirrorOpacity" type="range" min="0" max="1" step="0.01" value="1"></div>
+            </div>
           </div>
 
           <!-- Layers & Brush panel -->

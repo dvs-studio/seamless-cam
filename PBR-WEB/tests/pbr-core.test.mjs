@@ -349,4 +349,40 @@ await test("Clone Stamp keeps stable stroke offset, supports Active vs Composite
   assert.equal(overlay.data[(2 * 16 + 0) * 4], 220);
 });
 
+await test("Mirrored opposite-edge bleed matches all periodic RGBA borders and preserves the centre", () => {
+  const src = makePatternBuffer(32, 24, (x, y) => [
+    (x * 19 + y * 3) & 255,
+    (y * 23 + x * 5) & 255,
+    (x * 7 + y * 11) & 255,
+    (x + y) % 4 === 0 ? 128 : 255
+  ]);
+  const before = new Uint8ClampedArray(src.data);
+  const out = Core.blendMirroredEdges(src, 2, 5, 1, 0.65);
+  assert.deepEqual(src.data, before, "Mirrored blending must not mutate the source buffer");
+  assert.notDeepEqual(out.data, before, "Mirrored blending should alter the selected edge bands");
+  for (let y = 0; y < out.height; y += 1) {
+    const left = y * out.width * 4;
+    const right = (y * out.width + out.width - 1) * 4;
+    for (let c = 0; c < 4; c += 1) assert.equal(out.data[left + c], out.data[right + c]);
+  }
+  for (let x = 0; x < out.width; x += 1) {
+    const top = x * 4;
+    const bottom = ((out.height - 1) * out.width + x) * 4;
+    for (let c = 0; c < 4; c += 1) assert.equal(out.data[top + c], out.data[bottom + c]);
+  }
+  const centre = (12 * out.width + 16) * 4;
+  assert.deepEqual(Array.from(out.data.slice(centre, centre + 4)), Array.from(src.data.slice(centre, centre + 4)),
+    "Pixels outside both bleed bands remain unchanged");
+});
+
+await test("Mirrored edge opacity zero is a true no-op and transparent alpha remains bounded", () => {
+  const src = makePatternBuffer(16, 16, (x, y) => [245, 180, 90, (x + y) % 2 ? 80 : 210]);
+  const noOp = Core.blendMirroredEdges(src, 1, 6, 0, 0.7);
+  assert.deepEqual(noOp.data, src.data);
+  const out = Core.blendMirroredEdges(src, 1, 6, 0.75, 0.5);
+  for (let i = 3; i < out.data.length; i += 4) {
+    assert.ok(out.data[i] >= 80 && out.data[i] <= 210, "Alpha should stay within source alpha range");
+  }
+});
+
 console.log(`\nAll ${passed} PBR-WEB core tests passed.`);

@@ -125,9 +125,13 @@
       offsetX: 0,
       offsetY: 0,
       fillPolicy: "transparent",
+      seamAlgorithm: "multiscale",
       seamLevel: 0,
       blendWidth: 0.18,
       blendSoftness: 0.65,
+      mirrorSourceOffsetPx: 0,
+      mirrorBlendDistancePx: 30,
+      mirrorOpacity: 1,
       outWidth: 1024,
       outHeight: 1024,
       beforeAfterOriginal: false,
@@ -197,9 +201,13 @@
         offsetX: state.edit.offsetX,
         offsetY: state.edit.offsetY,
         fillPolicy: state.edit.fillPolicy,
+        seamAlgorithm: state.edit.seamAlgorithm,
         seamLevel: state.edit.seamLevel,
         blendWidth: state.edit.blendWidth,
         blendSoftness: state.edit.blendSoftness,
+        mirrorSourceOffsetPx: state.edit.mirrorSourceOffsetPx,
+        mirrorBlendDistancePx: state.edit.mirrorBlendDistancePx,
+        mirrorOpacity: state.edit.mirrorOpacity,
         outWidth: state.edit.outWidth,
         outHeight: state.edit.outHeight
       },
@@ -705,12 +713,20 @@
         fillPolicy: state.edit.fillPolicy,
         highQuality: true
       });
-      processed = Core.blendSeams(
-        transformed,
-        state.edit.seamLevel,
-        state.edit.blendWidth,
-        state.edit.blendSoftness
-      );
+      processed = state.edit.seamAlgorithm === "mirror"
+        ? Core.blendMirroredEdges(
+            transformed,
+            state.edit.mirrorSourceOffsetPx,
+            state.edit.mirrorBlendDistancePx,
+            state.edit.mirrorOpacity,
+            state.edit.blendSoftness
+          )
+        : Core.blendSeams(
+            transformed,
+            state.edit.seamLevel,
+            state.edit.blendWidth,
+            state.edit.blendSoftness
+          );
     }
     state.workingTileBuffer = processed;
     state.workingTileCanvas = bufferToCanvas(processed);
@@ -763,6 +779,7 @@
           state.mapCanvases[k] = bufferToCanvas(results[k]);
           state.dirtyMaps.delete(k);
         });
+        renderPrePbrBaseColorPreview();
         $("mapEmpty").hidden = true;
         updateChannelStatusChip();
         renderMapPreview();
@@ -778,6 +795,22 @@
         setStatus("Map generation failed: " + String(err.message || err));
       }
     });
+  }
+
+  function renderPrePbrBaseColorPreview() {
+    const target = $("editPrepBaseColorPreview");
+    const source = state.mapCanvases.baseColor;
+    if (!target || !source) return;
+    const maxEdge = 320;
+    const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
+    target.width = Math.max(1, Math.round(source.width * scale));
+    target.height = Math.max(1, Math.round(source.height * scale));
+    const ctx = target.getContext("2d");
+    ctx.clearRect(0, 0, target.width, target.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, target.width, target.height);
+    target.hidden = false;
   }
 
   // Real 2D Map Preview Canvas with actual Fit / 1:1 / Pan & Zoom
@@ -1626,6 +1659,33 @@
     $("editSeamWidthVal").textContent = state.edit.blendWidth.toFixed(2);
     $("editSeamSoftness").value = String(state.edit.blendSoftness);
     $("editSeamSoftnessVal").textContent = state.edit.blendSoftness.toFixed(2);
+    $("editSeamAlgorithm").value = state.edit.seamAlgorithm;
+    $("editSeamMultiscaleControls").hidden = state.edit.seamAlgorithm !== "multiscale";
+    $("editMirrorControls").hidden = state.edit.seamAlgorithm !== "mirror";
+    $("editMirrorSourceOffset").value = String(state.edit.mirrorSourceOffsetPx);
+    $("editMirrorSourceOffsetVal").textContent = state.edit.mirrorSourceOffsetPx + " px";
+    $("editMirrorBlendDistance").value = String(state.edit.mirrorBlendDistancePx);
+    $("editMirrorBlendDistanceVal").textContent = state.edit.mirrorBlendDistancePx + " px";
+    $("editMirrorOpacity").value = String(state.edit.mirrorOpacity);
+    $("editMirrorOpacityVal").textContent = Math.round(state.edit.mirrorOpacity * 100) + "%";
+
+    const prep = state.settings.baseColor;
+    const prepFields = [
+      ["Hue","hueShift",v => Math.round(v) + "°"],
+      ["Saturation","saturation",v => v.toFixed(2)],
+      ["Lightness","lightness",v => v.toFixed(2)],
+      ["InputBlack","inputBlack",v => v.toFixed(2)],
+      ["InputWhite","inputWhite",v => v.toFixed(2)],
+      ["Gamma","gamma",v => v.toFixed(2)],
+      ["OutputBlack","outputBlack",v => v.toFixed(2)],
+      ["OutputWhite","outputWhite",v => v.toFixed(2)]
+    ];
+    prepFields.forEach(([name,key,format]) => {
+      const input = $("editPrep" + name);
+      const output = $("editPrep" + name + "Val");
+      if (input) input.value = String(prep[key]);
+      if (output) output.textContent = format(prep[key]);
+    });
 
     $("editScale").value = String(state.edit.scale);
     $("editScaleVal").textContent = state.edit.scale.toFixed(2) + "×";
@@ -1698,6 +1758,41 @@
     wireRange("editSeamLevel", "seamLevel", v => v === 0 ? "0 (Off)" : String(v), state.edit, reprocessWorkingTile);
     wireRange("editSeamWidth", "blendWidth", v => v.toFixed(2), state.edit, reprocessWorkingTile);
     wireRange("editSeamSoftness", "blendSoftness", v => v.toFixed(2), state.edit, reprocessWorkingTile);
+    wireRange("editMirrorSourceOffset", "mirrorSourceOffsetPx", v => Math.round(v) + " px", state.edit, reprocessWorkingTile);
+    wireRange("editMirrorBlendDistance", "mirrorBlendDistancePx", v => Math.round(v) + " px", state.edit, reprocessWorkingTile);
+    wireRange("editMirrorOpacity", "mirrorOpacity", v => Math.round(v * 100) + "%", state.edit, reprocessWorkingTile);
+    $("editSeamAlgorithm").addEventListener("change", e => {
+      state.edit.seamAlgorithm = e.target.value === "mirror" ? "mirror" : "multiscale";
+      syncEditInputsFromState();
+      reprocessWorkingTile();
+      commitHistory("Seam algorithm");
+    });
+
+    const prepKeys = [
+      ["Hue","hueShift",v => Math.round(v) + "°"],
+      ["Saturation","saturation",v => v.toFixed(2)],
+      ["Lightness","lightness",v => v.toFixed(2)],
+      ["InputBlack","inputBlack",v => v.toFixed(2)],
+      ["InputWhite","inputWhite",v => v.toFixed(2)],
+      ["Gamma","gamma",v => v.toFixed(2)],
+      ["OutputBlack","outputBlack",v => v.toFixed(2)],
+      ["OutputWhite","outputWhite",v => v.toFixed(2)]
+    ];
+    prepKeys.forEach(([name,key,format]) => {
+      const input = $("editPrep" + name);
+      const output = $("editPrep" + name + "Val");
+      const settings = state.settings.baseColor;
+      input.value = String(settings[key]);
+      output.textContent = format(settings[key]);
+      input.addEventListener("input", () => {
+        settings[key] = Number(input.value);
+        output.textContent = format(settings[key]);
+        markDirty(["baseColor"]);
+        if (state.debounceTimer) clearTimeout(state.debounceTimer);
+        state.debounceTimer = setTimeout(() => rebuildDirtyMaps(), 35);
+      });
+      input.addEventListener("change", () => commitHistory("Pre-PBR Base Color " + key));
+    });
     wireRange("editScale", "scale", v => v.toFixed(2) + "×", state.edit, reprocessWorkingTile);
     wireRange("editRotation", "rotationDegrees", v => Math.round(v) + "°", state.edit, reprocessWorkingTile);
     wireRange("editOffsetX", "offsetX", v => v.toFixed(2), state.edit, reprocessWorkingTile);
