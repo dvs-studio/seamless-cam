@@ -1,3 +1,16 @@
+## Implementation and verification — 2026-12-09
+
+- [x] Five-map PBR generation and Levels/HSL Base Color grading are implemented; the source buffer remains immutable for the other data maps.
+- [x] Dedicated Base Color, Normal, Height, Roughness and Metallic controls and 2D map preview are implemented.
+- [x] The bundled WebGL2 preview consumes all five generated maps and uses a GGX-style microfacet lighting response; GPU behaviour still needs interactive Windows validation.
+- [x] `.ssmat`/`.zip` packages contain the canonical five semantic map entries, manifest, hashes and optional `source/original.png`; import validates archive size, paths, dimensions and hashes.
+- [x] File-menu camera capture supports the default/selected Windows video input and IP webcam snapshot or MJPEG feed. Device/permission tests remain manual.
+- [x] Mirror Opposite Edges is a separate Edit raster layer with inset, fade distance, opacity and softness; the original layers remain below it.
+- [x] Windows workflow publishes a self-contained x64 ZIP and runs deterministic smoke checks. Baseline package: [Actions run #48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453); latest mirrored-edge changes are awaiting their own run.
+- [ ] Interactive Windows, WebView2, GPU and camera acceptance tests.
+- [ ] Round-trip one canonical material package across Windows, Android and Blender.
+
+
 # PBR-WINDOWS feature index
 
 Status distinguishes checked-in source + JS syntax verification from Windows `.NET 10` MSBuild / WebView2 GPU execution (not available in the Linux container).

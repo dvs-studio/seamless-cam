@@ -1,3 +1,12 @@
+## Implementation update — 2026-12-09
+
+PBR-WEB now offers **Mirror Opposite Edges** alongside the existing multiscale/frequency blend. The mirrored mode samples flipped opposite-edge pixels into a new buffer, uses premultiplied-alpha compositing, blends the corners, feathers by a cosine-shaped opacity ramp, and equalizes opposite border pixels for exact repeat matching. Its controls are source inset (default 30 px), fade distance (30 px), mirrored opacity and softness.
+
+The Edit workspace now has a pre-PBR Base Color Preparation panel with input/output black and white points, gamma/midtones, hue, saturation and lightness. These settings affect the Base Color map only; the working/original source remains available to drive Normal, Height, Roughness and Metallic.
+
+The single-file `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html` bundles have been regenerated identically with inline CSS, scripts and 49 inlined PNG icons. JavaScript parsing passed for the core, app and preview scripts. A direct runtime smoke check passed for immutable input, zero-opacity no-op, untouched centre pixels and exact opposite RGBA edges. The extended Node tests are checked in, but the complete Node suite has not been run in this environment.
+
+
 # PBR-WEB — Seamless Studio offline PBR editor
 
 PBR-WEB is an independent offline-first material editor. Its two-workspace editor, pixel pipeline, Edit paint layers (Eraser, Clone Stamp, Layer Lock), `.ssmat` round-trip, and single-file build are implemented in `PBR-WEB/src/` and verified by Node tests (`12/12` pass); offline `file://` desktop and mobile browser GPU checks remain pending.

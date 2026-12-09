@@ -124,3 +124,14 @@ The Blender importer should present both extensions in the same file selector, a
 ## 9. Detailed build instructions
 
 See [BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md](BLENDER_MATERIAL_PACKAGE_IMPORTER_SPEC.md) for the full Blender add-on and Android companion implementation brief, including legacy package detection, semantic node pairing, transparent sphere thumbnail capture, test fixtures, security limits and release gates.
+
+## Cross-platform additions — 2026-12-09
+
+The canonical package remains `seamless-studio-material` version 1.0 with `manifest.json`, semantic map keys `baseColor`, `normal`, `height`, `roughness`, and `metallic`, relative map paths, sRGB Base Color, Non-Color data maps, lowercase `opengl`/`directx` normal convention values and SHA-256 descriptors.
+
+Windows writes the same canonical map keys and paths, includes `pbrSettings` and `seamless.params`, and embeds the ungraded source as `source/original.png` when it is available. `source.originalPath`, source dimensions and revision refer to that original source; map descriptors retain the generated map dimensions. Windows import checks bounded archive size, relative paths, duplicate names, hashes, map dimensions and embedded original-source dimensions.
+
+Mirror Opposite Edges parameters are persisted in the existing seamless parameter object: algorithm selection, source inset, bleed distance, opacity and softness. Existing `MULTISCALE` remains available; this is an alternative algorithm, not a replacement.
+
+Cross-application fixture round trips are still an acceptance task. In particular, validate Windows-produced `.ssmat` import in Android and Blender, and Android-produced `.ssmat` import in Windows before marking interchange compatibility complete.
+

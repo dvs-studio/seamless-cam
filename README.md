@@ -1,3 +1,12 @@
+## Development update — 2026-12-09
+
+This repository contains the Android Seamless Studio app plus the independent `PBR-WEB` editor and `PBR-WINDOWS` desktop companion. All three now have a Mirror Opposite Edges mode alongside the existing multiscale algorithm, with a default 30 px source inset and fade distance, opacity and softness controls. They also expose pre-PBR Levels/HSL preparation applied to Base Color only while retaining the original source for data-map generation.
+
+Android CI run [#48213628496](https://github.com/dvs-studio/seamless-cam/actions/runs/48213628496) passed unit tests, lint, Debug/Release APK builds, AAB build and signature checks before the latest default-setting adjustment. PBR-WEB's scripts passed syntax checks and the mirrored-edge processor passed direct runtime smoke checks. Windows now publishes a self-contained x64 ZIP; baseline artifact run [#48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453) passed, while the latest mirrored-edge Windows additions are awaiting CI.
+
+Interactive camera/GPU tests and canonical material round-trip acceptance across Windows, Android and Blender remain outstanding.
+
+
 # Seamless Studio — SEAMLESS-CAM
 
 ## Android build status — 2026-12-03

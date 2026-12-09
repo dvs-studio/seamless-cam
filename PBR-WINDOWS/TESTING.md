@@ -1,3 +1,10 @@
+## Verification update — 2026-12-09
+
+Automated baseline run [#48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453) passed the .NET restore, Debug/Release builds, JavaScript syntax checks, six deterministic PBR smoke checks, self-contained x64 publish, ZIP packaging and artifact upload. The latest mirrored-edge desktop implementation adds another deterministic test; its result must be read from the subsequent Windows run.
+
+Manual tests still required: Windows startup with WebView2 Evergreen Runtime; WPF layout and interactions; Windows camera permission and device switching; IP webcam still/MJPEG feeds; GPU/WebGL material response; package import/export in Windows, Android and Blender.
+
+
 # PBR-WINDOWS testing
 
 ## Scaffold and WebView2 smoke tests

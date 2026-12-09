@@ -1,3 +1,14 @@
+## Implementation status — 2026-12-09
+
+The Windows desktop app has moved beyond the scaffold described in the historical audit below. Current source includes a five-map PBR generator (Base Color, Normal, Height, Roughness and Metallic); non-destructive Levels/HSL Base Color grading; dedicated channel controls and 2D previews; a WebGL2 material preview using the generated channels with GGX-style lighting; canonical `.ssmat`/`.zip` import/export; and a File-menu-only camera capture surface for Windows/attached cameras or IP webcam snapshot/MJPEG URLs.
+
+The Edit workspace now includes **Mirror Opposite Edges** as a separate raster layer. It exposes opposite-source inset, bleed/fade distance, opacity and softness. It does not replace the original edit layers. Source pixels are retained separately in material packages so Base Color grading does not destroy the source used by data-map generation.
+
+Windows package baseline: Actions run [#48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453) produced the self-contained `SeamlessStudio-PBR-Windows-x64` ZIP (~65.6 MB; 30-day artifact retention). That run predates the latest mirrored-edge Windows addition; the current branch change will run through Windows CI before the final status is considered verified.
+
+Manual verification still required on Windows hardware: WebView2/WebGL2 runtime, local camera permissions and device switching, IP webcam stream compatibility, visual GPU material quality, and `.ssmat` cross-platform round trips. WebView2 Evergreen Runtime is a separate Windows prerequisite.
+
+
 # PBR-WINDOWS — Seamless Studio native PBR editor
 
 A separately developed Windows desktop application built with C#/.NET 10 WPF. WPF owns the desktop experience; a bundled local WebView2/WebGL2 viewport provides the first GPU preview backend.

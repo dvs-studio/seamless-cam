@@ -1,3 +1,12 @@
+## Implementation status — 2026-12-09
+
+The original build audit below is historical. Windows now has a five-map PBR generator; non-destructive Levels/HSL Base Color grading; map-specific controls and previews; generated-map WebGL2 shading; canonical `.ssmat` import/export with map hashes and an embedded original source; File-menu local-camera/IP-camera capture; and a separate mirrored-edge raster-layer operation.
+
+The mirrored-edge operation exposes opposite-source inset, fade distance, opacity and softness. It samples the flipped opposite side into a new layer; original edit layers remain intact. The default inset and fade distance are 30 px.
+
+Baseline Windows package run [#48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453) passed and produced a self-contained x64 ZIP. The latest mirrored-edge additions need their own successful Windows workflow run before being treated as build-verified. Camera and GPU behaviour still require interactive Windows testing.
+
+
 # PBR-WINDOWS — Windows application build and completion task
 
 **Priority:** P0 — establish a real Windows build and test baseline before adding more features  

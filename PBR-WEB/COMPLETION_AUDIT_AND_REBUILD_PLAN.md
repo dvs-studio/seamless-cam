@@ -1,3 +1,12 @@
+## Implementation update — 2026-12-09
+
+The earlier audit's implementation backlog is superseded for the two features below. PBR-WEB now implements a second seam route named **Mirror Opposite Edges**, without removing multiscale blending. It uses mirrored opposite-side sampling, configurable source inset, bleed distance, opacity and softness, premultiplied-alpha compositing, corner blending and exact periodic edge equality. Its default inset and fade distance are both 30 px.
+
+A collapsible pre-PBR Base Color panel now includes input/output black/white levels, gamma, hue, saturation and lightness. Only the derived Base Color map is regenerated from these settings. The original source is preserved for height, normal, roughness and metallic processing.
+
+The single-file root and `dist` distributions have been regenerated identically. JavaScript parse validation and direct mirrored-edge runtime smoke checks passed. The checked-in test suite was extended; a full Node test-suite run and browser/WebGL2 offline acceptance remain outstanding.
+
+
 # PBR-WEB — Source audit, incompleteness report and completion plan
 
 > **Implementation Update (2026-12-02):** Phases 0–5 plus Edit Paint Layers (`EditLayerStack`, Layer Lock, Eraser, Clone Stamp, IndexedDB WIP recovery, editable JSON project save/load) have been implemented across `src/index.template.html`, `src/app.css`, `src/pbr-core.js`, `src/gl-preview.js`, `src/app.js`, `assets/icons/*.png` (40 Nano Banana 2.1 glyphs converted to `128x128` RGBA PNGs, `iconMasks=49` embedded), `tools/build-single-file.mjs`, and `tests/pbr-core.test.mjs`. All **12** unit test suites pass (`node PBR-WEB/tests/pbr-core.test.mjs`) and deterministic byte-identical builds (`PBR-WEB/index.html` === `PBR-WEB/dist/Seamless-Studio-PBR.html`, `sha256: be2b290cd1ff2695341b01395772be9055c10cc7e76776345f4760c1ff0e3850`) succeed cleanly. **Phase 6 (`file://` offline Chromium/Firefox browser & WebGL2 GPU session)** remains pending outside the headless Linux container.

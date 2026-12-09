@@ -1,3 +1,12 @@
+## Current runnable package — 2026-12-09
+
+The Windows workflow publishes a self-contained `win-x64` ZIP named `SeamlessStudio-PBR-Windows-x64`. Extract the ZIP and launch `SeamlessStudio.Pbr.Windows.exe`. The app includes the .NET runtime; install the Microsoft Edge WebView2 Evergreen Runtime separately.
+
+The baseline package is available from [Actions run #48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453). That run predates the latest mirrored-edge Windows changes. The next successful run should be used for the current package.
+
+The workflow performs .NET restore, Debug/Release builds, JavaScript syntax checks, deterministic PBR smoke checks, self-contained publish, ZIP packaging and Actions artifact upload (30-day retention).
+
+
 # PBR-WINDOWS build guide
 
 ## Supported toolchain

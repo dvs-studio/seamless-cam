@@ -28,3 +28,10 @@
 ## 2026-12-01 — Displacement and Edit preview requirements documented
 - Added shared specification for visible POM relief, independent Edit U/V repeat, transparent PNG tiles and four-corner Perspective Pins.
 - Updated Windows agent boundary, feature index, bookmarks and renderer notes.
+
+## 2026-12-09 — Mirrored-edge editing and source-preserving materials
+- Added a non-destructive Mirror Opposite Edges Edit layer to Windows with source inset, fade distance, opacity and softness controls.
+- Added a packed-pixel mirrored-edge processor with premultiplied-alpha blending and exact opposing-border matching; the Windows smoke suite now includes its invariants.
+- Canonical `.ssmat` now includes the ungraded original source when available and stores lowercase normal convention values and full channel settings.
+- The current Windows change awaits its own CI result; previous packaged baseline is run #48212562453.
+

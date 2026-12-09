@@ -1,3 +1,14 @@
+## Implementation update — 2026-12-09
+
+- [x] A selectable Mirror Opposite Edges route now complements multiscale blending.
+- [x] Mirrored mode preserves its input buffer, uses premultiplied-alpha blending, feathers the opposite-side sample and locks opposite RGBA border pixels.
+- [x] Mirrored controls: source inset (default 30 px), bleed distance (30 px), opacity and blend softness.
+- [x] Pre-PBR Levels/HSL panel controls Base Color only; the original working source remains the input context for other PBR channels.
+- [x] Standalone root and `dist` HTML bundle regenerated from the current sources with inline code, CSS and icon assets.
+- [x] Core/app/preview JavaScript syntax checked; direct runtime smoke check passed for source immutability, no-op opacity, untouched centre and periodic border equality.
+- [ ] Complete Node test suite and browser file:///offline/WebGL2 interaction test remain outstanding.
+
+
 # PBR-WEB feature index — verified status
 
 Status labels distinguish implemented source + executed Node/build verification from external offline `file://` browser GPU checks.
