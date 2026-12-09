@@ -429,6 +429,55 @@ h3 { margin-top: 2px; font-size: 15px; }
 .layer-mini-btn:disabled { opacity: .4; cursor: not-allowed; }
 
 
+
+/* Pre-PBR tonal preparation and mirrored-edge controls */
+.edit-prep-card {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid var(--border, #364252);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface-elevated, #202a35) 78%, transparent);
+}
+.edit-prep-card > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px 10px;
+  color: var(--text-primary, #edf2f7);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style-position: inside;
+}
+.edit-prep-card > summary small {
+  color: var(--text-muted, #93a2b3);
+  font-size: 10px;
+  font-weight: 500;
+}
+.edit-prep-card .empty-controls {
+  margin: 8px 0 10px;
+  line-height: 1.45;
+}
+.edit-prep-preview {
+  display: block;
+  width: 100%;
+  max-height: 116px;
+  object-fit: contain;
+  margin: 8px auto 0;
+  border: 1px solid var(--border, #364252);
+  border-radius: 6px;
+  background-color: #111820;
+  background-image:
+    linear-gradient(45deg, #25313d 25%, transparent 25%),
+    linear-gradient(-45deg, #25313d 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #25313d 75%),
+    linear-gradient(-45deg, transparent 75%, #25313d 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+.edit-prep-preview[hidden] { display: none; }
+
 </style>
 </head>
 <body data-theme="graphite" data-artwork="on" data-workspace="pbr">
@@ -567,6 +616,23 @@ h3 { margin-top: 2px; font-size: 15px; }
 
         <div class="control-list" id="editControlBody">
           <!-- Crop & Seam panel -->
+          <details class="edit-prep-card">
+            <summary>
+              <span>Pre-PBR Base Color Preparation</span>
+              <small>Levels + HSL · Base Color only</small>
+            </summary>
+            <p class="empty-controls">This graded output becomes the Base Color layer. The canonical source remains unchanged and continues to drive Normal, Height, Roughness and Metallic.</p>
+            <div class="control-row"><label for="editPrepInputBlack">Input Black</label><output id="editPrepInputBlackVal">0.00</output><input id="editPrepInputBlack" type="range" min="0" max="0.98" step="0.01" value="0"></div>
+            <div class="control-row"><label for="editPrepInputWhite">Input White</label><output id="editPrepInputWhiteVal">1.00</output><input id="editPrepInputWhite" type="range" min="0.02" max="1" step="0.01" value="1"></div>
+            <div class="control-row"><label for="editPrepGamma">Gamma / Midtones</label><output id="editPrepGammaVal">1.00</output><input id="editPrepGamma" type="range" min="0.2" max="3" step="0.02" value="1"></div>
+            <div class="control-row"><label for="editPrepOutputBlack">Output Black</label><output id="editPrepOutputBlackVal">0.00</output><input id="editPrepOutputBlack" type="range" min="0" max="0.98" step="0.01" value="0"></div>
+            <div class="control-row"><label for="editPrepOutputWhite">Output White</label><output id="editPrepOutputWhiteVal">1.00</output><input id="editPrepOutputWhite" type="range" min="0.02" max="1" step="0.01" value="1"></div>
+            <div class="control-row"><label for="editPrepHue">Hue</label><output id="editPrepHueVal">0°</output><input id="editPrepHue" type="range" min="-180" max="180" step="1" value="0"></div>
+            <div class="control-row"><label for="editPrepSaturation">Saturation</label><output id="editPrepSaturationVal">1.00</output><input id="editPrepSaturation" type="range" min="0" max="2.5" step="0.01" value="1"></div>
+            <div class="control-row"><label for="editPrepLightness">Lightness</label><output id="editPrepLightnessVal">0.00</output><input id="editPrepLightness" type="range" min="-0.6" max="0.6" step="0.01" value="0"></div>
+            <canvas id="editPrepBaseColorPreview" class="edit-prep-preview" width="1" height="1" hidden aria-label="Graded Base Color preview"></canvas>
+          </details>
+
           <div class="edit-subpanel" id="editSubCrop">
             <div class="control-row">
               <label for="editOutWidth">Output Width</label>
@@ -580,9 +646,24 @@ h3 { margin-top: 2px; font-size: 15px; }
             <div class="control-row"><label for="editCropZoom">Crop Zoom</label><output id="editCropZoomVal">1.00×</output><input id="editCropZoom" type="range" min="0.5" max="4" step="0.05" value="1"></div>
             <div class="control-row"><label for="editCropPanX">Crop Pan X</label><output id="editCropPanXVal">0.00</output><input id="editCropPanX" type="range" min="-1" max="1" step="0.01" value="0"></div>
             <div class="control-row"><label for="editCropPanY">Crop Pan Y</label><output id="editCropPanYVal">0.00</output><input id="editCropPanY" type="range" min="-1" max="1" step="0.01" value="0"></div>
-            <div class="control-row"><label for="editSeamLevel">Seam Blend Level</label><output id="editSeamLevelVal">0 (Off)</output><input id="editSeamLevel" type="range" min="0" max="5" step="1" value="0"></div>
-            <div class="control-row"><label for="editSeamWidth">Blend Width</label><output id="editSeamWidthVal">0.18</output><input id="editSeamWidth" type="range" min="0.02" max="0.45" step="0.01" value="0.18"></div>
+            <div class="control-row">
+              <label for="editSeamAlgorithm">Seam Algorithm</label>
+              <select id="editSeamAlgorithm">
+                <option value="multiscale" selected>Multiscale / Frequency Blend</option>
+                <option value="mirror">Mirror Opposite Edges</option>
+              </select>
+            </div>
+            <div id="editSeamMultiscaleControls">
+              <div class="control-row"><label for="editSeamLevel">Seam Blend Level</label><output id="editSeamLevelVal">0 (Off)</output><input id="editSeamLevel" type="range" min="0" max="5" step="1" value="0"></div>
+              <div class="control-row"><label for="editSeamWidth">Blend Width</label><output id="editSeamWidthVal">0.18</output><input id="editSeamWidth" type="range" min="0.02" max="0.45" step="0.01" value="0.18"></div>
+            </div>
             <div class="control-row"><label for="editSeamSoftness">Blend Softness</label><output id="editSeamSoftnessVal">0.65</output><input id="editSeamSoftness" type="range" min="0.05" max="1" step="0.05" value="0.65"></div>
+            <div id="editMirrorControls" hidden>
+              <p class="empty-controls">The boundary samples are mirrored from the opposite edge. The overlay fades into the original pixels across the selected distance.</p>
+              <div class="control-row"><label for="editMirrorSourceOffset">Opposite Source Inset (px)</label><output id="editMirrorSourceOffsetVal">0 px</output><input id="editMirrorSourceOffset" type="range" min="0" max="512" step="1" value="0"></div>
+              <div class="control-row"><label for="editMirrorBlendDistance">Bleed / Fade Distance (px)</label><output id="editMirrorBlendDistanceVal">30 px</output><input id="editMirrorBlendDistance" type="range" min="1" max="512" step="1" value="30"></div>
+              <div class="control-row"><label for="editMirrorOpacity">Mirrored Layer Opacity</label><output id="editMirrorOpacityVal">100%</output><input id="editMirrorOpacity" type="range" min="0" max="1" step="0.01" value="1"></div>
+            </div>
           </div>
 
           <!-- Layers & Brush panel -->
@@ -1620,6 +1701,104 @@ h3 { margin-top: 2px; font-size: 15px; }
     return createBuffer(w, h, out);
   }
 
+  // Mirrored opposite-edge bleed: opposite sides are sampled through a mirrored
+  // coordinate mapping, then faded smoothly toward the untouched centre.
+  function blendMirroredEdges(source, sourceOffsetPx, blendDistancePx, opacity, blendSoftness) {
+    const w = source.width;
+    const h = source.height;
+    const d = source.data;
+    if (w < 2 || h < 2) return createBuffer(w, h, new Uint8ClampedArray(d));
+    const maxBandX = Math.max(1, Math.floor(w / 2));
+    const maxBandY = Math.max(1, Math.floor(h / 2));
+    const bandX = clamp(Math.round(finiteNumber(blendDistancePx, 30)), 1, maxBandX);
+    const bandY = clamp(Math.round(finiteNumber(blendDistancePx, 30)), 1, maxBandY);
+    const offsetX = clamp(Math.round(finiteNumber(sourceOffsetPx, 0)), 0, Math.max(0, maxBandX - bandX));
+    const offsetY = clamp(Math.round(finiteNumber(sourceOffsetPx, 0)), 0, Math.max(0, maxBandY - bandY));
+    const strength = clamp(finiteNumber(opacity, 1), 0, 1);
+    const softness = clamp(finiteNumber(blendSoftness, 0.65), 0.05, 1);
+    if (strength <= 0) return createBuffer(w, h, new Uint8ClampedArray(d));
+
+    const horizontalA = new Uint8ClampedArray(d.length);
+    const horizontalB = new Uint8ClampedArray(d.length);
+    const out = new Uint8ClampedArray(d.length);
+
+    function blendPixel(src, p0, p1, t, dst, target) {
+      const a0 = src[p0 + 3] / 255;
+      const a1 = src[p1 + 3] / 255;
+      const t0 = 1 - t;
+      const a = a0 * t0 + a1 * t;
+      if (a <= 1e-6) {
+        dst[target] = dst[target + 1] = dst[target + 2] = dst[target + 3] = 0;
+        return;
+      }
+      for (let c = 0; c < 3; c += 1) {
+        dst[target + c] = clamp(Math.round((src[p0 + c] * a0 * t0 + src[p1 + c] * a1 * t) / a), 0, 255);
+      }
+      dst[target + 3] = clamp(Math.round(a * 255), 0, 255);
+    }
+
+    function weight(distance, band) {
+      if (distance >= band) return 0;
+      const cosine = 0.5 * (1 + Math.cos(Math.PI * distance / band));
+      return Math.pow(cosine, 1.5 - softness * 0.9) * strength;
+    }
+
+    for (let y = 0; y < h; y += 1) {
+      const dy = Math.min(y, h - 1 - y);
+      const wy = weight(dy, bandY);
+      const my = y < h / 2
+        ? clamp(h - 1 - offsetY - y, 0, h - 1)
+        : clamp(offsetY + h - 1 - y, 0, h - 1);
+      for (let x = 0; x < w; x += 1) {
+        const dx = Math.min(x, w - 1 - x);
+        const wx = weight(dx, bandX);
+        const mx = x < w / 2
+          ? clamp(w - 1 - offsetX - x, 0, w - 1)
+          : clamp(offsetX + w - 1 - x, 0, w - 1);
+        const p = (y * w + x) * 4;
+        const px = (y * w + mx) * 4;
+        const py = (my * w + x) * 4;
+        const pxy = (my * w + mx) * 4;
+        blendPixel(d, p, px, wx, horizontalA, p);
+        blendPixel(d, py, pxy, wx, horizontalB, p);
+        // Vertical interpolation uses two row-specific horizontal composites.
+        blendPixelBetween(horizontalA, p, horizontalB, p, wy, out, p);
+      }
+    }
+
+    function blendPixelBetween(a, p0, b, p1, t, dst, target) {
+      const a0 = a[p0 + 3] / 255;
+      const a1 = b[p1 + 3] / 255;
+      const t0 = 1 - t;
+      const alpha = a0 * t0 + a1 * t;
+      if (alpha <= 1e-6) {
+        dst[target] = dst[target + 1] = dst[target + 2] = dst[target + 3] = 0;
+        return;
+      }
+      for (let c = 0; c < 3; c += 1) {
+        dst[target + c] = clamp(Math.round((a[p0 + c] * a0 * t0 + b[p1 + c] * a1 * t) / alpha), 0, 255);
+      }
+      dst[target + 3] = clamp(Math.round(alpha * 255), 0, 255);
+    }
+
+    // Average mirrored boundary pairs in premultiplied-alpha space to lock the wrap seam.
+    function averagePair(p0, p1) {
+      const a0 = out[p0 + 3] / 255;
+      const a1 = out[p1 + 3] / 255;
+      const alpha = (a0 + a1) * 0.5;
+      const rgba = [0, 0, 0, clamp(Math.round(alpha * 255), 0, 255)];
+      if (alpha > 1e-6) {
+        for (let c = 0; c < 3; c += 1) {
+          rgba[c] = clamp(Math.round((out[p0 + c] * a0 + out[p1 + c] * a1) * 0.5 / alpha), 0, 255);
+        }
+      }
+      for (let c = 0; c < 4; c += 1) out[p0 + c] = out[p1 + c] = rgba[c];
+    }
+    for (let y = 0; y < h; y += 1) averagePair((y * w) * 4, (y * w + w - 1) * 4);
+    for (let x = 0; x < w; x += 1) averagePair(x * 4, ((h - 1) * w + x) * 4);
+    return createBuffer(w, h, out);
+  }
+
   // Perspective Pins: planar quad validator, 3x3 homography solver & inverse alpha-preserving rectifier
   function orient2D(a, b, c) {
     return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -2423,6 +2602,7 @@ h3 { margin-top: 2px; font-size: 15px; }
     generateAll: generateAll,
     applyEditTransformAndCrop: applyEditTransformAndCrop,
     blendSeams: blendSeams,
+    blendMirroredEdges: blendMirroredEdges,
     validateQuad: validateQuad,
     solveHomography: solveHomography,
     rectifyPerspectivePins: rectifyPerspectivePins,
@@ -3440,9 +3620,13 @@ h3 { margin-top: 2px; font-size: 15px; }
       offsetX: 0,
       offsetY: 0,
       fillPolicy: "transparent",
+      seamAlgorithm: "multiscale",
       seamLevel: 0,
       blendWidth: 0.18,
       blendSoftness: 0.65,
+      mirrorSourceOffsetPx: 0,
+      mirrorBlendDistancePx: 30,
+      mirrorOpacity: 1,
       outWidth: 1024,
       outHeight: 1024,
       beforeAfterOriginal: false,
@@ -3512,9 +3696,13 @@ h3 { margin-top: 2px; font-size: 15px; }
         offsetX: state.edit.offsetX,
         offsetY: state.edit.offsetY,
         fillPolicy: state.edit.fillPolicy,
+        seamAlgorithm: state.edit.seamAlgorithm,
         seamLevel: state.edit.seamLevel,
         blendWidth: state.edit.blendWidth,
         blendSoftness: state.edit.blendSoftness,
+        mirrorSourceOffsetPx: state.edit.mirrorSourceOffsetPx,
+        mirrorBlendDistancePx: state.edit.mirrorBlendDistancePx,
+        mirrorOpacity: state.edit.mirrorOpacity,
         outWidth: state.edit.outWidth,
         outHeight: state.edit.outHeight
       },
@@ -4020,12 +4208,20 @@ h3 { margin-top: 2px; font-size: 15px; }
         fillPolicy: state.edit.fillPolicy,
         highQuality: true
       });
-      processed = Core.blendSeams(
-        transformed,
-        state.edit.seamLevel,
-        state.edit.blendWidth,
-        state.edit.blendSoftness
-      );
+      processed = state.edit.seamAlgorithm === "mirror"
+        ? Core.blendMirroredEdges(
+            transformed,
+            state.edit.mirrorSourceOffsetPx,
+            state.edit.mirrorBlendDistancePx,
+            state.edit.mirrorOpacity,
+            state.edit.blendSoftness
+          )
+        : Core.blendSeams(
+            transformed,
+            state.edit.seamLevel,
+            state.edit.blendWidth,
+            state.edit.blendSoftness
+          );
     }
     state.workingTileBuffer = processed;
     state.workingTileCanvas = bufferToCanvas(processed);
@@ -4078,6 +4274,7 @@ h3 { margin-top: 2px; font-size: 15px; }
           state.mapCanvases[k] = bufferToCanvas(results[k]);
           state.dirtyMaps.delete(k);
         });
+        renderPrePbrBaseColorPreview();
         $("mapEmpty").hidden = true;
         updateChannelStatusChip();
         renderMapPreview();
@@ -4093,6 +4290,22 @@ h3 { margin-top: 2px; font-size: 15px; }
         setStatus("Map generation failed: " + String(err.message || err));
       }
     });
+  }
+
+  function renderPrePbrBaseColorPreview() {
+    const target = $("editPrepBaseColorPreview");
+    const source = state.mapCanvases.baseColor;
+    if (!target || !source) return;
+    const maxEdge = 320;
+    const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
+    target.width = Math.max(1, Math.round(source.width * scale));
+    target.height = Math.max(1, Math.round(source.height * scale));
+    const ctx = target.getContext("2d");
+    ctx.clearRect(0, 0, target.width, target.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, target.width, target.height);
+    target.hidden = false;
   }
 
   // Real 2D Map Preview Canvas with actual Fit / 1:1 / Pan & Zoom
@@ -4941,6 +5154,33 @@ h3 { margin-top: 2px; font-size: 15px; }
     $("editSeamWidthVal").textContent = state.edit.blendWidth.toFixed(2);
     $("editSeamSoftness").value = String(state.edit.blendSoftness);
     $("editSeamSoftnessVal").textContent = state.edit.blendSoftness.toFixed(2);
+    $("editSeamAlgorithm").value = state.edit.seamAlgorithm;
+    $("editSeamMultiscaleControls").hidden = state.edit.seamAlgorithm !== "multiscale";
+    $("editMirrorControls").hidden = state.edit.seamAlgorithm !== "mirror";
+    $("editMirrorSourceOffset").value = String(state.edit.mirrorSourceOffsetPx);
+    $("editMirrorSourceOffsetVal").textContent = state.edit.mirrorSourceOffsetPx + " px";
+    $("editMirrorBlendDistance").value = String(state.edit.mirrorBlendDistancePx);
+    $("editMirrorBlendDistanceVal").textContent = state.edit.mirrorBlendDistancePx + " px";
+    $("editMirrorOpacity").value = String(state.edit.mirrorOpacity);
+    $("editMirrorOpacityVal").textContent = Math.round(state.edit.mirrorOpacity * 100) + "%";
+
+    const prep = state.settings.baseColor;
+    const prepFields = [
+      ["Hue","hueShift",v => Math.round(v) + "°"],
+      ["Saturation","saturation",v => v.toFixed(2)],
+      ["Lightness","lightness",v => v.toFixed(2)],
+      ["InputBlack","inputBlack",v => v.toFixed(2)],
+      ["InputWhite","inputWhite",v => v.toFixed(2)],
+      ["Gamma","gamma",v => v.toFixed(2)],
+      ["OutputBlack","outputBlack",v => v.toFixed(2)],
+      ["OutputWhite","outputWhite",v => v.toFixed(2)]
+    ];
+    prepFields.forEach(([name,key,format]) => {
+      const input = $("editPrep" + name);
+      const output = $("editPrep" + name + "Val");
+      if (input) input.value = String(prep[key]);
+      if (output) output.textContent = format(prep[key]);
+    });
 
     $("editScale").value = String(state.edit.scale);
     $("editScaleVal").textContent = state.edit.scale.toFixed(2) + "×";
@@ -5013,6 +5253,41 @@ h3 { margin-top: 2px; font-size: 15px; }
     wireRange("editSeamLevel", "seamLevel", v => v === 0 ? "0 (Off)" : String(v), state.edit, reprocessWorkingTile);
     wireRange("editSeamWidth", "blendWidth", v => v.toFixed(2), state.edit, reprocessWorkingTile);
     wireRange("editSeamSoftness", "blendSoftness", v => v.toFixed(2), state.edit, reprocessWorkingTile);
+    wireRange("editMirrorSourceOffset", "mirrorSourceOffsetPx", v => Math.round(v) + " px", state.edit, reprocessWorkingTile);
+    wireRange("editMirrorBlendDistance", "mirrorBlendDistancePx", v => Math.round(v) + " px", state.edit, reprocessWorkingTile);
+    wireRange("editMirrorOpacity", "mirrorOpacity", v => Math.round(v * 100) + "%", state.edit, reprocessWorkingTile);
+    $("editSeamAlgorithm").addEventListener("change", e => {
+      state.edit.seamAlgorithm = e.target.value === "mirror" ? "mirror" : "multiscale";
+      syncEditInputsFromState();
+      reprocessWorkingTile();
+      commitHistory("Seam algorithm");
+    });
+
+    const prepKeys = [
+      ["Hue","hueShift",v => Math.round(v) + "°"],
+      ["Saturation","saturation",v => v.toFixed(2)],
+      ["Lightness","lightness",v => v.toFixed(2)],
+      ["InputBlack","inputBlack",v => v.toFixed(2)],
+      ["InputWhite","inputWhite",v => v.toFixed(2)],
+      ["Gamma","gamma",v => v.toFixed(2)],
+      ["OutputBlack","outputBlack",v => v.toFixed(2)],
+      ["OutputWhite","outputWhite",v => v.toFixed(2)]
+    ];
+    prepKeys.forEach(([name,key,format]) => {
+      const input = $("editPrep" + name);
+      const output = $("editPrep" + name + "Val");
+      const settings = state.settings.baseColor;
+      input.value = String(settings[key]);
+      output.textContent = format(settings[key]);
+      input.addEventListener("input", () => {
+        settings[key] = Number(input.value);
+        output.textContent = format(settings[key]);
+        markDirty(["baseColor"]);
+        if (state.debounceTimer) clearTimeout(state.debounceTimer);
+        state.debounceTimer = setTimeout(() => rebuildDirtyMaps(), 35);
+      });
+      input.addEventListener("change", () => commitHistory("Pre-PBR Base Color " + key));
+    });
     wireRange("editScale", "scale", v => v.toFixed(2) + "×", state.edit, reprocessWorkingTile);
     wireRange("editRotation", "rotationDegrees", v => Math.round(v) + "°", state.edit, reprocessWorkingTile);
     wireRange("editOffsetX", "offsetX", v => v.toFixed(2), state.edit, reprocessWorkingTile);
