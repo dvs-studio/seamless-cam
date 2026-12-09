@@ -48,23 +48,38 @@ jobs:
       - name: Build Release
         run: dotnet build SeamlessStudio.Pbr.Windows.sln --configuration Release --no-restore
 
-      - name: Run Windows tests when a test project exists
+      - name: Set up Node.js for bundled preview syntax checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check bundled preview scripts
+        run: |
+          node --check src/SeamlessStudio.Pbr.Windows/Assets/Preview/preview.js
+          node --check src/SeamlessStudio.Pbr.Windows/Assets/Preview/capture.js
+
+      - name: Run deterministic PBR algorithm smoke tests
+        run: dotnet run --project tests/PbrMapGenerator.SmokeTests/PbrMapGenerator.SmokeTests.csproj --configuration Release --no-build --no-restore
+
+      - name: Publish self-contained Windows x64 application
+        run: dotnet publish src/SeamlessStudio.Pbr.Windows/SeamlessStudio.Pbr.Windows.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/SeamlessStudio-PBR-Windows-x64
+
+      - name: Package runnable Windows x64 application
         shell: pwsh
         run: |
-          $testProjects = Get-ChildItem -Path . -Recurse -Filter *.csproj | Where-Object {
-            $projectText = Get-Content $_.FullName -Raw
-            $projectText -match 'Microsoft\.NET\.Test\.Sdk' -or $projectText -match '<IsTestProject>true</IsTestProject>'
+          $publishDir = "artifacts/SeamlessStudio-PBR-Windows-x64"
+          $exe = Join-Path $publishDir "SeamlessStudio.Pbr.Windows.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Published application executable was not created: $exe"
           }
+          $zip = "artifacts/SeamlessStudio-PBR-Windows-x64.zip"
+          Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zip -Force
+          Get-Item $exe, $zip | Format-Table FullName, Length
 
-          if (-not $testProjects) {
-            Write-Host "::warning::No Windows test project is currently present. The WPF application build was checked, but automated test coverage is not yet available."
-            exit 0
-          }
-
-          foreach ($project in $testProjects) {
-            Write-Host "Running tests in $($project.FullName)"
-            dotnet test $project.FullName --configuration Release --no-build --no-restore
-            if ($LASTEXITCODE -ne 0) {
-              exit $LASTEXITCODE
-            }
-          }
+      - name: Upload runnable Windows application
+        uses: actions/upload-artifact@v4
+        with:
+          name: SeamlessStudio-PBR-Windows-x64
+          path: PBR-WINDOWS/artifacts/SeamlessStudio-PBR-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
