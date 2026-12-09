@@ -686,7 +686,7 @@ fun SeamlessEnginePanel(
                                 valueRange = 0f..512f,
                                 valueFormatter = { "${it.roundToInt()} px" },
                                 onValueChange = { v -> onUpdateParams { it.copy(mirrorSourceOffsetPx = v.roundToInt()) } },
-                                onReset = { onUpdateParams { it.copy(mirrorSourceOffsetPx = 0) } }
+                                onReset = { onUpdateParams { it.copy(mirrorSourceOffsetPx = 30) } }
                             )
                             PrecisionSliderRow(
                                 label = "Bleed / Fade Distance (px)",

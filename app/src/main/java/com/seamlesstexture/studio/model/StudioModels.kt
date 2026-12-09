@@ -131,7 +131,7 @@ data class SeamlessParams(
     val blendWidth: Float = 0.18f,
     val blendSoftness: Float = 0.65f,
     val seamAlgorithm: SeamAlgorithm = SeamAlgorithm.MULTISCALE,
-    val mirrorSourceOffsetPx: Int = 0,
+    val mirrorSourceOffsetPx: Int = 30,
     val mirrorBlendDistancePx: Int = 30,
     val mirrorOpacity: Float = 1.0f
 ) {

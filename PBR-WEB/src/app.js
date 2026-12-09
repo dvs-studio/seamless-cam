@@ -129,7 +129,7 @@
       seamLevel: 0,
       blendWidth: 0.18,
       blendSoftness: 0.65,
-      mirrorSourceOffsetPx: 0,
+      mirrorSourceOffsetPx: 30,
       mirrorBlendDistancePx: 30,
       mirrorOpacity: 1,
       outWidth: 1024,
