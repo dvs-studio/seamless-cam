@@ -4,6 +4,7 @@ import com.seamlesstexture.studio.model.CropSpec
 import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.PerspectivePinSpec
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.SeamAlgorithm
 import java.util.concurrent.CancellationException
 
 /**
@@ -60,18 +61,26 @@ object SeamlessProcessor {
         val deformed = PeriodicDeformation.applyPeriodicDeformation(
             source = cropped,
             params = clampedParams,
-            wrapEdges = (clampedParams.seamBlendLevel == 0),
+            wrapEdges = (clampedParams.seamAlgorithm == SeamAlgorithm.MULTISCALE && clampedParams.seamBlendLevel == 0),
             onProgress = { p -> onProgress?.invoke(0.25f + p * 0.35f) },
             isCancelled = isCancelled
         )
         if (isCancelled?.invoke() == true) throw CancellationException("Seamless processing cancelled")
 
-        val blended = SeamBlender.blendSeams(
-            source = deformed,
-            params = clampedParams,
-            onProgress = { p -> onProgress?.invoke(0.60f + p * 0.40f) },
-            isCancelled = isCancelled
-        )
+        val blended = when (clampedParams.seamAlgorithm) {
+            SeamAlgorithm.MULTISCALE -> SeamBlender.blendSeams(
+                source = deformed,
+                params = clampedParams,
+                onProgress = { p -> onProgress?.invoke(0.60f + p * 0.40f) },
+                isCancelled = isCancelled
+            )
+            SeamAlgorithm.MIRRORED_OPPOSITE_EDGES -> SeamBlender.blendMirroredEdges(
+                source = deformed,
+                params = clampedParams,
+                onProgress = { p -> onProgress?.invoke(0.60f + p * 0.40f) },
+                isCancelled = isCancelled
+            )
+        }
         onProgress?.invoke(1.0f)
         return blended
     }

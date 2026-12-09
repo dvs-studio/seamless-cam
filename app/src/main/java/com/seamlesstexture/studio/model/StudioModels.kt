@@ -114,6 +114,12 @@ data class ImageTransformSpec(
 }
 
 @Serializable
+enum class SeamAlgorithm(val label: String) {
+    MULTISCALE("Multiscale / Frequency Blend"),
+    MIRRORED_OPPOSITE_EDGES("Mirror Opposite Edges")
+}
+
+@Serializable
 data class SeamlessParams(
     val curlFrequency: Float = 2.0f,
     val curlIntensity: Float = 0.0f,
@@ -123,7 +129,11 @@ data class SeamlessParams(
     val seedLocked: Boolean = false,
     val seamBlendLevel: Int = 2,
     val blendWidth: Float = 0.18f,
-    val blendSoftness: Float = 0.65f
+    val blendSoftness: Float = 0.65f,
+    val seamAlgorithm: SeamAlgorithm = SeamAlgorithm.MULTISCALE,
+    val mirrorSourceOffsetPx: Int = 0,
+    val mirrorBlendDistancePx: Int = 30,
+    val mirrorOpacity: Float = 1.0f
 ) {
     fun clamped(): SeamlessParams = copy(
         curlFrequency = curlFrequency.coerceIn(1.0f, 12.0f),
@@ -132,7 +142,10 @@ data class SeamlessParams(
         noiseScale = noiseScale.coerceIn(1.0f, 24.0f),
         seamBlendLevel = seamBlendLevel.coerceIn(0, 5),
         blendWidth = blendWidth.coerceIn(0.02f, 0.45f),
-        blendSoftness = blendSoftness.coerceIn(0.05f, 1.0f)
+        blendSoftness = blendSoftness.coerceIn(0.05f, 1.0f),
+        mirrorSourceOffsetPx = mirrorSourceOffsetPx.coerceIn(0, 4096),
+        mirrorBlendDistancePx = mirrorBlendDistancePx.coerceIn(1, 4096),
+        mirrorOpacity = mirrorOpacity.coerceIn(0.0f, 1.0f)
     )
 }
 

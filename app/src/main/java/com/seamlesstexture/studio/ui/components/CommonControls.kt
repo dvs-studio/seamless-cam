@@ -84,6 +84,7 @@ import com.seamlesstexture.studio.model.AspectRatioOption
 import com.seamlesstexture.studio.model.ImageTransformSpec
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.SeamAlgorithm
 import com.seamlesstexture.studio.model.TransformFillPolicy
 import com.seamlesstexture.studio.ui.theme.StudioColors
 import java.util.Locale
@@ -586,6 +587,21 @@ fun SeamlessEnginePanel(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SeamAlgorithm.entries.forEach { algorithm ->
+                            FilterChip(
+                                selected = params.seamAlgorithm == algorithm,
+                                onClick = { onUpdateParams { it.copy(seamAlgorithm = algorithm) } },
+                                label = { Text(algorithm.label, fontSize = 10.sp, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = params.seamAlgorithm == SeamAlgorithm.MULTISCALE) {
+                        Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -637,7 +653,10 @@ fun SeamlessEnginePanel(
                             }
                         }
                     }
-
+                        }
+                    }
+                    AnimatedVisibility(visible = params.seamAlgorithm == SeamAlgorithm.MULTISCALE) {
+                        Column {
                     PrecisionSliderRow(
                         label = "Blend Width",
                         value = params.blendWidth,
@@ -645,6 +664,8 @@ fun SeamlessEnginePanel(
                         onValueChange = { v -> onUpdateParams { it.copy(blendWidth = v) } },
                         onReset = { onUpdateParams { it.copy(blendWidth = 0.18f) } }
                     )
+                        }
+                    }
                     PrecisionSliderRow(
                         label = "Blend Softness",
                         value = params.blendSoftness,
@@ -652,6 +673,39 @@ fun SeamlessEnginePanel(
                         onValueChange = { v -> onUpdateParams { it.copy(blendSoftness = v) } },
                         onReset = { onUpdateParams { it.copy(blendSoftness = 0.65f) } }
                     )
+                    AnimatedVisibility(visible = params.seamAlgorithm == SeamAlgorithm.MIRRORED_OPPOSITE_EDGES) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "Mirrored edge bleed: the first edge pixel uses an inset sample from the opposite side; opacity feathers toward the untouched centre.",
+                                color = StudioColors.TextMuted,
+                                fontSize = 10.sp
+                            )
+                            PrecisionSliderRow(
+                                label = "Opposite Source Inset (px)",
+                                value = params.mirrorSourceOffsetPx.toFloat(),
+                                valueRange = 0f..512f,
+                                valueFormatter = { "${it.roundToInt()} px" },
+                                onValueChange = { v -> onUpdateParams { it.copy(mirrorSourceOffsetPx = v.roundToInt()) } },
+                                onReset = { onUpdateParams { it.copy(mirrorSourceOffsetPx = 0) } }
+                            )
+                            PrecisionSliderRow(
+                                label = "Bleed / Fade Distance (px)",
+                                value = params.mirrorBlendDistancePx.toFloat(),
+                                valueRange = 1f..512f,
+                                valueFormatter = { "${it.roundToInt()} px" },
+                                onValueChange = { v -> onUpdateParams { it.copy(mirrorBlendDistancePx = v.roundToInt()) } },
+                                onReset = { onUpdateParams { it.copy(mirrorBlendDistancePx = 30) } }
+                            )
+                            PrecisionSliderRow(
+                                label = "Mirrored Layer Opacity",
+                                value = params.mirrorOpacity,
+                                valueRange = 0f..1f,
+                                valueFormatter = { "${(it * 100).roundToInt()}%" },
+                                onValueChange = { v -> onUpdateParams { it.copy(mirrorOpacity = v) } },
+                                onReset = { onUpdateParams { it.copy(mirrorOpacity = 1f) } }
+                            )
+                        }
+                    }
                     PrecisionSliderRow(
                         label = "Before / After Split",
                         value = beforeAfterSplit,

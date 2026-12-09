@@ -1,6 +1,7 @@
 package com.seamlesstexture.studio.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -118,6 +119,7 @@ import com.seamlesstexture.studio.model.NormalizedPoint2D
 import com.seamlesstexture.studio.model.PauseInspectState
 import com.seamlesstexture.studio.model.PerspectivePinCorner
 import com.seamlesstexture.studio.model.PerspectivePinSpec
+import com.seamlesstexture.studio.model.PbrMapType
 import com.seamlesstexture.studio.model.TilePreviewBackground
 import com.seamlesstexture.studio.model.WipStage
 import com.seamlesstexture.studio.processing.core.CropEngine
@@ -143,6 +145,8 @@ fun EditScreen(
     var showTiledCropPreview by remember { mutableStateOf(false) }
     var isTransformMode by remember { mutableStateOf(false) }
     var showLayersPanel by remember { mutableStateOf(false) }
+    var showPrePbrColorPrep by remember { mutableStateOf(false) }
+    var showPrePbrColorPrep by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -599,6 +603,79 @@ fun EditScreen(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = StudioColors.BgCharcoal, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("To PBR", color = StudioColors.BgCharcoal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Surface(
+                color = StudioColors.SurfaceGraphite,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, StudioColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { showPrePbrColorPrep = !showPrePbrColorPrep },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Pre-PBR Base Color Preparation",
+                                color = StudioColors.AccentCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Photoshop-style Levels + HSL · Base Color only; source remains preserved for data maps",
+                                color = StudioColors.TextMuted,
+                                fontSize = 10.sp
+                            )
+                        }
+                        Text(
+                            if (showPrePbrColorPrep) "Hide" else "Adjust",
+                            color = StudioColors.AccentCyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    AnimatedVisibility(visible = showPrePbrColorPrep) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val albedo = state.pbrSettings.albedo
+                            PrecisionSliderRow("Input Black", albedo.inputBlack, 0f..0.9f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(inputBlack = v.coerceAtMost(albedo.inputWhite - 0.02f)) }
+                            })
+                            PrecisionSliderRow("Input White", albedo.inputWhite, 0.1f..1f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(inputWhite = v.coerceAtLeast(albedo.inputBlack + 0.02f)) }
+                            })
+                            PrecisionSliderRow("Gamma / Midtones", albedo.gamma, 0.25f..3f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(gamma = v) }
+                            })
+                            PrecisionSliderRow("Output Black", albedo.outputBlack, 0f..0.9f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(outputBlack = v.coerceAtMost(albedo.outputWhite - 0.02f)) }
+                            })
+                            PrecisionSliderRow("Output White", albedo.outputWhite, 0.1f..1f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(outputWhite = v.coerceAtLeast(albedo.outputBlack + 0.02f)) }
+                            })
+                            PrecisionSliderRow("Hue", albedo.hueShift, -180f..180f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(hueShift = v) }
+                            })
+                            PrecisionSliderRow("Saturation", albedo.saturation, 0f..2f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(saturation = v) }
+                            })
+                            PrecisionSliderRow("Lightness", albedo.lightness, -0.5f..0.5f, { v ->
+                                viewModel.updateAlbedoParams { it.copy(lightness = v) }
+                            })
+                            state.mapThumbnails[PbrMapType.ALBEDO]?.let { preview ->
+                                Text("Current graded Base Color preview", color = StudioColors.TextMuted, fontSize = 10.sp)
+                                Image(
+                                    bitmap = preview.asImageBitmap(),
+                                    contentDescription = "Graded Base Color map preview",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().height(100.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

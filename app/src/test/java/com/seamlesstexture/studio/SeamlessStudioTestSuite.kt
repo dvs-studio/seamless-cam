@@ -31,6 +31,7 @@ import com.seamlesstexture.studio.model.ReliefPreviewQuality
 import com.seamlesstexture.studio.model.RoughnessParams
 import com.seamlesstexture.studio.model.SavedProjectRecord
 import com.seamlesstexture.studio.model.SeamlessParams
+import com.seamlesstexture.studio.model.SeamAlgorithm
 import com.seamlesstexture.studio.model.TilePreviewBackground
 import com.seamlesstexture.studio.model.TransformFillPolicy
 import com.seamlesstexture.studio.model.WipManifest
@@ -1838,6 +1839,89 @@ class SeamlessStudioTestSuite {
         assertEquals(2, decodedSaved.layers.size)
         assertEquals(resizedStack.activeLayerId, decodedSaved.activeLayerId)
     }
+
+
+    @Test
+    fun test51_mirroredOppositeEdgesBlendAndEnforcePeriodicBorders() {
+        val source = createSyntheticSplitPattern(64, 48)
+        val output = SeamBlender.blendMirroredEdges(
+            source,
+            SeamlessParams(
+                seamAlgorithm = SeamAlgorithm.MIRRORED_OPPOSITE_EDGES,
+                mirrorSourceOffsetPx = 4,
+                mirrorBlendDistancePx = 12,
+                mirrorOpacity = 1f,
+                blendSoftness = 0.7f
+            )
+        )
+        assertEquals(source.width, output.width)
+        assertEquals(source.height, output.height)
+        assertFalse("Mirrored edge mode should change a deliberately discontinuous source",
+            source.pixels.contentEquals(output.pixels))
+        for (y in 0 until output.height) {
+            assertEquals(
+                "Mirrored edge mode must match left/right at row $y",
+                output.getWrapped(0, y), output.getWrapped(output.width - 1, y)
+            )
+        }
+        for (x in 0 until output.width) {
+            assertEquals(
+                "Mirrored edge mode must match top/bottom at column $x",
+                output.getWrapped(x, 0), output.getWrapped(x, output.height - 1)
+            )
+        }
+    }
+
+    @Test
+    fun test52_mirroredEdgeOpacityZeroIsNonDestructiveAndAlphaSafe() {
+        val source = PixelBuffer(16, 12, IntArray(16 * 12) { i ->
+            val x = i % 16
+            PixelBuffer.argb(if (x < 8) 90 else 220, (x * 13) % 256, (i * 3) % 256, 90)
+        })
+        val noOp = SeamBlender.blendMirroredEdges(
+            source,
+            SeamlessParams(
+                seamAlgorithm = SeamAlgorithm.MIRRORED_OPPOSITE_EDGES,
+                mirrorOpacity = 0f
+            )
+        )
+        assertArrayEquals(source.pixels, noOp.pixels)
+
+        val blended = SeamBlender.blendMirroredEdges(
+            source,
+            SeamlessParams(
+                seamAlgorithm = SeamAlgorithm.MIRRORED_OPPOSITE_EDGES,
+                mirrorBlendDistancePx = 5,
+                mirrorOpacity = 0.75f
+            )
+        )
+        assertTrue("Source translucency must be preserved", blended.hasTransparency())
+        for (pixel in blended.pixels) {
+            assertTrue("Output alpha stays inside source range", PixelBuffer.alpha(pixel) in 90..220)
+        }
+    }
+
+    @Test
+    fun test53_mirroredAlgorithmSelectionRoutesThroughCanonicalProcessor() {
+        val source = createSyntheticSplitPattern(32, 32)
+        val result = SeamlessProcessor.process(
+            source = source,
+            cropSpec = CropSpec(aspectRatio = AspectRatioOption.SQUARE_1_1),
+            params = SeamlessParams(
+                curlIntensity = 0f,
+                noiseAmount = 0f,
+                seamAlgorithm = SeamAlgorithm.MIRRORED_OPPOSITE_EDGES,
+                mirrorBlendDistancePx = 8,
+                mirrorOpacity = 1f
+            ),
+            targetWidth = 32,
+            targetHeight = 32
+        )
+        for (y in 0 until result.height) {
+            assertEquals(result.getWrapped(0, y), result.getWrapped(result.width - 1, y))
+        }
+    }
+
 
 }
 

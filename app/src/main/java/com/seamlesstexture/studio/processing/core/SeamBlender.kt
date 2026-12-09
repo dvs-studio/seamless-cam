@@ -112,6 +112,115 @@ object SeamBlender {
         return PixelBuffer(w, h, out)
     }
 
+    /**
+     * Symmetric mirrored-opposite-edge blend. The outermost pixel is sampled from the
+     * opposite side (optionally inset by mirrorSourceOffsetPx); the contribution fades
+     * smoothly to zero at mirrorBlendDistancePx. RGB is interpolated in premultiplied
+     * alpha space so transparent PNG edges do not create dark fringes.
+     */
+    fun blendMirroredEdges(
+        source: PixelBuffer,
+        params: SeamlessParams,
+        onProgress: ((Float) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): PixelBuffer {
+        val w = source.width
+        val h = source.height
+        if (w < 2 || h < 2 || params.mirrorOpacity <= 0f) {
+            onProgress?.invoke(1f)
+            return source.copy()
+        }
+
+        val input = source.pixels
+        val output = IntArray(input.size)
+        val maxBandX = max(1, w / 2)
+        val maxBandY = max(1, h / 2)
+        val bandX = params.mirrorBlendDistancePx.coerceIn(1, maxBandX)
+        val bandY = params.mirrorBlendDistancePx.coerceIn(1, maxBandY)
+        val offsetX = params.mirrorSourceOffsetPx.coerceIn(0, max(0, maxBandX - bandX))
+        val offsetY = params.mirrorSourceOffsetPx.coerceIn(0, max(0, maxBandY - bandY))
+        val opacity = params.mirrorOpacity.coerceIn(0f, 1f)
+        val softness = params.blendSoftness.coerceIn(0.05f, 1f)
+
+        fun pixel(x: Int, y: Int) = input[y * w + x]
+        fun mirrorX(x: Int): Int =
+            if (x < w / 2) (w - 1 - offsetX - x).coerceIn(0, w - 1)
+            else (offsetX + (w - 1 - x)).coerceIn(0, w - 1)
+        fun mirrorY(y: Int): Int =
+            if (y < h / 2) (h - 1 - offsetY - y).coerceIn(0, h - 1)
+            else (offsetY + (h - 1 - y)).coerceIn(0, h - 1)
+
+        fun fade(distance: Int, band: Int): Float {
+            if (distance >= band) return 0f
+            val t = 1f - distance.toFloat() / band.toFloat()
+            return cosineWeight(t, softness) * opacity
+        }
+
+        for (y in 0 until h) {
+            if ((y and 31) == 0) {
+                if (isCancelled?.invoke() == true) throw CancellationException("Mirrored seam blending cancelled")
+                onProgress?.invoke(y.toFloat() / h.toFloat())
+            }
+            val dy = min(y, h - 1 - y)
+            val wy = fade(dy, bandY)
+            val my = mirrorY(y)
+            for (x in 0 until w) {
+                val dx = min(x, w - 1 - x)
+                val wx = fade(dx, bandX)
+                val mx = mirrorX(x)
+
+                val current = pixel(x, y)
+                val horizontalMirror = pixel(mx, y)
+                val verticalMirror = pixel(x, my)
+                val diagonalMirror = pixel(mx, my)
+
+                val upper = blendPremultipliedArgb(current, horizontalMirror, wx)
+                val lower = blendPremultipliedArgb(verticalMirror, diagonalMirror, wx)
+                output[y * w + x] = blendPremultipliedArgb(upper, lower, wy)
+            }
+        }
+
+        // Average opposite boundary pairs in premultiplied-alpha space to lock periodic wrap.
+        for (y in 0 until h) {
+            val left = y * w
+            val right = left + w - 1
+            val average = blendPremultipliedArgb(output[left], output[right], 0.5f)
+            output[left] = average
+            output[right] = average
+        }
+        for (x in 0 until w) {
+            val top = x
+            val bottom = (h - 1) * w + x
+            val average = blendPremultipliedArgb(output[top], output[bottom], 0.5f)
+            output[top] = average
+            output[bottom] = average
+        }
+        onProgress?.invoke(1f)
+        return PixelBuffer(w, h, output)
+    }
+
+    private fun blendPremultipliedArgb(a: Int, b: Int, weight: Float): Int {
+        val t = weight.coerceIn(0f, 1f)
+        if (t <= 0f) return a
+        if (t >= 1f) return b
+        val alphaA = PixelBuffer.alpha(a) / 255f
+        val alphaB = PixelBuffer.alpha(b) / 255f
+        val outAlpha = alphaA * (1f - t) + alphaB * t
+        if (outAlpha <= 1e-6f) return PixelBuffer.argb(0, 0, 0, 0)
+        fun channel(extract: (Int) -> Int): Int {
+            val premulA = extract(a) * alphaA
+            val premulB = extract(b) * alphaB
+            return ((premulA * (1f - t) + premulB * t) / outAlpha)
+                .roundToInt().coerceIn(0, 255)
+        }
+        return PixelBuffer.argb(
+            (outAlpha * 255f).roundToInt().coerceIn(0, 255),
+            channel { PixelBuffer.red(it) },
+            channel { PixelBuffer.green(it) },
+            channel { PixelBuffer.blue(it) }
+        )
+    }
+
     private fun applyToroidalCrossFade(
         r: FloatArray,
         g: FloatArray,
