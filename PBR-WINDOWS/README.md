@@ -1,3 +1,10 @@
+## Current launch verification — 2026-12-11
+
+- The latest recorded Windows workflow is [run #22](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605), commit `fb087c78f9a9277150b68544fefa3d1a76f1c801`. Restore, Debug/Release builds, preview JavaScript syntax checks, PBR smoke checks, PBR-WEB regression tests, self-contained publish, ZIP packaging and artifact upload passed.
+- The resulting `SeamlessStudio-PBR-Windows-x64` artifact is available until 2027-01-08. This run did not yet execute the packaged desktop GUI; the new `--startup-smoke` task added by the current change verifies WPF application startup and MainWindow XAML construction in the next run.
+- The package must be extracted in full. .NET 10 is self-contained; Microsoft Edge WebView2 Evergreen Runtime is a separate prerequisite for the embedded viewport.
+- The app now writes startup and WebView2 diagnostics to `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log`.
+
 ## Implementation status — 2026-12-09
 
 The Windows desktop app has moved beyond the scaffold described in the historical audit below. Current source includes a five-map PBR generator (Base Color, Normal, Height, Roughness and Metallic); non-destructive Levels/HSL Base Color grading; dedicated channel controls and 2D previews; a WebGL2 material preview using the generated channels with GGX-style lighting; canonical `.ssmat`/`.zip` import/export; and a File-menu-only camera capture surface for Windows/attached cameras or IP webcam snapshot/MJPEG URLs.
