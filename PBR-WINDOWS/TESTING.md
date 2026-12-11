@@ -1,3 +1,11 @@
+## Launch smoke verification — 2026-12-11
+
+The next Windows workflow now invokes the published `SeamlessStudio.Pbr.Windows.exe --startup-smoke`. This constructs the real WPF `MainWindow` and its XAML visual tree, then exits with code 0. It catches application startup and XAML-construction failures that a successful compile alone cannot catch. It deliberately does not claim that WebView2, WebGL2, GPU rendering, camera access or interactive window display passed.
+
+The latest pre-smoke baseline, [run #22](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605), passed restore, Debug/Release compilation, JavaScript syntax, seven deterministic Windows algorithm checks, PBR-WEB regression, self-contained publishing, packaging and artifact upload. GUI launch verification is pending the next run containing the smoke step.
+
+On a Windows machine, test the packaged ZIP after full extraction. Confirm the main window appears, then verify the renderer. If the native shell appears but the 3D viewport does not, install/check the Microsoft Edge WebView2 Evergreen Runtime. Inspect `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log` for the precise exception and runtime version.
+
 ## Verification update — 2026-12-09
 
 Automated baseline run [#48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453) passed the .NET restore, Debug/Release builds, JavaScript syntax checks, six deterministic PBR smoke checks, self-contained x64 publish, ZIP packaging and artifact upload. The latest mirrored-edge desktop implementation adds another deterministic test; its result must be read from the subsequent Windows run.
