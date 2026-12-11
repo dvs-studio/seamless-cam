@@ -1,3 +1,4 @@
+- `src/SeamlessStudio.Pbr.Windows/StartupDiagnostics.cs` — Local AppData startup log, WebView2 user-data folder and exception logging. `App.xaml.cs` — explicit WPF startup, dispatcher/process exception handlers and `--startup-smoke` MainWindow/XAML construction check.
 # PBR-WINDOWS code bookmarks
 
 - `src/SeamlessStudio.Pbr.Windows/MainWindow.xaml` — Top toolbar (`Undo`/`Redo`/`Save Project`/`Load Project`), `PBR Studio` (`PomEnabledCheck`, `PomDepthSlider`, `PomMidpointSlider`, `PomQualityCombo`, Sphere/Cube/Plane, `Persp / Ortho`, `PbrUvTilingCombo`) & `Edit Tile & Perspective Pins` (tool strip, `BrushOverlayCanvas`, `EditLayersList` using `DisplayTitle`, brush sliders, `Use Composite in PBR`, `EditRepeatHCheck`, `EditRepeatVCheck`, `EditBackdropCombo`, `PinCanvas`, `PinPolygon`, `PinTL`..`PinBL`, `PinValidationText`).
