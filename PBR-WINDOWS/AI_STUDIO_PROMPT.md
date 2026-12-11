@@ -1,3 +1,7 @@
+## Current instruction — 2026-12-11
+
+The root Vite page is not the desktop application. The actual Windows programme is the WPF project under `PBR-WINDOWS/`. Read the launch-audit update at the top of `PBR-WINDOWS/WINDOWS_BUILD_TASK.md` first. A missing WebView2 Evergreen Runtime can stop the embedded 3D viewport, but source inspection does not prove it is the cause of a whole-app launch failure. Use `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log` and the new `--startup-smoke` result before diagnosing. Keep all Windows implementation changes inside `PBR-WINDOWS/`.
+
 # Google AI Studio implementation prompt — PBR-WINDOWS only
 
 Act as a senior Windows desktop, C#/.NET WPF and real-time rendering engineer. Continue the independent Seamless Studio PBR Windows application inside `PBR-WINDOWS/` only.
@@ -6,7 +10,7 @@ Act as a senior Windows desktop, C#/.NET WPF and real-time rendering engineer. C
 
 Read and follow **`PBR-WINDOWS/WINDOWS_BUILD_TASK.md`** as the active implementation brief. It records the 2026-12-03 audit, explains why the only Windows workflow run was skipped, distinguishes the existing scaffold from missing product functionality, and defines phased build/test/PBR/package milestones.
 
-Start with **Phase P0**: obtain the first actual Windows restore/build/test result by manually dispatching the root Windows workflow with `enable_build=true`. Do not report a skipped job as a compile failure. Then implement **Phase P1** so the solution has a real test project and a non-zero test count. Only after those milestones proceed through the five-map PBR pipeline and the remaining phases in the task document.
+The .NET 10 Windows restore and Debug/Release builds, deterministic PBR smoke checks, PBR-WEB regression suite, self-contained publish and ZIP artifact upload are already passing on recorded run #22. Do not repeat the obsolete first-build task. The current priority is to run and verify the packaged WPF startup smoke (`--startup-smoke`) introduced by the 2026-12-11 launch correction, then complete manual Windows 10/11 launch, WebView2/WebGL2, camera, GPU and cross-platform material acceptance. Follow the current launch audit at the top of `WINDOWS_BUILD_TASK.md`; historical audit phases below it are context, not current status.
 
 The Windows app exists as a WPF/WebView2 scaffold with selected editing and preview features. It is not yet a complete or Windows-verified product. Do not claim that it is complete, that all five PBR generators exist, or that Windows compilation has passed until evidence supports those claims.
 
@@ -73,7 +77,7 @@ Implement full command-based undo/redo. Coalesce slider drags into one command; 
 - No ads, analytics, telemetry, remote uploads or code loading.
 - Pin NuGet versions and audit transitive packages.
 - Build/test only `PBR-WINDOWS/SeamlessStudio.Pbr.Windows.sln`.
-- Workflow is repository root `.github/workflows/pbr-windows-build.yml`, because GitHub discovers workflows only there. It must remain `workflow_dispatch` only, with `enable_build` default false. Do not add push, pull_request, schedule, release, signing or publish steps. To execute a build, manually set `enable_build=true`; keep the default false.
+- Workflow is repository root `.github/workflows/pbr-windows-build.yml`. It automatically runs for pushes and pull requests affecting `PBR-WINDOWS/**` or the workflow file, and also supports `workflow_dispatch`. There is no `enable_build` input. It restores/builds, checks local preview JavaScript, runs deterministic algorithm and PBR-WEB regressions, publishes a self-contained x64 package, executes the published EXE using `--startup-smoke`, packages the ZIP and uploads the artifact. Do not revert it to the obsolete manual-only boolean-gated workflow.
 
 ## Completion report
 
