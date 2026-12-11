@@ -1,3 +1,12 @@
+## Launch the correct Seamless Studio product
+
+This repository contains separate targets. The repository-root Vite page is only an informational AI Studio/project landing page; `npm run dev` at the root does **not** start either PBR editor or the Windows desktop app.
+
+- **PBR-WEB:** use the offline editor documented in [PBR-WEB/README.md](PBR-WEB/README.md). Its built standalone page is [PBR-WEB/index.html](PBR-WEB/index.html).
+- **PBR-WINDOWS desktop:** download the latest `SeamlessStudio-PBR-Windows-x64` artifact from the [PBR-WINDOWS Actions workflow](https://github.com/dvs-studio/seamless-cam/actions/workflows/pbr-windows-build.yml), extract the complete ZIP, and run `SeamlessStudio.Pbr.Windows.exe`. Do not copy or run the EXE by itself outside the extracted package.
+- The Windows ZIP is self-contained for .NET 10, but the Microsoft Edge **WebView2 Evergreen Runtime** must be installed separately for the embedded 3D viewport. If WebView2 fails, the native editor should still open and report a preview error.
+- Startup diagnostics are written to `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log`. Attach that file when reporting a launch failure.
+
 ## Development update — 2026-12-09
 
 This repository contains the Android Seamless Studio app plus the independent `PBR-WEB` editor and `PBR-WINDOWS` desktop companion. All three now have a Mirror Opposite Edges mode alongside the existing multiscale algorithm, with a default 30 px source inset and fade distance, opacity and softness controls. They also expose pre-PBR Levels/HSL preparation applied to Base Color only while retaining the original source for data-map generation.
