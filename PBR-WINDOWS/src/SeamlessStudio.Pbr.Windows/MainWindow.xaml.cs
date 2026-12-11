@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using Microsoft.Win32;
 using SeamlessStudio.Pbr.Windows.Models;
 using SeamlessStudio.Pbr.Windows.Services;
@@ -52,7 +53,9 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        StartupDiagnostics.Log("MainWindow constructor entered.");
         InitializeComponent();
+        StartupDiagnostics.Log("MainWindow XAML initialization succeeded.");
         DataContext = _viewModel;
         _pbrRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
         _pbrRefreshTimer.Tick += async (_, _) => { _pbrRefreshTimer.Stop(); await RegeneratePbrMapsAsync(); };
@@ -94,11 +97,25 @@ public partial class MainWindow : Window
     {
         try
         {
+            StartupDiagnostics.Log("MainWindow Loaded event entered.");
             var previewRoot = Path.Combine(AppContext.BaseDirectory, "Assets", "Preview");
+            StartupDiagnostics.Log($"Bundled preview directory: {previewRoot}");
             if (!Directory.Exists(previewRoot))
                 throw new DirectoryNotFoundException("The bundled local preview folder is missing.");
 
+            string browserVersion = CoreWebView2Environment.GetAvailableBrowserVersionString();
+            StartupDiagnostics.Log($"Detected WebView2 runtime version: {browserVersion}");
+
+            string userDataFolder = StartupDiagnostics.WebView2UserDataFolder;
+            Directory.CreateDirectory(userDataFolder);
+            PreviewWeb.CreationProperties = new CoreWebView2CreationProperties
+            {
+                UserDataFolder = userDataFolder
+            };
+            StartupDiagnostics.Log($"WebView2 user-data directory: {userDataFolder}");
+
             await PreviewWeb.EnsureCoreWebView2Async();
+            StartupDiagnostics.Log("WebView2 CoreWebView2 initialization succeeded.");
             var core = PreviewWeb.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
@@ -121,6 +138,7 @@ public partial class MainWindow : Window
             core.DownloadStarting += (_, args) => args.Cancel = true;
             core.ProcessFailed += (_, _) =>
             {
+                StartupDiagnostics.Log("WebView2 renderer process failed.");
                 _previewReady = false;
                 RendererStatus.Text = "Preview process stopped · restart preview";
             };
@@ -132,15 +150,18 @@ public partial class MainWindow : Window
             });
             core.DOMContentLoaded += (_, _) => Dispatcher.Invoke(() =>
             {
+                StartupDiagnostics.Log("Bundled WebView2 preview DOMContentLoaded.");
                 _previewReady = true;
                 RendererStatus.Text = "Local WebGL2 + POM preview loaded";
             });
             core.Navigate($"https://{LocalHost}/index.html");
+            StartupDiagnostics.Log("Navigation to the bundled local preview was requested.");
         }
         catch (Exception ex)
         {
-            RendererStatus.Text = "Preview unavailable";
-            _viewModel.Status = "WebView2 preview could not start: " + ex.Message;
+            StartupDiagnostics.LogException("WebView2 preview initialization failed", ex);
+            RendererStatus.Text = "Preview unavailable · see startup log";
+            _viewModel.Status = $"The desktop editor opened, but its 3D preview could not start. Details: {StartupDiagnostics.LogFilePath}";
         }
     }
 
