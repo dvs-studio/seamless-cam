@@ -67,6 +67,19 @@ jobs:
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/SeamlessStudio.Pbr.Windows/SeamlessStudio.Pbr.Windows.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/SeamlessStudio-PBR-Windows-x64
 
+      - name: Smoke-test WPF startup and MainWindow XAML
+        shell: pwsh
+        run: |
+          $exe = "artifacts/SeamlessStudio-PBR-Windows-x64/SeamlessStudio.Pbr.Windows.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Published application executable was not created: $exe"
+          }
+          $process = Start-Process -FilePath $exe -ArgumentList "--startup-smoke" -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) {
+            throw "WPF startup smoke test failed with exit code $($process.ExitCode). Check the application startup diagnostic."
+          }
+          Write-Host "PASS: published WPF executable constructed MainWindow and exited cleanly."
+
       - name: Package runnable Windows x64 application
         shell: pwsh
         run: |
