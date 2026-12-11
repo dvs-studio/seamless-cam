@@ -84,6 +84,20 @@ jobs:
             throw "WPF startup smoke exited without its MainWindow construction marker. Inspect $log"
           }
           Write-Host "PASS: published WPF executable constructed MainWindow; process exited 0; diagnostic marker verified."
+      - name: Dump WPF startup diagnostic log
+        if: always()
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA "SeamlessStudio\PBR-WINDOWS\Logs\startup.log"
+          if (Test-Path $log) {
+            Write-Host "===== WPF startup.log ====="
+            Get-Content -LiteralPath $log
+            Write-Host "===== end startup.log ====="
+          }
+          else {
+            Write-Warning "WPF startup.log was not created. Check process startup and LocalAppData permissions."
+          }
+
       - name: Package runnable Windows x64 application
         shell: pwsh
         run: |

@@ -42,6 +42,12 @@ Important limitation: that run did not instantiate or launch the packaged WPF GU
 
 This queue supersedes outdated scaffold/build/PBR phases retained below for historical context. Do not repeat completed five-map generation, .ssmat source implementation, basic WPF scaffolding or the first Windows build.
 
+### P0 current finding — startup smoke exits 1; diagnostic capture required
+- On commit d2f34364, Windows workflow run #36 passed restore, Debug/Release builds, JS syntax, seven Windows algorithm smoke checks, fourteen separate PBR-WEB regression checks and self-contained publish.
+- The published executable was launched in --startup-smoke mode and exited with code 1. This is a failed application startup smoke, not a timeout. The workflow step currently reported the log path but did not print the log contents before failing.
+- The next workflow revision adds an unconditional diagnostic-log dump step after the smoke, so the application exception and last successful startup marker are visible even when the test fails.
+- Do not infer the root exception from exit code 1. Read the captured startup.log from the next run, fix the exact issue, and only then mark WPF/XAML smoke as passing.
+
 ### P0 — verify the published startup smoke
 - Run the root .github/workflows/pbr-windows-build.yml on latest main and inspect the published-EXE startup smoke step.
 - The workflow must launch the self-contained EXE with --startup-smoke, enforce a 60-second limit, require exit code 0 and verify STARTUP_SMOKE_PASS in %LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log.
