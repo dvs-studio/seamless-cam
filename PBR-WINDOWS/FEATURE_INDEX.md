@@ -1,51 +1,45 @@
-## Implementation and verification — 2026-12-09
+# PBR-WINDOWS feature and verification index
 
-- [x] Five-map PBR generation and Levels/HSL Base Color grading are implemented; the source buffer remains immutable for the other data maps.
-- [x] Dedicated Base Color, Normal, Height, Roughness and Metallic controls and 2D map preview are implemented.
-- [x] The bundled WebGL2 preview consumes all five generated maps and uses a GGX-style microfacet lighting response; GPU behaviour still needs interactive Windows validation.
-- [x] `.ssmat`/`.zip` packages contain the canonical five semantic map entries, manifest, hashes and optional `source/original.png`; import validates archive size, paths, dimensions and hashes.
-- [x] File-menu camera capture supports the default/selected Windows video input and IP webcam snapshot or MJPEG feed. Device/permission tests remain manual.
-- [x] Mirror Opposite Edges is a separate Edit raster layer with inset, fade distance, opacity and softness; the original layers remain below it.
-- [x] Windows workflow publishes a self-contained x64 ZIP and runs deterministic smoke checks. Latest recorded pre-startup-smoke package: [Actions run #48216052605](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605). The current change adds a published-EXE WPF startup smoke; its first result is pending.
-- [ ] Interactive Windows, WebView2, GPU and camera acceptance tests.
-- [ ] Round-trip one canonical material package across Windows, Android and Blender.
+Updated: 2026-12-11. Source implementation, CI validation and manual Windows acceptance are separate statuses.
 
+## Implemented in the Windows source
+- Native WPF desktop shell and main material-editing window.
+- Five-map C# generation: Base Color, Normal, Height, Roughness and Metallic; Base Color Levels/HSL grading; preserved source input for data-map generation.
+- Per-channel controls and 2D map preview, with local WebView2/WebGL2 material preview and POM.
+- Sphere, Cube and Plane preview geometry; Perspective and Orthographic modes; camera/FOV/UV controls.
+- .ssmat/.zip five-map import/export with manifest, relative map paths, dimensions, SHA-256 checks and optional original source.
+- .ssproj.json editable project persistence.
+- Non-destructive BGRA edit layers, layer visibility/lock, alpha eraser, wrap-aware Clone Stamp, undo/redo and composite handoff.
+- Four-corner perspective pins backed by homography rectification.
+- Mirror Opposite Edges as a separate raster layer.
+- Local camera and IP webcam snapshot/MJPEG capture window.
+- Startup diagnostics in %LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log; explicit WPF startup and fatal-error handling.
 
-# PBR-WINDOWS feature index
+## Automated evidence
+- Run #22 passed restore, Debug/Release builds, bundled JavaScript syntax checks, seven deterministic Windows algorithm smoke checks, fourteen separate PBR-WEB core tests, self-contained win-x64 publish, ZIP packaging and artifact upload.
+- The 2026-12-11 workflow revision adds a published-EXE --startup-smoke. The first completed workflow result containing this step must be checked before marking WPF/XAML construction CI-verified. The smoke does not display the window or validate WebView2/WebGL2/GPU.
+- The seven Windows console smoke checks are not a comprehensive unit-test suite. The fourteen PBR-WEB tests belong to another product.
 
-Status distinguishes checked-in source + JS syntax verification from Windows `.NET 10` MSBuild / WebView2 GPU execution (not available in the Linux container).
+## Not yet accepted or not fully implemented
+- Interactive WPF launch on actual supported Windows hardware and visible-window behaviour.
+- WebView2 Evergreen Runtime startup, local host mapping and fallback behaviour on a real user machine.
+- WebGL2 shader compilation, GPU rendering quality, driver compatibility and POM visual acceptance.
+- Local camera permission/device switching and IP webcam hardware/network acceptance.
+- Windows .ssmat import/export tests and cross-platform Windows ↔ Android ↔ Blender fixtures.
+- Comprehensive Windows .NET tests for edit layers, perspective pins, project serialization, archive import/export and validation.
+- Appearance is not a working theme switcher: Appearance_Click currently displays an informational message. Implement the five documented palettes and persistence.
+- MatCap/HDRI are preliminary shader modes, not true independent environment inputs: current preview.js reuses Base Color for both. Add separate local assets and roughness-aware HDRI prefiltering before marking complete.
 
-## Current verification status — 2026-12-03
-
-- [x] Windows .NET 10 restore/build verified — run #10 passed with SDK 10.0.404; Debug and Release builds each reported 0 warnings and 0 errors.
-- [ ] Dedicated Windows automated test project — **not present**; CI reports this honestly as a warning.
-- [ ] Dedicated Windows automated test project — **not present in the solution/tree**.
-- [ ] Windows WebView2 desktop runtime/GPU acceptance — **not yet performed**.
-- [ ] Five-map production generation pipeline — **not implemented/verified as a complete Windows pipeline**. Current preview derives simplified Height and Normal textures from the opened source image.
-- [ ] Canonical `.ssmat` / `.zip` material package import/export — **not implemented in PBR-WINDOWS**.
-- [x] Standalone WPF solution and application project exist.
-- [x] Windows workflow runs automatically for pushes and pull requests touching `PBR-WINDOWS/**` or the workflow file; manual dispatch is also available. Historical run #1 was skipped under the old `enable_build=false` gate. Current run #10 passed restore and Debug/Release compilation.
-
-See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the required phases and acceptance criteria.
-
-| Feature | Status | Entry point |
-|---|---|---|
-| Visible POM displacement preview (`Low` / `Med` / `High`, midpoint, depth `0..2`) | Implemented (shader syntax verified; pending Windows build) | `Assets/Preview/preview.js` (`parallaxOcclusionMap`) + `MainWindow.xaml` |
-| Sphere / Cube / Plane meshes, Perspective / Orthographic projection, UV tiling `1..4` | Implemented (pending Windows build) | `Assets/Preview/preview.js` + `MainWindow.xaml.cs` |
-| Independent Edit `Repeat H (U/X)` & `Repeat V (V/Y)` switches (`1..5`, preview-only) | Implemented (pending Windows build) | `ViewModels/MainViewModel.cs` + `MainWindow.xaml.cs` |
-| Transparent PNG RGBA preservation & Checkerboard/Grey/Dark/Light backdrops | Implemented (pending Windows build) | `MainWindow.xaml.cs` (`DecodeBgraForEdit`, `BuildCheckerBrush`, `ExportTilePng_Click`) |
-| Four-corner Perspective Pins homography validator & premultiplied-alpha rectifier | Implemented (pending Windows build) | `Services/PerspectivePinEngine.cs` + `MainWindow.xaml` (`PinCanvas`, `PinTL`..`PinBL`) |
-| Multi-format magic-byte image open (PNG, JPEG, WebP, BMP, GIF, TIFF) | Implemented (pending Windows build) | `MainWindow.xaml.cs` (`DetectImageMime`) |
-| Edit Paint Layers (`EditLayerStack` CRUD/visibility/lock) + `DisplayTitle` binding | Implemented (syntax & XML checked; pending Windows build) | `Services/EditLayerEngine.cs` + `ViewModels/MainViewModel.cs` + `MainWindow.xaml` |
-| Alpha-clearing Eraser & Clone Stamp (`Active`/`Composite`, Alt/pick source, seamless wrap) | Implemented (pending Windows build) | `Services/EditLayerEngine.cs` (`ApplyEraserStroke`, `ApplyCloneStampStroke`) + `MainWindow.xaml.cs` |
-| Layer-aware Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), `Esc` cancel, `.ssproj.json` save/load & composite PBR handoff | Implemented (pending Windows build) | `MainWindow.xaml.cs` + `Services/EditLayerEngine.cs` (`EditableProjectDocumentDto`) |
-
-## Edit-mode layer painting tools — 2026-12-02 (implemented in source; external .NET 10 Windows runtime pending)
-
-- [x] Layer stack: create, rename, duplicate, delete, reorder, visibility, and lock/unlock (`Services/EditLayerEngine.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs`).
-- [x] Eraser: alpha-aware BGRA32 brush operating only on the selected unlocked layer (`ApplyEraserStroke`).
-- [x] Clone Stamp: source-point/offset sampling, adjustable size/hardness/opacity, `Active`/`Composite` sampling modes, alpha preservation, and seamless edge wrapping (`ApplyCloneStampStroke`).
-- [x] Layer-aware undo/redo, `.ssproj.json` editable project persistence, and canonical visible-layer composite handoff (`FlattenVisible`) to WebView2 PBR preview.
-- [ ] Run external `.NET 10` (`net10.0-windows`) WPF MSBuild compile, `dotnet test`, WebView2 UI acceptance checks, and Android output fixture comparison on a Windows host.
-
-See `../docs/EDIT_LAYER_TOOLS_SPEC.md`.
+## Primary code locations
+- WPF startup/error handling: App.xaml.cs, StartupDiagnostics.cs.
+- Main UI: MainWindow.xaml and MainWindow.xaml.cs.
+- State: ViewModels/MainViewModel.cs.
+- Five maps: Services/PbrMapGenerator.cs.
+- Edit stack: Services/EditLayerEngine.cs.
+- Mirror edges: Services/MirroredEdgeBlender.cs.
+- Perspective pins: Services/PerspectivePinEngine.cs.
+- WebView2 bridge: Models/PreviewMessage.cs and Services/PreviewBridge.cs.
+- WebGL2/POM/MatCap/HDRI: Assets/Preview/preview.js.
+- Camera/IP capture: CaptureWindow.xaml.cs and Assets/Preview/capture.js.
+- Deterministic Windows smoke harness: tests/PbrMapGenerator.SmokeTests/Program.cs.
+- Published-EXE startup smoke: .github/workflows/pbr-windows-build.yml.

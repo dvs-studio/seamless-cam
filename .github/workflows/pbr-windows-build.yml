@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pbr-windows-build-${{ github.ref }}
+  group: pbr-windows-build-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,58 +28,62 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-
       - name: Verify pinned .NET 10 SDK
         run: |
           dotnet --version
           dotnet --info
-
       - name: Restore
         run: dotnet restore SeamlessStudio.Pbr.Windows.sln
-
       - name: Build Debug
         run: dotnet build SeamlessStudio.Pbr.Windows.sln --configuration Debug --no-restore
-
       - name: Build Release
         run: dotnet build SeamlessStudio.Pbr.Windows.sln --configuration Release --no-restore
-
       - name: Set up Node.js for bundled preview syntax checks
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Check bundled preview scripts
         run: |
           node --check src/SeamlessStudio.Pbr.Windows/Assets/Preview/preview.js
           node --check src/SeamlessStudio.Pbr.Windows/Assets/Preview/capture.js
-
       - name: Run deterministic PBR algorithm smoke tests
         run: dotnet run --project tests/PbrMapGenerator.SmokeTests/PbrMapGenerator.SmokeTests.csproj --configuration Release --no-build --no-restore
-
       - name: Run PBR-WEB core regression suite
         run: node ../PBR-WEB/tests/pbr-core.test.mjs
-
       - name: Publish self-contained Windows x64 application
         run: dotnet publish src/SeamlessStudio.Pbr.Windows/SeamlessStudio.Pbr.Windows.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/SeamlessStudio-PBR-Windows-x64
-
       - name: Smoke-test WPF startup and MainWindow XAML
         shell: pwsh
         run: |
           $exe = "artifacts/SeamlessStudio-PBR-Windows-x64/SeamlessStudio.Pbr.Windows.exe"
+          $log = Join-Path $env:LOCALAPPDATA "SeamlessStudio\PBR-WINDOWS\Logs\startup.log"
           if (-not (Test-Path $exe)) {
             throw "Published application executable was not created: $exe"
           }
-          $process = Start-Process -FilePath $exe -ArgumentList "--startup-smoke" -Wait -PassThru -NoNewWindow
-          if ($process.ExitCode -ne 0) {
-            throw "WPF startup smoke test failed with exit code $($process.ExitCode). Check the application startup diagnostic."
+          if (Test-Path $log) {
+            Remove-Item $log -Force
           }
-          Write-Host "PASS: published WPF executable constructed MainWindow and exited cleanly."
-
+          $process = Start-Process -FilePath $exe -ArgumentList "--startup-smoke" -PassThru -NoNewWindow
+          if (-not $process.WaitForExit(60000)) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw "WPF startup smoke exceeded 60 seconds and was terminated."
+          }
+          $process.Refresh()
+          if ($process.ExitCode -ne 0) {
+            throw "WPF startup smoke failed with exit code $($process.ExitCode). Inspect $log"
+          }
+          if (-not (Test-Path $log)) {
+            throw "WPF startup smoke exited without creating its diagnostic log: $log"
+          }
+          $logText = Get-Content -LiteralPath $log -Raw
+          if ($logText -notmatch "STARTUP_SMOKE_PASS") {
+            throw "WPF startup smoke exited without its MainWindow construction marker. Inspect $log"
+          }
+          Write-Host "PASS: published WPF executable constructed MainWindow; process exited 0; diagnostic marker verified."
       - name: Package runnable Windows x64 application
         shell: pwsh
         run: |
@@ -91,7 +95,6 @@ jobs:
           $zip = "artifacts/SeamlessStudio-PBR-Windows-x64.zip"
           Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zip -Force
           Get-Item $exe, $zip | Format-Table FullName, Length
-
       - name: Upload runnable Windows application
         uses: actions/upload-artifact@v4
         with:

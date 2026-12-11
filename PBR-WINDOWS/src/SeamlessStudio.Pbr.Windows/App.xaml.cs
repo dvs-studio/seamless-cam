@@ -5,6 +5,8 @@ namespace SeamlessStudio.Pbr.Windows;
 
 public partial class App : Application
 {
+    private bool _startupSmoke;
+
     public App()
     {
         StartupDiagnostics.Initialize();
@@ -21,19 +23,18 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-
-        bool startupSmoke = e.Args.Any(arg =>
+        _startupSmoke = e.Args.Any(arg =>
             string.Equals(arg, "--startup-smoke", StringComparison.OrdinalIgnoreCase));
 
         try
         {
             var window = new MainWindow();
             MainWindow = window;
-            StartupDiagnostics.Log(startupSmoke
+            StartupDiagnostics.Log(_startupSmoke
                 ? "STARTUP_SMOKE_PASS: MainWindow and its WPF/XAML visual tree were constructed."
                 : "MainWindow and its WPF/XAML visual tree were constructed.");
 
-            if (startupSmoke)
+            if (_startupSmoke)
             {
                 Shutdown(0);
                 return;
@@ -45,11 +46,18 @@ public partial class App : Application
         catch (Exception ex)
         {
             StartupDiagnostics.LogException("FATAL: MainWindow construction or display failed", ex);
-            MessageBox.Show(
-                $"Seamless Studio could not open its desktop window.\n\nDetails were written to:\n{StartupDiagnostics.LogFilePath}",
-                "Seamless Studio startup error",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            if (!_startupSmoke)
+            {
+                MessageBox.Show(
+                    $"Seamless Studio could not open its desktop window.\n\nDetails were written to:\n{StartupDiagnostics.LogFilePath}",
+                    "Seamless Studio startup error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            else
+            {
+                StartupDiagnostics.Log("STARTUP_SMOKE_FAIL: failure logged without a modal dialog.");
+            }
             Shutdown(1);
         }
     }
@@ -63,10 +71,15 @@ public partial class App : Application
     private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         StartupDiagnostics.LogException("Unhandled WPF dispatcher exception", e.Exception);
-        MessageBox.Show(
-            $"An unexpected desktop error occurred.\n\nDetails were written to:\n{StartupDiagnostics.LogFilePath}",
-            "Seamless Studio error",
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
+        if (!_startupSmoke)
+        {
+            MessageBox.Show(
+                $"An unexpected desktop error occurred.\n\nDetails were written to:\n{StartupDiagnostics.LogFilePath}",
+                "Seamless Studio error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+
+        // Keep Handled=false so a fatal dispatcher exception is not hidden.
     }
 }

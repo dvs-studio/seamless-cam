@@ -11,7 +11,7 @@ The Windows desktop app has moved beyond the scaffold described in the historica
 
 The Edit workspace now includes **Mirror Opposite Edges** as a separate raster layer. It exposes opposite-source inset, bleed/fade distance, opacity and softness. It does not replace the original edit layers. Source pixels are retained separately in material packages so Base Color grading does not destroy the source used by data-map generation.
 
-Windows package baseline: Actions run [#48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453) produced the self-contained `SeamlessStudio-PBR-Windows-x64` ZIP (~65.6 MB; 30-day artifact retention). That run predates the latest mirrored-edge Windows addition; the current branch change will run through Windows CI before the final status is considered verified.
+Windows package baseline: [Actions run #22](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605) produced the self-contained `SeamlessStudio-PBR-Windows-x64` ZIP (~65.6 MB; 30-day artifact retention). Its smoke coverage predates the published-EXE startup step; check the newest completed run.
 
 Manual verification still required on Windows hardware: WebView2/WebGL2 runtime, local camera permissions and device switching, IP webcam stream compatibility, visual GPU material quality, and `.ssmat` cross-platform round trips. WebView2 Evergreen Runtime is a separate Windows prerequisite.
 
@@ -20,9 +20,9 @@ Manual verification still required on Windows hardware: WebView2/WebGL2 runtime,
 
 A separately developed Windows desktop application built with C#/.NET 10 WPF. WPF owns the desktop experience; a bundled local WebView2/WebGL2 viewport provides the first GPU preview backend.
 
-## Current status — 2026-12-03
+## Historical status — 2026-12-03 (superseded)
 
-The Windows application is an **in-progress scaffold with selected editing and preview features**, not a completed or Windows-verified PBR port.
+The paragraph below records the earlier scaffold state and is retained only as project history. Current implementation and verification status are described above and in FEATURE_INDEX.md.
 
 The standalone solution and WPF application project exist. Current source includes local image opening, WebView2 preview, Sphere/Cube/Plane preview, POM relief preview, Edit tile repeat, Perspective Pins, raster layers, lock, eraser, clone stamp, undo/redo and `.ssproj.json` project persistence.
 
@@ -32,11 +32,11 @@ The complete five-map generation pipeline (Base Color, Normal, Height, Roughness
 
 The historical Windows workflow run [#1](https://github.com/dvs-studio/seamless-cam/actions/runs/47099970318) was **skipped**, not failed: the old workflow was manual-only, `enable_build` defaulted to `false`, and its job condition required that input to be true. The workflow has since been changed to run automatically on pushes and pull requests that change `PBR-WINDOWS/**` or the workflow file itself. Manual dispatch remains available. The updated workflow passed on [run #10](https://github.com/dvs-studio/seamless-cam/actions/runs/47974387000), commit `603e70a3027219e4d85e47f5cee6301d6abdc02b`: .NET SDK 10.0.404 restore succeeded and both Debug and Release builds completed with 0 warnings and 0 errors. The test step emitted a warning because no Windows test project exists yet. This verifies compilation only, not desktop UI, WebView2 or GPU runtime behaviour.
 
-The solution currently contains only the WPF app project; a dedicated Windows test project has not yet been added. See [WINDOWS_BUILD_TASK.md](WINDOWS_BUILD_TASK.md) for the implementation and verification plan.
+The solution contains the WPF app plus a deterministic console smoke harness at tests/PbrMapGenerator.SmokeTests/. A comprehensive Windows unit-test project is still required. See WINDOWS_BUILD_TASK.md for the active plan.
 
 ## Build
 
-Requirements: Windows 10/11 with .NET 10 Desktop Runtime/SDK and WebView2 Runtime.
+Running the published self-contained x64 ZIP does not require a separately installed .NET 10 runtime. The embedded viewport requires Microsoft Edge WebView2 Evergreen Runtime. Source builds require pinned .NET 10 SDK 10.0.404. Check Microsoft's current .NET 10 Windows support table before targeting Windows 10 editions.
 
     dotnet restore PBR-WINDOWS/SeamlessStudio.Pbr.Windows.sln
     dotnet build PBR-WINDOWS/SeamlessStudio.Pbr.Windows.sln -c Release
@@ -52,7 +52,7 @@ MatCap and equirectangular HDRI are separate preview modes. HDRI needs roughness
 
 ## Workflow
 
-The workflow is stored at repository-root `.github/workflows/pbr-windows-build.yml` because GitHub Actions does not load nested project workflow directories. It runs automatically on pushes and pull requests affecting `PBR-WINDOWS/**` or the workflow file; it can also be started manually. It does not publish releases or sign binaries.
+The workflow is stored at repository-root .github/workflows/pbr-windows-build.yml. It runs on relevant pushes and pull requests and manual dispatch. It builds, executes deterministic checks and the published-EXE --startup-smoke, then uploads a validation artifact; it does not create a signed release or installer.
 
 ## Cross-platform context — 2026-12-03
 

@@ -12,7 +12,7 @@ Read and follow **`PBR-WINDOWS/WINDOWS_BUILD_TASK.md`** as the active implementa
 
 The .NET 10 Windows restore and Debug/Release builds, deterministic PBR smoke checks, PBR-WEB regression suite, self-contained publish and ZIP artifact upload are already passing on recorded run #22. Do not repeat the obsolete first-build task. The current priority is to run and verify the packaged WPF startup smoke (`--startup-smoke`) introduced by the 2026-12-11 launch correction, then complete manual Windows 10/11 launch, WebView2/WebGL2, camera, GPU and cross-platform material acceptance. Follow the current launch audit at the top of `WINDOWS_BUILD_TASK.md`; historical audit phases below it are context, not current status.
 
-The Windows app exists as a WPF/WebView2 scaffold with selected editing and preview features. It is not yet a complete or Windows-verified product. Do not claim that it is complete, that all five PBR generators exist, or that Windows compilation has passed until evidence supports those claims.
+The Windows app is already a substantial native WPF desktop programme. Checked-in source includes the five-map C# PBR pipeline, channel controls, local WebGL2/POM viewport, edit-layer and perspective-pin tools, .ssproj.json, canonical .ssmat import/export, local/IP camera capture and startup diagnostics. Do not redo those implemented systems. The product is still incomplete and not fully accepted: distinguish source presence from deterministic checks, WPF startup smoke, interactive WebView2/WebGL2, camera/GPU and cross-platform material validation. Current gaps include genuine asset-backed MatCap/HDRI, functional Appearance/theme controls, broader Windows tests and manual Windows acceptance.
 
 ## Mandatory project isolation
 
@@ -54,9 +54,7 @@ Preserve Android control semantics. Reimplement in C# and validate output agains
 - Perspective default with adjustable FOV; Orthographic is selectable.
 - Cube, Sphere and Plane meshes, orbit/zoom/reset and UV tiling.
 - GGX microfacet/Schlick Fresnel PBR preview with independent Studio lighting.
-- MatCap is a separate mode: local image sampled from view-space normal. It is stylised, not a physical light source.
-- Optional equirectangular HDRI is a separate environment mode; validate a near-2:1 panorama and offer local rotation, exposure and intensity.
-- Implement roughness-aware environment prefiltering/PMREM or clearly label a simple single-image reflection lookup as a preview approximation.
+- Current MatCap/HDRI shader modes are preliminary: preview.js samples the Base Color texture for both and does not load independent environment assets. Implement separate local MatCap and equirectangular HDRI inputs. Add rotation/exposure/intensity and roughness-aware prefiltering/PMREM. Until then, label the modes as approximations.
 - Preview environment and camera changes never alter generated texture data.
 - Keep WebView2 assets local; no CDN, remote script, remote fonts or remote navigation.
 

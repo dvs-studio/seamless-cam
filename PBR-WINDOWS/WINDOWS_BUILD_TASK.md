@@ -38,9 +38,57 @@ Important limitation: that run did not instantiate or launch the packaged WPF GU
 6. Keep the existing security boundary: no external navigation, CDN, remote scripts, telemetry, uploads or unrestricted WebView2 bridge. Do not edit Android, PBR-WEB or root Vite source as part of this Windows task.
 7. Update README, BUILD_GUIDE, TESTING, FEATURE_INDEX, CODE_BOOKMARKS and CHANGELOG from actual new CI and manual test results. Do not claim interactive desktop launch passed until a real Windows desktop test is recorded.
 
-## Implementation status — 2026-12-09
+## Active post-launch development backlog — 2026-12-11
 
-The original build audit below is historical. Windows now has a five-map PBR generator; non-destructive Levels/HSL Base Color grading; map-specific controls and previews; generated-map WebGL2 shading; canonical `.ssmat` import/export with map hashes and an embedded original source; File-menu local-camera/IP-camera capture; and a separate mirrored-edge raster-layer operation.
+This queue supersedes outdated scaffold/build/PBR phases retained below for historical context. Do not repeat completed five-map generation, .ssmat source implementation, basic WPF scaffolding or the first Windows build.
+
+### P0 — verify the published startup smoke
+- Run the root .github/workflows/pbr-windows-build.yml on latest main and inspect the published-EXE startup smoke step.
+- The workflow must launch the self-contained EXE with --startup-smoke, enforce a 60-second limit, require exit code 0 and verify STARTUP_SMOKE_PASS in %LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log.
+- On construction failure, smoke mode must not show a modal dialog; it must log and exit non-zero.
+- This smoke constructs MainWindow and its XAML tree only. It does not call Show, trigger MainWindow.Loaded, initialise WebView2, verify browser runtime or render a GPU frame.
+
+### P1 — reproduce the user's actual launch failure
+- Repository inspection cannot prove why a particular PC refuses to launch. Obtain that machine's startup log and classify the last successful stage.
+- If there is no process-start entry, confirm the user ran the extracted PBR-WINDOWS/SeamlessStudio.Pbr.Windows.exe, not the root Vite page, Android project, ZIP preview, copied EXE alone or an obsolete artifact.
+- If WPF construction/display fails, fix the exact logged XAML/constructor/dependency exception.
+- If WebView2 preview initialization fails, the native WPF workspace should remain open. Repair the preview/runtime path rather than misclassifying it as whole-app failure.
+- Verify Windows edition/build and x64 compatibility. The ZIP is self-contained for .NET 10 but uses the external WebView2 Evergreen Runtime for its embedded browser viewport. Microsoft deployment guidance: https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution
+- Do not silently download or execute a runtime installer. Show a clear preview fallback and an explicit user-directed prerequisite link.
+
+### P2 — genuine MatCap and HDRI inputs
+- preview.js mode 1 currently uses Base Color sampled with view-space-normal-derived UVs as its MatCap approximation.
+- Mode 2 reflects the view vector and samples the same Base Color texture with equirectangular coordinates. There is no independent HDRI image input, environment texture or roughness-aware PMREM/prefiltered chain.
+- Add separate local WPF file pickers and bounded image validation for MatCap and equirectangular HDRI. Keep both distinct from all five material maps and the original source.
+- Add orientation/rotation, exposure and intensity. HDRI specular reflection must be roughness-aware (PMREM or equivalent).
+- Keep assets local/offline, dispose replaced GPU textures, validate size/colour space and use the existing allow-listed bridge without sending filesystem paths to JavaScript.
+
+### P3 — functional Appearance and themes
+- Appearance_Click currently only displays a message; it does not switch themes.
+- Implement Graphite Studio (default), Midnight Blue, Emerald Material, Bronze Atelier and Porcelain Light using shared WPF resource tokens.
+- Add custom accent with contrast checks, optional artwork skin with visibility/opacity, and persistent settings. Artwork-off must leave clean theme surfaces.
+- Theme changes must not regenerate material maps. Test menus, tabs, native controls, hover/focus/disabled states and high-DPI scaling in each theme.
+
+### P4 — meaningful Windows regression coverage
+- tests/PbrMapGenerator.SmokeTests is a deterministic console smoke harness, not a comprehensive .NET test suite.
+- The fourteen Node tests under PBR-WEB belong to the separate browser product; do not count them as Windows tests.
+- Add maintained Windows tests for PbrMapGenerator, MirroredEdgeBlender, EditLayerStack, PerspectivePinEngine, .ssproj.json, .ssmat, image signature/dimension limits, bridge validation and startup diagnostics.
+- Include valid and invalid fixtures, expected pixels, alpha/colour-space semantics, size boundaries, archive traversal/duplicates/hash/CRC, corruption and round-trip tests. CI must fail if zero tests are discovered.
+- Keep existing smoke checks; do not remove them as a substitute for the real suite.
+
+### P5 — manual Windows acceptance
+- Test a fully extracted x64 ZIP on supported Windows 11 and Windows 10 LTSC/Enterprise environments. Current .NET 10 Windows support table: https://learn.microsoft.com/en-us/dotnet/core/install/windows
+- Verify the visible native window opens, can move/resize/close and remains usable when WebView2 is unavailable.
+- With Evergreen Runtime present, verify MainWindow.Loaded, local https://seamless.local/ navigation, WebGL2 shader compilation, sphere/cube/plane, POM, all five maps and no CDN/network dependency.
+- Test missing WebView2/WebGL2 fallback, local camera permissions/device switching, IP camera snapshot/MJPEG, edit tools, project persistence, .ssmat import/export and Windows ↔ Android ↔ Blender fixture exchange.
+- Record Windows edition/build, architecture, GPU driver, WebView2 version and startup log. Track visible WPF launch, WebView2, WebGL2/GPU, camera and material interchange separately from CI compile/smoke.
+
+### Acceptance rule
+A green compile or --startup-smoke does not complete the desktop app. Update README, BUILD_GUIDE, TESTING, FEATURE_INDEX, CODE_BOOKMARKS and CHANGELOG with evidence; leave untested items explicitly pending.
+
+## Historical implementation snapshot — 2026-12-09 (superseded by active backlog above)
+
+The original build audit below is historical. Current source already has a five-map PBR generator; non-destructive Levels/HSL Base Color grading; map-specific controls and previews; generated-map WebGL2 shading; canonical `.ssmat` import/export with map hashes and an embedded original source; File-menu local-camera/IP-camera capture; and a separate mirrored-edge raster-layer operation.
 
 The mirrored-edge operation exposes opposite-source inset, fade distance, opacity and softness. It samples the flipped opposite side into a new layer; original edit layers remain intact. The default inset and fade distance are 30 px.
 
