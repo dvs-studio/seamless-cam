@@ -1,19 +1,13 @@
-## Current launch verification — 2026-12-11
+## Current launch & feature status — 2026-12-11
 
-- The latest recorded Windows workflow is [run #22](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605), commit `fb087c78f9a9277150b68544fefa3d1a76f1c801`. Restore, Debug/Release builds, preview JavaScript syntax checks, PBR smoke checks, PBR-WEB regression tests, self-contained publish, ZIP packaging and artifact upload passed.
-- The resulting `SeamlessStudio-PBR-Windows-x64` artifact is available until 2027-01-08. This run did not yet execute the packaged desktop GUI; the new `--startup-smoke` task added by the current change verifies WPF application startup and MainWindow XAML construction in the next run.
-- The package must be extracted in full. .NET 10 is self-contained; Microsoft Edge WebView2 Evergreen Runtime is a separate prerequisite for the embedded viewport.
-- The app now writes startup and WebView2 diagnostics to `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log`.
-
-## Implementation status — 2026-12-09
-
-The Windows desktop app has moved beyond the scaffold described in the historical audit below. Current source includes a five-map PBR generator (Base Color, Normal, Height, Roughness and Metallic); non-destructive Levels/HSL Base Color grading; dedicated channel controls and 2D previews; a WebGL2 material preview using the generated channels with GGX-style lighting; canonical `.ssmat`/`.zip` import/export; and a File-menu-only camera capture surface for Windows/attached cameras or IP webcam snapshot/MJPEG URLs.
-
-The Edit workspace now includes **Mirror Opposite Edges** as a separate raster layer. It exposes opposite-source inset, bleed/fade distance, opacity and softness. It does not replace the original edit layers. Source pixels are retained separately in material packages so Base Color grading does not destroy the source used by data-map generation.
-
-Windows package baseline: [Actions run #22](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605) produced the self-contained `SeamlessStudio-PBR-Windows-x64` ZIP (~65.6 MB; 30-day artifact retention). Its smoke coverage predates the published-EXE startup step; check the newest completed run.
-
-Manual verification still required on Windows hardware: WebView2/WebGL2 runtime, local camera permissions and device switching, IP webcam stream compatibility, visual GPU material quality, and `.ssmat` cross-platform round trips. WebView2 Evergreen Runtime is a separate Windows prerequisite.
+- **Source implemented (2026-12-11 P0–P4 update):**
+  - Fixed the P0 `InitializeComponent()` `ToolInspectRadio` null-reference crash that caused `--startup-smoke` exit code 1 on commit `d2f34364`.
+  - Replaced the Appearance placeholder with a full 5-theme desktop switcher (`Graphite Studio`, `Midnight Blue`, `Emerald Material`, `Bronze Atelier`, `Porcelain Light`), WCAG contrast-aware custom accent colors, optional collapsible artwork skin, and atomic `appearance.json` persistence without regenerating PBR maps.
+  - Replaced preliminary `baseTex` reuse in MatCap and HDRI modes with real local asset pickers, Studio fallback when unloaded, rotation/exposure/intensity controls, roughness-aware prefiltered equirectangular mipmaps, and GPU texture disposal.
+  - Extracted `MaterialPackageCodec.cs` (with legacy Android ZIP fallback and symlink/traversal/compression guards) and `ImageSignatureValidator.cs`, and added a comprehensive xUnit test suite at `tests/SeamlessStudio.Pbr.Windows.Tests/` enforced in `.github/workflows/pbr-windows-build.yml`.
+- **Verification status:** Bundled preview scripts (`preview.js`, `capture.js`) pass `node --check` and XAML/CSPROJ files parse cleanly; `.NET 10` compilation, `xUnit` execution, `--startup-smoke` (`STARTUP_SMOKE_PASS`), WebView2 Evergreen Runtime, WebGL2 GPU rendering, and manual Windows 10/11 desktop acceptance await the Windows CI runner and physical Windows testing.
+- Historical baseline before these updates: [run #22](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605) produced `SeamlessStudio-PBR-Windows-x64`; the 2026-12-11 `--startup-smoke` failure on commit `d2f34364` is targeted by the `InitializeComponent()` guard fix above.
+- **Prerequisites & boundaries:** Extract the full x64 artifact ZIP to a writable folder; .NET 10 is self-contained while Microsoft Edge WebView2 Evergreen Runtime is a separate Windows prerequisite. Startup diagnostics log to `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log`. Root `npm run dev` launches only the informational Android-project page, not `PBR-WINDOWS` or `PBR-WEB`.
 
 
 # PBR-WINDOWS — Seamless Studio native PBR editor

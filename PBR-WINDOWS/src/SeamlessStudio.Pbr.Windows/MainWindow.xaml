@@ -3,314 +3,357 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="Seamless Studio · PBR Material Editor" Width="1440" Height="920"
-        MinWidth="960" MinHeight="640" Background="{StaticResource StudioBackground}"
+        MinWidth="960" MinHeight="640"
+        Background="{DynamicResource StudioBackground}"
+        Foreground="{DynamicResource StudioText}"
         WindowStartupLocation="CenterScreen">
-  <DockPanel LastChildFill="True">
-    <Border DockPanel.Dock="Top" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="0,0,0,1" Padding="12,8">
-      <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource StudioAccent}" Margin="0,0,10,0">
-            <TextBlock Text="SS" Foreground="#09131B" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          </Border>
-          <StackPanel><TextBlock Text="Seamless Studio" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="PBR MATERIAL EDITOR" FontSize="9" Foreground="{StaticResource StudioMuted}"/></StackPanel>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Menu VerticalAlignment="Center" Background="Transparent" Foreground="{StaticResource StudioText}" Margin="0,0,8,0">
-            <MenuItem Header="_File">
-              <MenuItem Header="Open Texture…" Click="OpenTexture_Click"/>
-              <MenuItem Header="Capture Texture…" Click="CaptureTexture_Click" ToolTip="Open a local Windows camera or connect to an IP webcam"/>
-              <Separator/>
-              <MenuItem Header="Load Project…" Click="LoadProject_Click"/>
-              <MenuItem x:Name="SaveProjectMenuItem" Header="Save Project…" Click="SaveProject_Click" IsEnabled="False"/>
-              <Separator/>
-              <MenuItem Header="Export Edited Tile PNG…" Click="ExportTilePng_Click"/>
-              <MenuItem Header="Export PBR Material (.ssmat / .zip)…" Click="ExportPbrMaterial_Click"/>
-              <MenuItem Header="Import PBR Material…" Click="ImportPbrMaterial_Click"/>
-            </MenuItem>
-          </Menu>
-          <Button x:Name="UndoButton" Content="Undo" Click="Undo_Click" IsEnabled="False"/>
-          <Button x:Name="RedoButton" Content="Redo" Click="Redo_Click" IsEnabled="False"/>
-        </StackPanel>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="Appearance" Click="Appearance_Click"/>
-          <Button Content="About" Click="About_Click"/>
-        </StackPanel>
-      </Grid>
-    </Border>
-    <Border DockPanel.Dock="Bottom" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="0,1,0,0" Padding="12,6">
-      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="StatusText" Text="Ready · local workspace" Foreground="{StaticResource StudioMuted}" FontSize="11"/>
-        <TextBlock Grid.Column="1" Text="LOCAL PREVIEW · NO CLOUD UPLOAD" Foreground="{StaticResource StudioMuted}" FontSize="9"/>
-      </Grid>
-    </Border>
+  <Grid>
+    <Image x:Name="WorkspaceArtworkImage"
+           Stretch="UniformToFill"
+           Opacity="0.10"
+           Visibility="Collapsed"
+           IsHitTestVisible="False"/>
 
-    <TabControl x:Name="WorkspaceTabs" Margin="10" Background="Transparent" BorderThickness="0">
-      <TabItem Header="PBR Studio">
-        <Grid Margin="2,8,2,2">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="380"/></Grid.ColumnDefinitions>
-          <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="165"/></Grid.RowDefinitions>
+    <DockPanel LastChildFill="True">
+      <Border DockPanel.Dock="Top" Background="{DynamicResource StudioSurface}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="0,0,0,1" Padding="12,8">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Width="34" Height="34" CornerRadius="9" Background="{DynamicResource StudioAccent}" Margin="0,0,10,0">
+              <TextBlock Text="SS" Foreground="{DynamicResource StudioAccentForeground}" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel>
+              <TextBlock Text="Seamless Studio" FontSize="16" FontWeight="SemiBold"/>
+              <TextBlock Text="PBR MATERIAL EDITOR" FontSize="9" Foreground="{DynamicResource StudioMuted}"/>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Menu VerticalAlignment="Center" Background="Transparent" Foreground="{DynamicResource StudioText}" Margin="0,0,8,0">
+              <MenuItem Header="_File">
+                <MenuItem Header="Open Texture…" Click="OpenTexture_Click"/>
+                <MenuItem Header="Capture Texture…" Click="CaptureTexture_Click" ToolTip="Open a local Windows camera or connect to an IP webcam"/>
+                <Separator/>
+                <MenuItem Header="Load Project…" Click="LoadProject_Click"/>
+                <MenuItem x:Name="SaveProjectMenuItem" Header="Save Project…" Click="SaveProject_Click" IsEnabled="False"/>
+                <Separator/>
+                <MenuItem Header="Export Edited Tile PNG…" Click="ExportTilePng_Click"/>
+                <MenuItem Header="Export PBR Material (.ssmat / .zip)…" Click="ExportPbrMaterial_Click"/>
+                <MenuItem Header="Import PBR Material…" Click="ImportPbrMaterial_Click"/>
+              </MenuItem>
+            </Menu>
+            <Button x:Name="UndoButton" Content="Undo" Click="Undo_Click" IsEnabled="False"/>
+            <Button x:Name="RedoButton" Content="Redo" Click="Redo_Click" IsEnabled="False"/>
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Content="Appearance" Click="Appearance_Click"/>
+            <Button Content="About" Click="About_Click"/>
+          </StackPanel>
+        </Grid>
+      </Border>
 
-          <Border Grid.Column="0" Grid.Row="0" Background="#151A20" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Margin="0,0,10,10">
-            <Grid>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-              <DockPanel Margin="14,8">
-                <StackPanel><TextBlock Text="LIVE MATERIAL · POM + GGX" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/><TextBlock Text="3D Preview" FontSize="18" FontWeight="SemiBold"/></StackPanel>
-                <TextBlock x:Name="RendererStatus" DockPanel.Dock="Right" Text="Starting WebView2…" Foreground="{StaticResource StudioMuted}" VerticalAlignment="Center" FontSize="10"/>
-              </DockPanel>
-              <wv2:WebView2 x:Name="PreviewWeb" Grid.Row="1"/>
-            </Grid>
-          </Border>
+      <Border DockPanel.Dock="Bottom" Background="{DynamicResource StudioSurface}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="0,1,0,0" Padding="12,6">
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="StatusText" Text="Ready · local workspace" Foreground="{DynamicResource StudioMuted}" FontSize="11"/>
+          <TextBlock Grid.Column="1" Text="LOCAL PREVIEW · NO CLOUD UPLOAD" Foreground="{DynamicResource StudioMuted}" FontSize="9"/>
+        </Grid>
+      </Border>
 
-          <Border Grid.Column="1" Grid.Row="0" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,10">
-            <DockPanel>
-              <StackPanel DockPanel.Dock="Top">
-                <TextBlock Text="MATERIAL CHANNELS" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
-                <TextBlock Text="PBR &amp; POM Relief Controls" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,8"/>
-                <TabControl x:Name="ChannelTabs" SelectionChanged="ChannelTabs_SelectionChanged">
-                  <TabItem Header="Base Color">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
-                      <TextBlock Text="NON-DESTRUCTIVE BASE COLOR GRADING" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}" Margin="0,2,0,6"/>
-                      <TextBlock Text="Levels + HSL produce the Base Color layer. The original source remains the input context for all data maps." TextWrapping="Wrap" FontSize="10" Foreground="{StaticResource StudioMuted}" Margin="0,0,0,8"/>
-                      <TextBlock Text="Input Black" FontSize="10"/><Slider x:Name="ColorInputBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Input White" FontSize="10"/><Slider x:Name="ColorInputWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Gamma" FontSize="10"/><Slider x:Name="ColorGamma" Minimum="0.1" Maximum="5" Value="1" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Output Black" FontSize="10"/><Slider x:Name="ColorOutputBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Output White" FontSize="10"/><Slider x:Name="ColorOutputWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Hue Shift" FontSize="10"/><Slider x:Name="ColorHue" Minimum="-180" Maximum="180" Value="0" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Saturation" FontSize="10"/><Slider x:Name="ColorSaturation" Minimum="0" Maximum="2.5" Value="1" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Lightness" FontSize="10"/><Slider x:Name="ColorLightness" Minimum="-0.6" Maximum="0.6" Value="0" ValueChanged="PbrParameter_Changed"/>
-                    </StackPanel></ScrollViewer>
-                  </TabItem>
-                  <TabItem Header="Normal">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
-                      <TextBlock Text="TANGENT-SPACE NORMAL" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
-                      <TextBlock Text="Strength"/><Slider x:Name="NormalStrength" Minimum="0.05" Maximum="10" Value="2.5" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Fine Detail"/><Slider x:Name="NormalDetail" Minimum="0" Maximum="1.5" Value="0.35" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Smoothing"/><Slider x:Name="NormalSmoothing" Minimum="0" Maximum="1" Value="0.15" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Contrast"/><Slider x:Name="NormalContrast" Minimum="0.2" Maximum="3" Value="1" ValueChanged="PbrParameter_Changed"/>
-                      <CheckBox x:Name="NormalInvertGreen" Content="Invert green channel" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
-                      <TextBlock Text="Normal Convention" Margin="0,5,0,0"/>
-                      <ComboBox x:Name="NormalConventionCombo" SelectedIndex="0" SelectionChanged="PbrParameter_SelectionChanged"><ComboBoxItem Content="OpenGL (+Y)" Tag="opengl"/><ComboBoxItem Content="DirectX (-Y)" Tag="directx"/></ComboBox>
-                      <TextBlock Text="Gradient Operator" Margin="0,5,0,0"/>
-                      <ComboBox x:Name="NormalOperatorCombo" SelectedIndex="1" SelectionChanged="PbrParameter_SelectionChanged"><ComboBoxItem Content="Sobel" Tag="sobel"/><ComboBoxItem Content="Scharr" Tag="scharr"/></ComboBox>
-                    </StackPanel></ScrollViewer>
-                  </TabItem>
-                  <TabItem Header="Height">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
-                      <TextBlock Text="HEIGHT / DISPLACEMENT MAP" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
-                      <TextBlock Text="Height Scale"/><Slider x:Name="HeightScale" Minimum="0" Maximum="1.5" Value="0.5" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Midpoint"/><Slider x:Name="HeightMidpoint" Minimum="0.1" Maximum="0.9" Value="0.5" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Contrast"/><Slider x:Name="HeightContrast" Minimum="0.1" Maximum="3" Value="1" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Brightness"/><Slider x:Name="HeightBrightness" Minimum="-0.5" Maximum="0.5" Value="0" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Black Level"/><Slider x:Name="HeightBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="White Level"/><Slider x:Name="HeightWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Fine Detail"/><Slider x:Name="HeightDetail" Minimum="0" Maximum="1.5" Value="0.3" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Smoothing"/><Slider x:Name="HeightSmoothing" Minimum="0" Maximum="1" Value="0.1" ValueChanged="PbrParameter_Changed"/>
-                      <CheckBox x:Name="HeightInvert" Content="Invert height" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
-                    </StackPanel></ScrollViewer>
-                  </TabItem>
-                  <TabItem Header="Roughness">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
-                      <TextBlock Text="MICRO-SURFACE ROUGHNESS" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
-                      <TextBlock Text="Base Roughness"/><Slider x:Name="RoughBase" Minimum="0" Maximum="1" Value="0.55" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Contrast"/><Slider x:Name="RoughContrast" Minimum="0.1" Maximum="3" Value="1.1" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Fine Variation"/><Slider x:Name="RoughFine" Minimum="0" Maximum="1" Value="0.25" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Large Variation"/><Slider x:Name="RoughLarge" Minimum="0" Maximum="1" Value="0.2" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Highlight Behaviour"/><Slider x:Name="RoughHighlight" Minimum="0" Maximum="1" Value="0.5" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Smoothing"/><Slider x:Name="RoughSmoothing" Minimum="0" Maximum="1" Value="0.1" ValueChanged="PbrParameter_Changed"/>
-                      <CheckBox x:Name="RoughInvert" Content="Invert roughness" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
-                    </StackPanel></ScrollViewer>
-                  </TabItem>
-                  <TabItem Header="Metallic">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="310"><StackPanel Margin="8">
-                      <TextBlock Text="MANUAL METALLIC MASK" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
-                      <TextBlock Text="Metallic Amount"/><Slider x:Name="MetalAmount" Minimum="0" Maximum="1" Value="0" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Mask Strength"/><Slider x:Name="MetalMask" Minimum="0" Maximum="1" Value="0.6" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Threshold"/><Slider x:Name="MetalThreshold" Minimum="0" Maximum="1" Value="0.62" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Contrast"/><Slider x:Name="MetalContrast" Minimum="0.1" Maximum="3" Value="1.2" ValueChanged="PbrParameter_Changed"/>
-                      <TextBlock Text="Variation"/><Slider x:Name="MetalVariation" Minimum="0" Maximum="1" Value="0.15" ValueChanged="PbrParameter_Changed"/>
-                    </StackPanel></ScrollViewer>
-                  </TabItem>
-                </TabControl>
-              </StackPanel>
-              <Border Margin="0,8,0,0" Background="#151A20" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="8" Padding="6">
+      <TabControl x:Name="WorkspaceTabs" Margin="10" Background="Transparent" BorderThickness="0">
+        <TabItem Header="PBR Studio">
+          <Grid Margin="2,8,2,2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="380"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="220"/></Grid.RowDefinitions>
+
+            <Border Grid.Column="0" Grid.Row="0" Background="{DynamicResource StudioViewportBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="12" Margin="0,0,10,10">
+              <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <DockPanel Margin="14,8">
                   <StackPanel>
-                    <TextBlock x:Name="MapPreviewLabel" Text="Base Color · 2D map preview" FontSize="10" Foreground="{StaticResource StudioMuted}" Margin="0,0,0,4"/>
-                    <Image x:Name="Map2DPreview" Height="104" Stretch="Uniform"/>
+                    <TextBlock Text="LIVE MATERIAL · POM + GGX" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
+                    <TextBlock Text="3D Preview" FontSize="18" FontWeight="SemiBold"/>
                   </StackPanel>
-                </Border>
-                <Button Content="Generate / Refresh PBR Maps" Click="GeneratePbr_Click" Margin="0,8,0,0" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold"/>
-              <StackPanel Margin="0,10,0,0">
-                <TextBlock Text="PARALLAX OCCLUSION MAPPING (POM)" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
-                <CheckBox x:Name="PomEnabledCheck" Content="Enable POM relief preview" IsChecked="True" Foreground="{StaticResource StudioText}" Margin="0,6" Checked="PomControl_Changed" Unchecked="PomControl_Changed"/>
-                <TextBlock Text="Relief Depth Amount (0 = exact flat baseline)" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="PomDepthSlider" Minimum="0" Maximum="2" Value="0.65" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="PomSlider_ValueChanged" Margin="0,4"/>
-                <TextBlock Text="Midpoint" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="PomMidpointSlider" Minimum="0.1" Maximum="0.9" Value="0.50" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="PomSlider_ValueChanged" Margin="0,4"/>
-                <DockPanel Margin="0,4">
-                  <TextBlock Text="Ray-March Quality:" VerticalAlignment="Center" Foreground="{StaticResource StudioMuted}" Margin="0,0,8,0"/>
-                  <ComboBox x:Name="PomQualityCombo" SelectionChanged="PomQuality_SelectionChanged" SelectedIndex="1">
-                    <ComboBoxItem Content="Low (6-12 samples)" Tag="low"/>
-                    <ComboBoxItem Content="Med (10-20 samples)" Tag="medium"/>
-                    <ComboBoxItem Content="High (16-32 samples)" Tag="high"/>
-                  </ComboBox>
+                  <TextBlock x:Name="RendererStatus" DockPanel.Dock="Right" Text="Starting WebView2…" Foreground="{DynamicResource StudioMuted}" VerticalAlignment="Center" FontSize="10"/>
                 </DockPanel>
-                <TextBlock Text="Note: POM shifts texture coordinates in view space and does not modify mesh silhouette vertices or exported Height pixels." Foreground="{StaticResource StudioMuted}" FontSize="10" TextWrapping="Wrap" Margin="0,8,0,0"/>
-              </StackPanel>
-            </DockPanel>
-          </Border>
+                <wv2:WebView2 x:Name="PreviewWeb" Grid.Row="1"/>
+              </Grid>
+            </Border>
 
-          <Border Grid.Column="0" Grid.Row="1" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,10,0">
-            <StackPanel>
-              <TextBlock Text="GEOMETRY &amp; CAMERA" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
-              <StackPanel Orientation="Horizontal" Margin="0,6">
-                <Button Content="Sphere" Click="GeoSphere_Click"/><Button Content="Cube" Click="GeoCube_Click"/><Button Content="Plane" Click="GeoPlane_Click"/>
-                <Button Content="Persp / Ortho" Click="ToggleProjection_Click"/>
-                <ComboBox x:Name="PbrUvTilingCombo" SelectedIndex="0" SelectionChanged="PbrUvTiling_SelectionChanged" Margin="6,3">
-                  <ComboBoxItem Content="UV 1×1" Tag="1"/><ComboBoxItem Content="UV 2×2" Tag="2"/><ComboBoxItem Content="UV 3×3" Tag="3"/><ComboBoxItem Content="UV 4×4" Tag="4"/>
-                </ComboBox>
-              </StackPanel>
-              <TextBlock x:Name="SourceName" Text="No image selected" FontSize="12"/>
-              <TextBlock x:Name="SourceDimensions" Text="Choose a local image to begin." Foreground="{StaticResource StudioMuted}" FontSize="10"/>
-            </StackPanel>
-          </Border>
+            <Border Grid.Column="1" Grid.Row="0" Background="{DynamicResource StudioSurface}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,10">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                  <TextBlock Text="MATERIAL CHANNELS" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
+                  <TextBlock Text="PBR &amp; POM Relief Controls" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,8"/>
+                  <TabControl x:Name="ChannelTabs" SelectionChanged="ChannelTabs_SelectionChanged">
+                    <TabItem Header="Base Color">
+                      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260"><StackPanel Margin="8">
+                        <TextBlock Text="NON-DESTRUCTIVE BASE COLOR GRADING" FontWeight="SemiBold" Foreground="{DynamicResource StudioAccent}" Margin="0,2,0,6"/>
+                        <TextBlock Text="Levels + HSL produce the Base Color layer. The original source remains the input context for all data maps." TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource StudioMuted}" Margin="0,0,0,8"/>
+                        <TextBlock Text="Input Black" FontSize="10"/><Slider x:Name="ColorInputBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Input White" FontSize="10"/><Slider x:Name="ColorInputWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Gamma" FontSize="10"/><Slider x:Name="ColorGamma" Minimum="0.1" Maximum="5" Value="1" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Output Black" FontSize="10"/><Slider x:Name="ColorOutputBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Output White" FontSize="10"/><Slider x:Name="ColorOutputWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Hue Shift" FontSize="10"/><Slider x:Name="ColorHue" Minimum="-180" Maximum="180" Value="0" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Saturation" FontSize="10"/><Slider x:Name="ColorSaturation" Minimum="0" Maximum="2.5" Value="1" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Lightness" FontSize="10"/><Slider x:Name="ColorLightness" Minimum="-0.6" Maximum="0.6" Value="0" ValueChanged="PbrParameter_Changed"/>
+                      </StackPanel></ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Normal">
+                      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260"><StackPanel Margin="8">
+                        <TextBlock Text="TANGENT-SPACE NORMAL" FontWeight="SemiBold" Foreground="{DynamicResource StudioAccent}"/>
+                        <TextBlock Text="Strength"/><Slider x:Name="NormalStrength" Minimum="0.05" Maximum="10" Value="2.5" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Fine Detail"/><Slider x:Name="NormalDetail" Minimum="0" Maximum="1.5" Value="0.35" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Smoothing"/><Slider x:Name="NormalSmoothing" Minimum="0" Maximum="1" Value="0.15" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Contrast"/><Slider x:Name="NormalContrast" Minimum="0.2" Maximum="3" Value="1" ValueChanged="PbrParameter_Changed"/>
+                        <CheckBox x:Name="NormalInvertGreen" Content="Invert green channel" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
+                        <TextBlock Text="Normal Convention" Margin="0,5,0,0"/>
+                        <ComboBox x:Name="NormalConventionCombo" SelectedIndex="0" SelectionChanged="PbrParameter_SelectionChanged"><ComboBoxItem Content="OpenGL (+Y)" Tag="opengl"/><ComboBoxItem Content="DirectX (-Y)" Tag="directx"/></ComboBox>
+                        <TextBlock Text="Gradient Operator" Margin="0,5,0,0"/>
+                        <ComboBox x:Name="NormalOperatorCombo" SelectedIndex="1" SelectionChanged="PbrParameter_SelectionChanged"><ComboBoxItem Content="Sobel" Tag="sobel"/><ComboBoxItem Content="Scharr" Tag="scharr"/></ComboBox>
+                      </StackPanel></ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Height">
+                      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260"><StackPanel Margin="8">
+                        <TextBlock Text="HEIGHT / DISPLACEMENT MAP" FontWeight="SemiBold" Foreground="{DynamicResource StudioAccent}"/>
+                        <TextBlock Text="Height Scale"/><Slider x:Name="HeightScale" Minimum="0" Maximum="1.5" Value="0.5" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Midpoint"/><Slider x:Name="HeightMidpoint" Minimum="0.1" Maximum="0.9" Value="0.5" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Contrast"/><Slider x:Name="HeightContrast" Minimum="0.1" Maximum="3" Value="1" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Brightness"/><Slider x:Name="HeightBrightness" Minimum="-0.5" Maximum="0.5" Value="0" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Black Level"/><Slider x:Name="HeightBlack" Minimum="0" Maximum="0.98" Value="0" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="White Level"/><Slider x:Name="HeightWhite" Minimum="0.02" Maximum="1" Value="1" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Fine Detail"/><Slider x:Name="HeightDetail" Minimum="0" Maximum="1.5" Value="0.3" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Smoothing"/><Slider x:Name="HeightSmoothing" Minimum="0" Maximum="1" Value="0.1" ValueChanged="PbrParameter_Changed"/>
+                        <CheckBox x:Name="HeightInvert" Content="Invert height" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
+                      </StackPanel></ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Roughness">
+                      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260"><StackPanel Margin="8">
+                        <TextBlock Text="MICRO-SURFACE ROUGHNESS" FontWeight="SemiBold" Foreground="{DynamicResource StudioAccent}"/>
+                        <TextBlock Text="Base Roughness"/><Slider x:Name="RoughBase" Minimum="0" Maximum="1" Value="0.55" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Contrast"/><Slider x:Name="RoughContrast" Minimum="0.1" Maximum="3" Value="1.1" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Fine Variation"/><Slider x:Name="RoughFine" Minimum="0" Maximum="1" Value="0.25" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Large Variation"/><Slider x:Name="RoughLarge" Minimum="0" Maximum="1" Value="0.2" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Highlight Behaviour"/><Slider x:Name="RoughHighlight" Minimum="0" Maximum="1" Value="0.5" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Smoothing"/><Slider x:Name="RoughSmoothing" Minimum="0" Maximum="1" Value="0.1" ValueChanged="PbrParameter_Changed"/>
+                        <CheckBox x:Name="RoughInvert" Content="Invert roughness" Checked="PbrParameter_Changed" Unchecked="PbrParameter_Changed"/>
+                      </StackPanel></ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Metallic">
+                      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260"><StackPanel Margin="8">
+                        <TextBlock Text="MANUAL METALLIC MASK" FontWeight="SemiBold" Foreground="{DynamicResource StudioAccent}"/>
+                        <TextBlock Text="Metallic Amount"/><Slider x:Name="MetalAmount" Minimum="0" Maximum="1" Value="0" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Mask Strength"/><Slider x:Name="MetalMask" Minimum="0" Maximum="1" Value="0.6" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Threshold"/><Slider x:Name="MetalThreshold" Minimum="0" Maximum="1" Value="0.62" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Contrast"/><Slider x:Name="MetalContrast" Minimum="0.1" Maximum="3" Value="1.2" ValueChanged="PbrParameter_Changed"/>
+                        <TextBlock Text="Variation"/><Slider x:Name="MetalVariation" Minimum="0" Maximum="1" Value="0.15" ValueChanged="PbrParameter_Changed"/>
+                      </StackPanel></ScrollViewer>
+                    </TabItem>
+                  </TabControl>
+                </StackPanel>
 
-          <Border Grid.Column="1" Grid.Row="1" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="10" Padding="12">
-            <StackPanel>
-              <TextBlock Text="PREVIEW ENVIRONMENT" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
-              <StackPanel Orientation="Horizontal" Margin="0,6">
-                <Button Content="Studio" Click="StudioMode_Click"/><Button Content="MatCap" Click="MatCapMode_Click"/><Button Content="HDRI" Click="HdriMode_Click"/>
-              </StackPanel>
-              <TextBlock Text="MatCap and unprefiltered environment lookup." Foreground="{StaticResource StudioMuted}" FontSize="10" TextWrapping="Wrap"/>
-            </StackPanel>
-          </Border>
-        </Grid>
-      </TabItem>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                  <StackPanel>
+                    <Border Margin="0,8,0,0" Background="{DynamicResource StudioViewportBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="8" Padding="6">
+                      <StackPanel>
+                        <TextBlock x:Name="MapPreviewLabel" Text="Base Color · 2D map preview" FontSize="10" Foreground="{DynamicResource StudioMuted}" Margin="0,0,0,4"/>
+                        <Image x:Name="Map2DPreview" Height="96" Stretch="Uniform"/>
+                      </StackPanel>
+                    </Border>
+                    <Button Content="Generate / Refresh PBR Maps" Click="GeneratePbr_Click" Margin="0,8,0,0" Background="{DynamicResource StudioAccent}" Foreground="{DynamicResource StudioAccentForeground}" FontWeight="Bold"/>
+                    <StackPanel Margin="0,10,0,0">
+                      <TextBlock Text="PARALLAX OCCLUSION MAPPING (POM)" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
+                      <CheckBox x:Name="PomEnabledCheck" Content="Enable POM relief preview" IsChecked="True" Foreground="{DynamicResource StudioText}" Margin="0,6" Checked="PomControl_Changed" Unchecked="PomControl_Changed"/>
+                      <TextBlock Text="Relief Depth Amount (0 = exact flat baseline)" FontSize="11" Foreground="{DynamicResource StudioMuted}"/>
+                      <Slider x:Name="PomDepthSlider" Minimum="0" Maximum="2" Value="0.65" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="PomSlider_ValueChanged" Margin="0,4"/>
+                      <TextBlock Text="Midpoint" FontSize="11" Foreground="{DynamicResource StudioMuted}"/>
+                      <Slider x:Name="PomMidpointSlider" Minimum="0.1" Maximum="0.9" Value="0.50" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="PomSlider_ValueChanged" Margin="0,4"/>
+                      <DockPanel Margin="0,4">
+                        <TextBlock Text="Ray-March Quality:" VerticalAlignment="Center" Foreground="{DynamicResource StudioMuted}" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="PomQualityCombo" SelectionChanged="PomQuality_SelectionChanged" SelectedIndex="1">
+                          <ComboBoxItem Content="Low (6-12 samples)" Tag="low"/>
+                          <ComboBoxItem Content="Med (10-20 samples)" Tag="medium"/>
+                          <ComboBoxItem Content="High (16-32 samples)" Tag="high"/>
+                        </ComboBox>
+                      </DockPanel>
+                      <TextBlock Text="Note: POM shifts texture coordinates in view space and does not modify mesh silhouette vertices or exported Height pixels." Foreground="{DynamicResource StudioMuted}" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    </StackPanel>
+                  </StackPanel>
+                </ScrollViewer>
+              </DockPanel>
+            </Border>
 
-      <TabItem Header="Edit Tile, Layers &amp; Pins">
-        <Grid Margin="2,8,2,2">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="390"/></Grid.ColumnDefinitions>
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-
-          <Border Grid.Column="0" Grid.Row="0" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="10" Padding="8,6" Margin="0,0,10,8">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <RadioButton x:Name="ToolInspectRadio" Content="Inspect / Pins" GroupName="EditBrushTool" IsChecked="True" Foreground="{StaticResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
-              <RadioButton x:Name="ToolEraserRadio" Content="Eraser" GroupName="EditBrushTool" Foreground="{StaticResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
-              <RadioButton x:Name="ToolCloneRadio" Content="Clone Stamp" GroupName="EditBrushTool" Foreground="{StaticResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
-              <Button x:Name="PickCloneSourceButton" Content="Pick Clone Source" Click="PickCloneSource_Click" Visibility="Collapsed" Margin="0,0,10,0"/>
-              <TextBlock x:Name="EditActiveLayerBadge" Text="Layer: None" Foreground="{StaticResource StudioMuted}" VerticalAlignment="Center" FontSize="11" Margin="6,0"/>
-              <TextBlock x:Name="EditLockedBadge" Text="LOCKED" Foreground="#F59E0B" FontWeight="Bold" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed" Margin="6,0"/>
-            </StackPanel>
-          </Border>
-
-          <Border x:Name="EditPreviewHost" Grid.Column="0" Grid.Row="1" Background="#252A32" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Margin="0,0,10,0" ClipToBounds="True">
-            <Grid>
-              <Image x:Name="EditTileImage" Stretch="Uniform" Margin="16"
-                     MouseLeftButtonDown="EditTileImage_MouseLeftButtonDown"
-                     MouseMove="EditTileImage_MouseMove"
-                     MouseLeftButtonUp="EditTileImage_MouseLeftButtonUp"
-                     MouseLeave="EditTileImage_MouseLeave"/>
-              <Canvas x:Name="BrushOverlayCanvas" IsHitTestVisible="False">
-                <Ellipse x:Name="BrushReticle" Width="32" Height="32" Stroke="#38BDF8" StrokeThickness="1.5" StrokeDashArray="3 2" Visibility="Collapsed"/>
-                <Ellipse x:Name="CloneSourceReticle" Width="24" Height="24" Stroke="#F59E0B" StrokeThickness="1.5" Visibility="Collapsed"/>
-              </Canvas>
-              <Canvas x:Name="PinCanvas" Visibility="Collapsed" Background="Transparent">
-                <Polygon x:Name="PinPolygon" Stroke="#38BDF8" StrokeThickness="2" Fill="#2638BDF8"/>
-                <Thumb x:Name="PinTL" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="TL" Cursor="SizeAll"/>
-                <Thumb x:Name="PinTR" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="TR" Cursor="SizeAll"/>
-                <Thumb x:Name="PinBR" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="BR" Cursor="SizeAll"/>
-                <Thumb x:Name="PinBL" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="BL" Cursor="SizeAll"/>
-              </Canvas>
-              <TextBlock x:Name="EditRepeatLabel" Text="EDIT PREVIEW · 1×1 SINGLE (PREVIEW ONLY)" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="6,3" Background="#99121417" Foreground="{StaticResource StudioMuted}" FontSize="10"/>
-            </Grid>
-          </Border>
-
-          <Border Grid.Column="1" Grid.Row="0" Grid.RowSpan="2" Background="{StaticResource StudioSurface}" BorderBrush="{StaticResource StudioBorder}" BorderThickness="1" CornerRadius="12" Padding="12">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Border Grid.Column="0" Grid.Row="1" Background="{DynamicResource StudioSurface}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,10,0">
               <StackPanel>
-                <TextBlock Text="RASTER LAYER STACK" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
-                  <Button Content="+ Add Layer" Click="AddLayer_Click" Margin="0,0,6,0"/>
-                  <Button Content="Reset Source" Click="ResetSourceLayers_Click" Margin="0,0,6,0"/>
-                  <Button Content="Use Composite in PBR" Click="SendCompositeToPbr_Click" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold"/>
-                </StackPanel>
-                <ListBox x:Name="EditLayersList" MinHeight="120" MaxHeight="200" Background="#151A20" BorderBrush="{StaticResource StudioBorder}" SelectionChanged="EditLayersList_SelectionChanged" Margin="0,0,0,6">
-                  <ListBox.ItemTemplate>
-                    <DataTemplate>
-                      <TextBlock Text="{Binding DisplayTitle}" Foreground="{StaticResource StudioText}" FontWeight="SemiBold" Margin="2"/>
-                    </DataTemplate>
-                  </ListBox.ItemTemplate>
-                </ListBox>
-                <WrapPanel Margin="0,0,0,6">
-                  <Button Content="Show/Hide" Click="ToggleLayerVisibility_Click" Margin="0,0,4,4"/>
-                  <Button Content="Lock/Unlock" Click="ToggleLayerLock_Click" Margin="0,0,4,4"/>
-                  <Button Content="Duplicate" Click="DuplicateLayer_Click" Margin="0,0,4,4"/>
-                  <Button Content="Up" Click="MoveLayerUp_Click" Margin="0,0,4,4"/>
-                  <Button Content="Down" Click="MoveLayerDown_Click" Margin="0,0,4,4"/>
-                  <Button Content="Delete" Click="DeleteLayer_Click" Margin="0,0,4,4"/>
-                </WrapPanel>
-                <DockPanel Margin="0,0,0,8">
-                  <TextBox x:Name="RenameLayerBox" Width="210" Margin="0,0,6,0"/>
-                  <Button Content="Rename" Click="RenameLayer_Click"/>
-                </DockPanel>
-
-                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
-                <TextBlock Text="MIRROR OPPOSITE EDGES · NON-DESTRUCTIVE" Foreground="{StaticResource StudioAccent}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
-                <TextBlock x:Name="MirrorSourceInsetLabel" Text="Opposite Source Inset: 30 px" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="MirrorSourceInsetSlider" Minimum="0" Maximum="256" Value="30" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
-                <TextBlock x:Name="MirrorBleedDistanceLabel" Text="Bleed / Fade Distance: 30 px" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="MirrorBleedDistanceSlider" Minimum="1" Maximum="256" Value="30" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
-                <TextBlock x:Name="MirrorOpacityLabel" Text="Mirrored Layer Opacity: 100%" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="MirrorOpacitySlider" Minimum="0" Maximum="1" Value="1" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
-                <TextBlock x:Name="MirrorSoftnessLabel" Text="Bleed Softness: 0.65" FontSize="10" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="MirrorSoftnessSlider" Minimum="0.05" Maximum="1" Value="0.65" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
-                <Button Content="Create Mirrored Edge Layer" Click="ApplyMirroredEdgeBlend_Click" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold" Margin="0,4,0,6"/>
-                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
-                <TextBlock Text="ERASER &amp; CLONE STAMP BRUSH" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
-                <TextBlock x:Name="BrushSizeLabel" Text="Brush Size: 32 px" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="BrushSizeSlider" Minimum="4" Maximum="180" Value="32" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
-                <TextBlock x:Name="BrushHardnessLabel" Text="Hardness: 0.75" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="BrushHardnessSlider" Minimum="0" Maximum="1" Value="0.75" TickFrequency="0.05" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
-                <TextBlock x:Name="BrushOpacityLabel" Text="Opacity: 100%" FontSize="11" Foreground="{StaticResource StudioMuted}"/>
-                <Slider x:Name="BrushOpacitySlider" Minimum="0.05" Maximum="1" Value="1" TickFrequency="0.05" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
-                <CheckBox x:Name="BrushWrapEdgesCheck" Content="Wrap strokes &amp; sampling across tile borders" IsChecked="True" Foreground="{StaticResource StudioText}" Checked="BrushOption_Changed" Unchecked="BrushOption_Changed" Margin="0,2,0,6"/>
-                <DockPanel Margin="0,0,0,8">
-                  <TextBlock Text="Clone Sample:" VerticalAlignment="Center" Foreground="{StaticResource StudioMuted}" Margin="0,0,8,0"/>
-                  <ComboBox x:Name="CloneSampleModeCombo" SelectedIndex="0" SelectionChanged="CloneSampleMode_SelectionChanged">
-                    <ComboBoxItem Content="Active Layer Only" Tag="active"/>
-                    <ComboBoxItem Content="Visible Composite" Tag="composite"/>
+                <TextBlock Text="GEOMETRY &amp; CAMERA" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
+                <StackPanel Orientation="Horizontal" Margin="0,6">
+                  <Button Content="Sphere" Click="GeoSphere_Click"/><Button Content="Cube" Click="GeoCube_Click"/><Button Content="Plane" Click="GeoPlane_Click"/>
+                  <Button Content="Persp / Ortho" Click="ToggleProjection_Click"/>
+                  <ComboBox x:Name="PbrUvTilingCombo" SelectedIndex="0" SelectionChanged="PbrUvTiling_SelectionChanged" Margin="6,3">
+                    <ComboBoxItem Content="UV 1×1" Tag="1"/><ComboBoxItem Content="UV 2×2" Tag="2"/><ComboBoxItem Content="UV 3×3" Tag="3"/><ComboBoxItem Content="UV 4×4" Tag="4"/>
                   </ComboBox>
-                </DockPanel>
-
-                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
-                <TextBlock Text="INDEPENDENT EDIT PREVIEW REPEAT" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,0"/>
-                <CheckBox x:Name="EditRepeatHCheck" Content="Repeat horizontally (U/X)" Foreground="{StaticResource StudioText}" Margin="0,6,0,4" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
-                <CheckBox x:Name="EditRepeatVCheck" Content="Repeat vertically (V/Y)" Foreground="{StaticResource StudioText}" Margin="0,0,0,6" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
-                <DockPanel Margin="0,0,0,8">
-                  <TextBlock Text="Backdrop:" VerticalAlignment="Center" Foreground="{StaticResource StudioMuted}" Margin="0,0,8,0"/>
-                  <ComboBox x:Name="EditBackdropCombo" SelectedIndex="0" SelectionChanged="EditBackdrop_SelectionChanged">
-                    <ComboBoxItem Content="Checkerboard (Transparent PNG)" Tag="checker"/>
-                    <ComboBoxItem Content="Neutral Grey" Tag="grey"/>
-                    <ComboBoxItem Content="Dark Slate" Tag="dark"/>
-                    <ComboBoxItem Content="Light Porcelain" Tag="light"/>
-                  </ComboBox>
-                </DockPanel>
-
-                <Separator Background="{StaticResource StudioBorder}" Margin="0,4"/>
-                <TextBlock Text="PERSPECTIVE PINS (PLANAR HOMOGRAPHY)" Foreground="{StaticResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
-                <CheckBox x:Name="TogglePinsCheck" Content="Show TL/TR/BR/BL Pins Overlay" Foreground="{StaticResource StudioText}" Margin="0,4" Checked="TogglePins_Changed" Unchecked="TogglePins_Changed"/>
-                <CheckBox x:Name="PinTransparentOutsideCheck" Content="Transparent outside quad (PNG alpha)" IsChecked="True" Foreground="{StaticResource StudioText}" Margin="0,0,0,6"/>
-                <StackPanel Orientation="Horizontal" Margin="0,4">
-                  <Button Content="Reset Pins" Click="ResetPins_Click" Margin="0,0,6,0"/>
-                  <Button Content="Apply Rectification" Click="ApplyPins_Click" Background="{StaticResource StudioAccent}" Foreground="#09131B" FontWeight="Bold"/>
                 </StackPanel>
-                <TextBlock x:Name="PinValidationText" Text="Planar pins ready." Foreground="{StaticResource StudioMuted}" FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="SourceName" Text="No image selected" FontSize="12" FontWeight="SemiBold"/>
+                <TextBlock x:Name="SourceDimensions" Text="Choose a local image to begin." Foreground="{DynamicResource StudioMuted}" FontSize="10" Margin="0,2,0,0"/>
+                <TextBlock Text="All PBR processing runs locally in .NET without uploading files." Foreground="{DynamicResource StudioMuted}" FontSize="10" Margin="0,6,0,0"/>
               </StackPanel>
-            </ScrollViewer>
-          </Border>
-        </Grid>
-      </TabItem>
-    </TabControl>
-  </DockPanel>
+            </Border>
+
+            <Border Grid.Column="1" Grid.Row="1" Background="{DynamicResource StudioSurface}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="10" Padding="10">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                  <TextBlock Text="PREVIEW ENVIRONMENT (STUDIO · MATCAP · HDRI)" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                    <Button Content="Studio" Click="StudioMode_Click" MinHeight="30" Padding="10,4"/>
+                    <Button Content="MatCap" Click="MatCapMode_Click" MinHeight="30" Padding="10,4"/>
+                    <Button Content="HDRI" Click="HdriMode_Click" MinHeight="30" Padding="10,4"/>
+                  </StackPanel>
+                  <WrapPanel Margin="0,2,0,4">
+                    <Button Content="Load MatCap…" Click="LoadMatCap_Click" MinHeight="28" Padding="8,4" FontSize="11"/>
+                    <Button x:Name="ClearMatCapButton" Content="Clear" Click="ClearMatCap_Click" IsEnabled="False" MinHeight="28" Padding="8,4" FontSize="11"/>
+                    <Button Content="Load HDRI…" Click="LoadHdri_Click" MinHeight="28" Padding="8,4" FontSize="11"/>
+                    <Button x:Name="ClearHdriButton" Content="Clear" Click="ClearHdri_Click" IsEnabled="False" MinHeight="28" Padding="8,4" FontSize="11"/>
+                  </WrapPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="78"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <TextBlock x:Name="EnvRotationLabel" Grid.Row="0" Grid.Column="0" Text="Rot: 0°" FontSize="10" Foreground="{DynamicResource StudioMuted}" VerticalAlignment="Center"/>
+                    <Slider x:Name="EnvRotationSlider" Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="360" Value="0" ValueChanged="EnvSlider_ValueChanged"/>
+                    <TextBlock x:Name="EnvExposureLabel" Grid.Row="1" Grid.Column="0" Text="Exp: 1.00" FontSize="10" Foreground="{DynamicResource StudioMuted}" VerticalAlignment="Center"/>
+                    <Slider x:Name="EnvExposureSlider" Grid.Row="1" Grid.Column="1" Minimum="0.25" Maximum="3.0" Value="1.0" ValueChanged="EnvSlider_ValueChanged"/>
+                    <TextBlock x:Name="EnvIntensityLabel" Grid.Row="2" Grid.Column="0" Text="Int: 1.00" FontSize="10" Foreground="{DynamicResource StudioMuted}" VerticalAlignment="Center"/>
+                    <Slider x:Name="EnvIntensitySlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="2.5" Value="1.0" ValueChanged="EnvSlider_ValueChanged"/>
+                  </Grid>
+                  <TextBlock x:Name="EnvAssetStatusText" Text="Studio 3-point lighting · no custom MatCap or HDRI loaded." Foreground="{DynamicResource StudioMuted}" FontSize="10" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+        </TabItem>
+
+        <TabItem Header="Edit Tile, Layers &amp; Pins">
+          <Grid Margin="2,8,2,2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="390"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+            <Border Grid.Column="0" Grid.Row="0" Background="{DynamicResource StudioSurface}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="10" Padding="8,6" Margin="0,0,10,8">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <RadioButton x:Name="ToolInspectRadio" Content="Inspect / Pins" GroupName="EditBrushTool" IsChecked="True" Foreground="{DynamicResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
+                <RadioButton x:Name="ToolEraserRadio" Content="Eraser" GroupName="EditBrushTool" Foreground="{DynamicResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
+                <RadioButton x:Name="ToolCloneRadio" Content="Clone Stamp" GroupName="EditBrushTool" Foreground="{DynamicResource StudioText}" Margin="0,0,10,0" Checked="EditTool_Changed"/>
+                <Button x:Name="PickCloneSourceButton" Content="Pick Clone Source" Click="PickCloneSource_Click" Visibility="Collapsed" Margin="0,0,10,0"/>
+                <TextBlock x:Name="EditActiveLayerBadge" Text="Layer: None" Foreground="{DynamicResource StudioMuted}" VerticalAlignment="Center" FontSize="11" Margin="6,0"/>
+                <TextBlock x:Name="EditLockedBadge" Text="LOCKED" Foreground="{DynamicResource StudioWarning}" FontWeight="Bold" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed" Margin="6,0"/>
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="EditPreviewHost" Grid.Column="0" Grid.Row="1" Background="{DynamicResource StudioViewportBg}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="12" Margin="0,0,10,0" ClipToBounds="True">
+              <Grid>
+                <Image x:Name="EditTileImage" Stretch="Uniform" Margin="16"
+                       MouseLeftButtonDown="EditTileImage_MouseLeftButtonDown"
+                       MouseMove="EditTileImage_MouseMove"
+                       MouseLeftButtonUp="EditTileImage_MouseLeftButtonUp"
+                       MouseLeave="EditTileImage_MouseLeave"/>
+                <Canvas x:Name="BrushOverlayCanvas" IsHitTestVisible="False">
+                  <Ellipse x:Name="BrushReticle" Width="32" Height="32" Stroke="{DynamicResource StudioAccent}" StrokeThickness="1.5" StrokeDashArray="3 2" Visibility="Collapsed"/>
+                  <Ellipse x:Name="CloneSourceReticle" Width="24" Height="24" Stroke="{DynamicResource StudioWarning}" StrokeThickness="1.5" Visibility="Collapsed"/>
+                </Canvas>
+                <Canvas x:Name="PinCanvas" Visibility="Collapsed" Background="Transparent">
+                  <Polygon x:Name="PinPolygon" Stroke="{DynamicResource StudioAccent}" StrokeThickness="2" Fill="#2638BDF8"/>
+                  <Thumb x:Name="PinTL" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="TL" Cursor="SizeAll"/>
+                  <Thumb x:Name="PinTR" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="TR" Cursor="SizeAll"/>
+                  <Thumb x:Name="PinBR" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="BR" Cursor="SizeAll"/>
+                  <Thumb x:Name="PinBL" Width="22" Height="22" DragDelta="PinThumb_DragDelta" Tag="BL" Cursor="SizeAll"/>
+                </Canvas>
+                <TextBlock x:Name="EditRepeatLabel" Text="EDIT PREVIEW · 1×1 SINGLE (PREVIEW ONLY)" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="6,3" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioMuted}" FontSize="10"/>
+              </Grid>
+            </Border>
+
+            <Border Grid.Column="1" Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource StudioSurface}" BorderBrush="{DynamicResource StudioBorder}" BorderThickness="1" CornerRadius="12" Padding="12">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                  <TextBlock Text="RASTER LAYER STACK" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                    <Button Content="+ Add Layer" Click="AddLayer_Click" Margin="0,0,6,0"/>
+                    <Button Content="Reset Source" Click="ResetSourceLayers_Click" Margin="0,0,6,0"/>
+                    <Button Content="Use Composite in PBR" Click="SendCompositeToPbr_Click" Background="{DynamicResource StudioAccent}" Foreground="{DynamicResource StudioAccentForeground}" FontWeight="Bold"/>
+                  </StackPanel>
+                  <ListBox x:Name="EditLayersList" MinHeight="120" MaxHeight="200" Background="{DynamicResource StudioViewportBg}" BorderBrush="{DynamicResource StudioBorder}" SelectionChanged="EditLayersList_SelectionChanged" Margin="0,0,0,6">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding DisplayTitle}" Foreground="{DynamicResource StudioText}" FontWeight="SemiBold" Margin="2"/>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <WrapPanel Margin="0,0,0,6">
+                    <Button Content="Show/Hide" Click="ToggleLayerVisibility_Click" Margin="0,0,4,4"/>
+                    <Button Content="Lock/Unlock" Click="ToggleLayerLock_Click" Margin="0,0,4,4"/>
+                    <Button Content="Duplicate" Click="DuplicateLayer_Click" Margin="0,0,4,4"/>
+                    <Button Content="Up" Click="MoveLayerUp_Click" Margin="0,0,4,4"/>
+                    <Button Content="Down" Click="MoveLayerDown_Click" Margin="0,0,4,4"/>
+                    <Button Content="Delete" Click="DeleteLayer_Click" Margin="0,0,4,4"/>
+                  </WrapPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBox x:Name="RenameLayerBox" Width="210" Margin="0,0,6,0"/>
+                    <Button Content="Rename" Click="RenameLayer_Click"/>
+                  </DockPanel>
+
+                  <Separator Background="{DynamicResource StudioBorder}" Margin="0,4"/>
+                  <TextBlock Text="MIRROR OPPOSITE EDGES · NON-DESTRUCTIVE" Foreground="{DynamicResource StudioAccent}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
+                  <TextBlock x:Name="MirrorSourceInsetLabel" Text="Opposite Source Inset: 30 px" FontSize="10" Foreground="{DynamicResource StudioMuted}"/>
+                  <Slider x:Name="MirrorSourceInsetSlider" Minimum="0" Maximum="256" Value="30" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                  <TextBlock x:Name="MirrorBleedDistanceLabel" Text="Bleed / Fade Distance: 30 px" FontSize="10" Foreground="{DynamicResource StudioMuted}"/>
+                  <Slider x:Name="MirrorBleedDistanceSlider" Minimum="1" Maximum="256" Value="30" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                  <TextBlock x:Name="MirrorOpacityLabel" Text="Mirrored Layer Opacity: 100%" FontSize="10" Foreground="{DynamicResource StudioMuted}"/>
+                  <Slider x:Name="MirrorOpacitySlider" Minimum="0" Maximum="1" Value="1" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                  <TextBlock x:Name="MirrorSoftnessLabel" Text="Bleed Softness: 0.65" FontSize="10" Foreground="{DynamicResource StudioMuted}"/>
+                  <Slider x:Name="MirrorSoftnessSlider" Minimum="0.05" Maximum="1" Value="0.65" ValueChanged="MirrorEdgeSlider_Changed" Margin="0,2,0,4"/>
+                  <Button Content="Create Mirrored Edge Layer" Click="ApplyMirroredEdgeBlend_Click" Background="{DynamicResource StudioAccent}" Foreground="{DynamicResource StudioAccentForeground}" FontWeight="Bold" Margin="0,4,0,6"/>
+                  <Separator Background="{DynamicResource StudioBorder}" Margin="0,4"/>
+                  <TextBlock Text="ERASER &amp; CLONE STAMP BRUSH" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
+                  <TextBlock x:Name="BrushSizeLabel" Text="Brush Size: 32 px" FontSize="11" Foreground="{DynamicResource StudioMuted}"/>
+                  <Slider x:Name="BrushSizeSlider" Minimum="4" Maximum="180" Value="32" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
+                  <TextBlock x:Name="BrushHardnessLabel" Text="Hardness: 0.75" FontSize="11" Foreground="{DynamicResource StudioMuted}"/>
+                  <Slider x:Name="BrushHardnessSlider" Minimum="0" Maximum="1" Value="0.75" TickFrequency="0.05" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
+                  <TextBlock x:Name="BrushOpacityLabel" Text="Opacity: 100%" FontSize="11" Foreground="{DynamicResource StudioMuted}"/>
+                  <Slider x:Name="BrushOpacitySlider" Minimum="0.05" Maximum="1" Value="1" TickFrequency="0.05" ValueChanged="BrushSlider_Changed" Margin="0,2,0,4"/>
+                  <CheckBox x:Name="BrushWrapEdgesCheck" Content="Wrap strokes &amp; sampling across tile borders" IsChecked="True" Foreground="{DynamicResource StudioText}" Checked="BrushOption_Changed" Unchecked="BrushOption_Changed" Margin="0,2,0,6"/>
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBlock Text="Clone Sample:" VerticalAlignment="Center" Foreground="{DynamicResource StudioMuted}" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="CloneSampleModeCombo" SelectedIndex="0" SelectionChanged="CloneSampleMode_SelectionChanged">
+                      <ComboBoxItem Content="Active Layer Only" Tag="active"/>
+                      <ComboBoxItem Content="Visible Composite" Tag="composite"/>
+                    </ComboBox>
+                  </DockPanel>
+
+                  <Separator Background="{DynamicResource StudioBorder}" Margin="0,4"/>
+                  <TextBlock Text="INDEPENDENT EDIT PREVIEW REPEAT" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,0"/>
+                  <CheckBox x:Name="EditRepeatHCheck" Content="Repeat horizontally (U/X)" Foreground="{DynamicResource StudioText}" Margin="0,6,0,4" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
+                  <CheckBox x:Name="EditRepeatVCheck" Content="Repeat vertically (V/Y)" Foreground="{DynamicResource StudioText}" Margin="0,0,0,6" Checked="EditRepeat_Changed" Unchecked="EditRepeat_Changed"/>
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBlock Text="Backdrop:" VerticalAlignment="Center" Foreground="{DynamicResource StudioMuted}" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="EditBackdropCombo" SelectedIndex="0" SelectionChanged="EditBackdrop_SelectionChanged">
+                      <ComboBoxItem Content="Checkerboard (Transparent PNG)" Tag="checker"/>
+                      <ComboBoxItem Content="Neutral Grey" Tag="grey"/>
+                      <ComboBoxItem Content="Dark Slate" Tag="dark"/>
+                      <ComboBoxItem Content="Light Porcelain" Tag="light"/>
+                    </ComboBox>
+                  </DockPanel>
+
+                  <Separator Background="{DynamicResource StudioBorder}" Margin="0,4"/>
+                  <TextBlock Text="PERSPECTIVE PINS (PLANAR HOMOGRAPHY)" Foreground="{DynamicResource StudioMuted}" FontSize="9" FontWeight="Bold" Margin="0,6,0,4"/>
+                  <CheckBox x:Name="TogglePinsCheck" Content="Show TL/TR/BR/BL Pins Overlay" Foreground="{DynamicResource StudioText}" Margin="0,4" Checked="TogglePins_Changed" Unchecked="TogglePins_Changed"/>
+                  <CheckBox x:Name="PinTransparentOutsideCheck" Content="Transparent outside quad (PNG alpha)" IsChecked="True" Foreground="{DynamicResource StudioText}" Margin="0,0,0,6"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,4">
+                    <Button Content="Reset Pins" Click="ResetPins_Click" Margin="0,0,6,0"/>
+                    <Button Content="Apply Rectification" Click="ApplyPins_Click" Background="{DynamicResource StudioAccent}" Foreground="{DynamicResource StudioAccentForeground}" FontWeight="Bold"/>
+                  </StackPanel>
+                  <TextBlock x:Name="PinValidationText" Text="Planar pins ready." Foreground="{DynamicResource StudioMuted}" FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+        </TabItem>
+      </TabControl>
+    </DockPanel>
+  </Grid>
 </Window>

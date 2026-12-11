@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pbr-windows-build-\${{ github.ref }}
+  group: pbr-windows-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,6 +50,22 @@ jobs:
         run: |
           node --check src/SeamlessStudio.Pbr.Windows/Assets/Preview/preview.js
           node --check src/SeamlessStudio.Pbr.Windows/Assets/Preview/capture.js
+      - name: Run Windows xUnit regression suite
+        shell: pwsh
+        run: |
+          $trxDir = "artifacts/TestResults"
+          if (Test-Path $trxDir) { Remove-Item $trxDir -Recurse -Force }
+          dotnet test tests/SeamlessStudio.Pbr.Windows.Tests/SeamlessStudio.Pbr.Windows.Tests.csproj --configuration Release --no-build --no-restore --results-directory $trxDir --logger "trx;LogFileName=windows-tests.trx"
+          $trxPath = Join-Path $trxDir "windows-tests.trx"
+          if (-not (Test-Path $trxPath)) { throw "xUnit test run did not produce TRX report at $trxPath" }
+          [xml]$trx = Get-Content -LiteralPath $trxPath
+          $counters = $trx.TestRun.ResultSummary.Counters
+          $total = [int]$counters.total
+          $passed = [int]$counters.passed
+          $failed = [int]$counters.failed
+          Write-Host "xUnit summary: total=$total passed=$passed failed=$failed"
+          if ($total -le 0) { throw "Zero xUnit tests were discovered/executed." }
+          if ($failed -gt 0 -or $passed -ne $total) { throw "xUnit test failures detected ($passed/$total passed)." }
       - name: Run deterministic PBR algorithm smoke tests
         run: dotnet run --project tests/PbrMapGenerator.SmokeTests/PbrMapGenerator.SmokeTests.csproj --configuration Release --no-build --no-restore
       - name: Run PBR-WEB core regression suite

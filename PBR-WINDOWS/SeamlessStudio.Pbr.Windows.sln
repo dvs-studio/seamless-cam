@@ -6,6 +6,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeamlessStudio.Pbr.Windows"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PbrMapGenerator.SmokeTests", "tests\PbrMapGenerator.SmokeTests\PbrMapGenerator.SmokeTests.csproj", "{F654E1D2-2D6B-4A9A-A089-89F42A110002}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeamlessStudio.Pbr.Windows.Tests", "tests\SeamlessStudio.Pbr.Windows.Tests\SeamlessStudio.Pbr.Windows.Tests.csproj", "{B1D2C3E4-5F60-4789-90AB-CDEF12340003}"
+EndProject
 Global
   GlobalSection(SolutionConfigurationPlatforms) = preSolution
     Debug|Any CPU = Debug|Any CPU
@@ -20,5 +22,9 @@ Global
     {F654E1D2-2D6B-4A9A-A089-89F42A110002}.Debug|Any CPU.Build.0 = Debug|Any CPU
     {F654E1D2-2D6B-4A9A-A089-89F42A110002}.Release|Any CPU.ActiveCfg = Release|Any CPU
     {F654E1D2-2D6B-4A9A-A089-89F42A110002}.Release|Any CPU.Build.0 = Release|Any CPU
+    {B1D2C3E4-5F60-4789-90AB-CDEF12340003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {B1D2C3E4-5F60-4789-90AB-CDEF12340003}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {B1D2C3E4-5F60-4789-90AB-CDEF12340003}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {B1D2C3E4-5F60-4789-90AB-CDEF12340003}.Release|Any CPU.Build.0 = Release|Any CPU
   EndGlobalSection
 EndGlobal

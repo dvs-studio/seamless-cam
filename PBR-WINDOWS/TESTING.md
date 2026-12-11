@@ -1,38 +1,38 @@
 # PBR-WINDOWS testing and acceptance
 
-## Automated checks
-The root workflow .github/workflows/pbr-windows-build.yml runs on Windows and performs:
-1. .NET 10 restore and Debug/Release WPF builds.
-2. node --check for the two bundled preview scripts.
-3. Seven deterministic checks through tests/PbrMapGenerator.SmokeTests/ for map generation and mirrored-edge behaviour.
-4. Fourteen PBR-WEB Node core tests. These validate the separate web editor and must not be counted as Windows tests.
-5. Self-contained x64 publish.
-6. Published-EXE launch smoke using --startup-smoke. It constructs MainWindow and its XAML tree, requires exit code 0 and a STARTUP_SMOKE_PASS diagnostic marker, and has a 60-second timeout. Smoke failure must not open a modal message box.
+Updated: 2026-12-11.
 
-The startup smoke does not display the window, trigger MainWindow.Loaded, initialize WebView2, compile WebGL2 shaders or exercise the GPU.
+## Automated checks (`.github/workflows/pbr-windows-build.yml`)
+When executed on a Windows `.NET 10` runner, CI runs:
+1. `.NET 10` restore and Debug/Release WPF builds across `SeamlessStudio.Pbr.Windows.sln`.
+2. `node --check` for `Assets/Preview/preview.js` and `Assets/Preview/capture.js`.
+3. `dotnet test tests/SeamlessStudio.Pbr.Windows.Tests/SeamlessStudio.Pbr.Windows.Tests.csproj` with TRX result verification requiring non-zero executed tests and zero failures across:
+   - `PbrMapGeneratorTests` (five-map buffers, immutable source, Base Color grading isolation, OpenGL/DirectX mirror, metallic bounds, invalid dimensions)
+   - `MirroredEdgeBlenderTests` (zero-opacity no-op, opposing border equality, center preservation, premultiplied alpha bounds)
+   - `EditLayerEngineTests` (layer CRUD, lock guards, wrapped Eraser & Clone Stamp strokes, compositing, `.ssproj.json` validation & corruption rejection)
+   - `PerspectivePinEngineTests` (quad validation, homography accuracy, transparentOutside resampling)
+   - `MaterialPackageCodecTests` (canonical `.ssmat`/`.zip` round-trip, legacy Android ZIP `Displacement.png -> height`, traversal/duplicate/symlink/SHA-256 tamper/version/dimension-mismatch rejection)
+   - `ImageSignatureValidatorTests` (magic bytes, extension mismatch, 32 MiB byte cap, 8192px/16MP bounds)
+   - `ThemeManagerAndBridgeTests` (5 presets, WCAG contrast foreground selection, atomic `appearance.json`, `PreviewBridge` allow-list incl. `setEnvironment` & `setTheme`)
+   - `StartupDiagnosticsTests` (data root resolution, stage logging, exception serialization)
+4. Seven deterministic console checks in `tests/PbrMapGenerator.SmokeTests/`.
+5. Fourteen separate `PBR-WEB` Node core tests (validate `PBR-WEB/` only; not counted as Windows tests).
+6. Self-contained `win-x64` publish + `--startup-smoke` (constructs `MainWindow` and XAML tree within 60 seconds, requires exit code 0 and `STARTUP_SMOKE_PASS` in `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log` without showing modal dialogs), plus unconditional `startup.log` dump.
+
+Note: `--startup-smoke` verifies `MainWindow` construction and XAML parsing; it does not call `Show()`, trigger `MainWindow.Loaded`, initialize WebView2, or exercise GPU shaders.
 
 ## Actual PC launch procedure
-- Download the newest successful SeamlessStudio-PBR-Windows-x64 Actions artifact.
-- Extract the complete ZIP to a writable folder; do not launch from inside the ZIP or copy the EXE away from supporting files.
-- Launch SeamlessStudio.Pbr.Windows.exe.
-- Read %LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log if the window or preview fails.
-- Distinguish WPF construction/display errors from WebView2 preview initialization failure. Missing WebView2 should leave the native WPF shell open and affect the preview, not be assumed to cause whole-app failure.
-- Record Windows edition/version/build, x64 architecture, WebView2 runtime version and GPU driver when reporting failure.
+- Download the newest successful `SeamlessStudio-PBR-Windows-x64` Actions artifact after the 2026-12-11 fixes pass CI.
+- Extract the complete ZIP to a writable folder; do not launch from inside the ZIP or copy only the EXE.
+- Launch `SeamlessStudio.Pbr.Windows.exe`.
+- Read `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log` if the window or preview fails.
+- Record Windows edition/version/build, x64 architecture, WebView2 runtime version and GPU driver when reporting issues.
 
-## Manual Windows acceptance matrix
-- WPF shell visibly appears, can be moved/resized/minimised/restored/closed; native menus and file dialogs operate.
-- With WebView2 Evergreen Runtime present, verify https://seamless.local/, local assets, WebGL2 shader compilation, status feedback and no CDN/network dependency.
-- Run a controlled missing-WebView2 test; the WPF shell remains usable and the preview has a clear fallback message.
-- Verify supported images, signature validation, size bounds, alpha handling and Sphere/Cube/Plane presentation.
-- Verify Perspective/Orthographic projection, FOV, orbit/zoom/reset, UV repeat, POM and all five generated material maps.
-- Verify edit-layer create/rename/duplicate/reorder/delete/visibility/lock, eraser, clone stamp, wrap edges, undo/redo, perspective pins and .ssproj.json persistence.
-- Verify .ssmat import/export, malformed archive rejection, map hashes, normal convention and original-source retention.
+## Manual Windows acceptance matrix (pending physical Windows 10/11 + GPU testing)
+- WPF shell visibly appears, moves/resizes/minimizes/restores/closes; native menus and file dialogs operate at 100%–200% DPI.
+- Switch all 5 themes (`Graphite Studio`, `Midnight Blue`, `Emerald Material`, `Bronze Atelier`, `Porcelain Light`), custom accent colors, and artwork skin visibility/opacity without triggering PBR map regeneration.
+- With WebView2 Evergreen Runtime present, verify `https://seamless.local/`, WebGL2 shader compilation, POM, Sphere/Cube/Plane, and zero network requests.
+- Run a controlled missing-WebView2 test confirming the WPF shell remains usable with clear fallback messaging.
+- Verify asset-backed MatCap and equirectangular HDRI pickers, Clear fallback to Studio lighting, Y-rotation, exposure/intensity sliders, roughness-aware glossy-vs-rough reflections on roughness maps, and GPU memory stability when replacing textures.
+- Verify edit tools, `.ssproj.json` reload, canonical `.ssmat`/`.zip` round-trip, legacy Android ZIP import, and Windows ↔ Android ↔ Blender fixture exchange.
 - Test local camera permissions/device switching and IP webcam snapshot/MJPEG handling.
-- Verify themes and Appearance only after those features are implemented; current Appearance_Click is a placeholder.
-- Verify asset-backed MatCap and HDRI only after separate image loading and correct environment rendering are implemented; current shader modes reuse Base Color.
-- Compare one material package Windows ↔ Android ↔ Blender and record actual schema/pixel compatibility.
-
-## Coverage gaps
-- PbrMapGenerator.SmokeTests is a deterministic console smoke harness, not a comprehensive .NET unit-test project.
-- Add maintained tests for map generation, edit layers, pins/homography, JSON projects, image validation, archive codec, bridge validation and error paths; fail CI if zero tests are discovered.
-- Camera/GPU/runtime and interactive window tests require real Windows desktop acceptance.

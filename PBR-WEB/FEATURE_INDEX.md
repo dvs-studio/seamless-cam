@@ -6,7 +6,7 @@
 - [x] Pre-PBR Levels/HSL panel controls Base Color only; the original working source remains the input context for other PBR channels.
 - [x] Standalone root and `dist` HTML bundle regenerated from the current sources with inline code, CSS and icon assets.
 - [x] Core/app/preview JavaScript syntax checked; direct runtime smoke check passed for source immutability, no-op opacity, untouched centre and periodic border equality.
-- [ ] Complete Node test suite and browser file:///offline/WebGL2 interaction test remain outstanding.
+- [x] Full 14/14 Node core test suite (`node PBR-WEB/tests/pbr-core.test.mjs`) passes; browser `file://`/offline/WebGL2 interaction test remains outstanding.
 
 
 # PBR-WEB feature index — verified status

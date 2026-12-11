@@ -3,43 +3,42 @@
 Updated: 2026-12-11. Source implementation, CI validation and manual Windows acceptance are separate statuses.
 
 ## Implemented in the Windows source
-- Native WPF desktop shell and main material-editing window.
+- Native WPF desktop shell (`App.xaml.cs`, `MainWindow.xaml`, `StartupDiagnostics.cs`) with explicit logged startup, `--startup-smoke` mode, and `IsInitialized`/control null guards on XAML event handlers so `InitializeComponent()` constructs cleanly.
+- Functional **Appearance & 5-Theme System** (`Services/ThemeManager.cs`, `AppearanceWindow.xaml`, `AppearanceWindow.xaml.cs`, `{DynamicResource Studio*}` tokens in `App.xaml` & `MainWindow.xaml`): Graphite Studio (default), Midnight Blue, Emerald Material, Bronze Atelier, Porcelain Light, WCAG contrast-aware custom accent hex override, optional validated artwork skin (collapsed when disabled), and atomic `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\appearance.json` persistence without regenerating PBR maps.
 - Five-map C# generation: Base Color, Normal, Height, Roughness and Metallic; Base Color Levels/HSL grading; preserved source input for data-map generation.
 - Per-channel controls and 2D map preview, with local WebView2/WebGL2 material preview and POM.
+- **Asset-backed MatCap & roughness-aware HDRI** (`Services/ImageSignatureValidator.cs`, `PreviewBridge.cs`, `Assets/Preview/preview.js`): separate local WPF file pickers for MatCap and equirectangular HDRI, signature/byte/dimension bounds, rotation/exposure/intensity controls, prefiltered angular-convolved equirectangular mip chain sampled via roughness-driven `textureLod`, GPU texture disposal on replace/clear, and Studio 3-point lighting fallback when no asset is loaded.
 - Sphere, Cube and Plane preview geometry; Perspective and Orthographic modes; camera/FOV/UV controls.
-- .ssmat/.zip five-map import/export with manifest, relative map paths, dimensions, SHA-256 checks and optional original source.
-- .ssproj.json editable project persistence.
+- Canonical `.ssmat`/`.zip` five-map import/export (`Services/MaterialPackageCodec.cs`) with manifest, relative map paths, dimensions, SHA-256 checks, optional original source, legacy Android ZIP fallback (`Displacement.png` -> `height`), and symlink/traversal/compression-ratio security guards.
+- Hardened `.ssproj.json` editable project persistence (`EditableProjectDocumentDto.ParseValidated`).
 - Non-destructive BGRA edit layers, layer visibility/lock, alpha eraser, wrap-aware Clone Stamp, undo/redo and composite handoff.
 - Four-corner perspective pins backed by homography rectification.
 - Mirror Opposite Edges as a separate raster layer.
 - Local camera and IP webcam snapshot/MJPEG capture window.
-- Startup diagnostics in %LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log; explicit WPF startup and fatal-error handling.
+- Maintained xUnit suite (`tests/SeamlessStudio.Pbr.Windows.Tests/`) registered in `SeamlessStudio.Pbr.Windows.sln`.
 
 ## Automated evidence
-- Run #22 passed restore, Debug/Release builds, bundled JavaScript syntax checks, seven deterministic Windows algorithm smoke checks, fourteen separate PBR-WEB core tests, self-contained win-x64 publish, ZIP packaging and artifact upload.
-- The 2026-12-11 workflow revision adds a published-EXE --startup-smoke. The first completed workflow result containing this step must be checked before marking WPF/XAML construction CI-verified. The smoke does not display the window or validate WebView2/WebGL2/GPU.
-- The seven Windows console smoke checks are not a comprehensive unit-test suite. The fourteen PBR-WEB tests belong to another product.
+- Historical run #22 passed restore, Debug/Release builds, bundled JS syntax checks, seven deterministic smoke checks, self-contained win-x64 publish, ZIP packaging and artifact upload (prior to the `--startup-smoke` and 2026-12-11 updates).
+- On commit `d2f34364` (run #36), `--startup-smoke` exited with code `1`; source inspection identified the `ToolInspectRadio` `IsChecked="True"` early `EditTool_Changed` null-reference crash during `InitializeComponent()`.
+- Local container checks verified `node --check` on `preview.js` & `capture.js` and XML well-formedness on all `.xaml`/`.csproj` files; `.NET 10` compilation, `dotnet test`, and `--startup-smoke` await the Windows CI runner.
 
-## Not yet accepted or not fully implemented
-- Interactive WPF launch on actual supported Windows hardware and visible-window behaviour.
+## Pending CI & manual Windows acceptance
+- Updated Windows CI run verifying Debug/Release builds, non-zero `dotnet test` xUnit pass count, `PbrMapGenerator.SmokeTests`, and `--startup-smoke` exit 0 with `STARTUP_SMOKE_PASS`.
+- Interactive WPF launch on actual supported Windows 10/11 hardware and visible high-DPI window behaviour across all 5 themes.
 - WebView2 Evergreen Runtime startup, local host mapping and fallback behaviour on a real user machine.
-- WebGL2 shader compilation, GPU rendering quality, driver compatibility and POM visual acceptance.
+- WebGL2 shader compilation, MatCap & roughness-aware HDRI reflection fidelity, GPU driver compatibility and POM visual acceptance.
 - Local camera permission/device switching and IP webcam hardware/network acceptance.
-- Windows .ssmat import/export tests and cross-platform Windows ↔ Android ↔ Blender fixtures.
-- Comprehensive Windows .NET tests for edit layers, perspective pins, project serialization, archive import/export and validation.
-- Appearance is not a working theme switcher: Appearance_Click currently displays an informational message. Implement the five documented palettes and persistence.
-- MatCap/HDRI are preliminary shader modes, not true independent environment inputs: current preview.js reuses Base Color for both. Add separate local assets and roughness-aware HDRI prefiltering before marking complete.
+- Cross-platform Windows ↔ Android ↔ Blender `.ssmat`/`.zip` fixture verification.
 
 ## Primary code locations
-- WPF startup/error handling: App.xaml.cs, StartupDiagnostics.cs.
-- Main UI: MainWindow.xaml and MainWindow.xaml.cs.
-- State: ViewModels/MainViewModel.cs.
-- Five maps: Services/PbrMapGenerator.cs.
-- Edit stack: Services/EditLayerEngine.cs.
-- Mirror edges: Services/MirroredEdgeBlender.cs.
-- Perspective pins: Services/PerspectivePinEngine.cs.
-- WebView2 bridge: Models/PreviewMessage.cs and Services/PreviewBridge.cs.
-- WebGL2/POM/MatCap/HDRI: Assets/Preview/preview.js.
-- Camera/IP capture: CaptureWindow.xaml.cs and Assets/Preview/capture.js.
-- Deterministic Windows smoke harness: tests/PbrMapGenerator.SmokeTests/Program.cs.
-- Published-EXE startup smoke: .github/workflows/pbr-windows-build.yml.
+- WPF startup/error handling: `App.xaml.cs`, `StartupDiagnostics.cs`.
+- Main UI & Appearance: `MainWindow.xaml`, `MainWindow.xaml.cs`, `AppearanceWindow.xaml`, `AppearanceWindow.xaml.cs`, `Services/ThemeManager.cs`.
+- State: `ViewModels/MainViewModel.cs`.
+- Five maps & mirrored edges: `Services/PbrMapGenerator.cs`, `Services/MirroredEdgeBlender.cs`.
+- Edit stack & pins: `Services/EditLayerEngine.cs`, `Services/PerspectivePinEngine.cs`.
+- Validation & material packages: `Services/ImageSignatureValidator.cs`, `Services/MaterialPackageCodec.cs`.
+- WebView2 bridge: `Models/PreviewMessage.cs`, `Services/PreviewBridge.cs`.
+- WebGL2/POM/MatCap/HDRI: `Assets/Preview/preview.js`.
+- Camera/IP capture: `CaptureWindow.xaml.cs`, `Assets/Preview/capture.js`.
+- Windows xUnit suite & smoke harness: `tests/SeamlessStudio.Pbr.Windows.Tests/`, `tests/PbrMapGenerator.SmokeTests/Program.cs`.
+- Windows CI workflow: `.github/workflows/pbr-windows-build.yml`.

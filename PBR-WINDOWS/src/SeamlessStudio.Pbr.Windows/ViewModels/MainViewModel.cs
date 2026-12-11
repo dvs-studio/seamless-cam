@@ -29,6 +29,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private string _projection = "perspective";
     private int _pbrUvTiling = 1;
 
+    private string _matCapName = "None loaded (Studio fallback active)";
+    private string _hdriName = "None loaded (Studio fallback active)";
+    private bool _hasMatCap;
+    private bool _hasHdri;
+    private double _envRotationDeg;
+    private double _envExposure = 1.0;
+    private double _envIntensity = 1.0;
+
     private bool _reliefEnabled = true;
     private double _reliefDepth = 0.65;
     private double _reliefMidpoint = 0.50;
@@ -67,6 +75,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string Geometry { get => _geometry; set => Set(ref _geometry, value); }
     public string Projection { get => _projection; set => Set(ref _projection, value); }
     public int PbrUvTiling { get => _pbrUvTiling; set => Set(ref _pbrUvTiling, Math.Clamp(value, 1, 6)); }
+
+    public string MatCapName { get => _matCapName; set => Set(ref _matCapName, value); }
+    public string HdriName { get => _hdriName; set => Set(ref _hdriName, value); }
+    public bool HasMatCap { get => _hasMatCap; set => Set(ref _hasMatCap, value); }
+    public bool HasHdri { get => _hasHdri; set => Set(ref _hasHdri, value); }
+    public double EnvRotationDeg { get => _envRotationDeg; set => Set(ref _envRotationDeg, Math.Clamp(value, 0, 360)); }
+    public double EnvExposure { get => _envExposure; set => Set(ref _envExposure, Math.Clamp(value, 0.25, 3.0)); }
+    public double EnvIntensity { get => _envIntensity; set => Set(ref _envIntensity, Math.Clamp(value, 0.0, 2.5)); }
 
     public bool ReliefEnabled { get => _reliefEnabled; set => Set(ref _reliefEnabled, value); }
     public double ReliefDepth { get => _reliefDepth; set => Set(ref _reliefDepth, Math.Clamp(value, 0, 2.0)); }

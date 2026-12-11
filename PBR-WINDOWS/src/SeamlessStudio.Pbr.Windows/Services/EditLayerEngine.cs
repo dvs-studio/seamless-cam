@@ -482,4 +482,46 @@ public sealed record EditableProjectDocumentDto(
 
     public static EditableProjectDocumentDto? Deserialize(string json) =>
         JsonSerializer.Deserialize<EditableProjectDocumentDto>(json);
+
+    public static EditableProjectDocumentDto ParseValidated(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new System.IO.InvalidDataException("Project JSON is empty.");
+        if (json.Length > 96 * 1024 * 1024)
+            throw new System.IO.InvalidDataException("Project JSON exceeds size limit.");
+
+        EditableProjectDocumentDto? doc;
+        try
+        {
+            doc = Deserialize(json);
+        }
+        catch (JsonException ex)
+        {
+            throw new System.IO.InvalidDataException("Malformed project JSON.", ex);
+        }
+
+        if (doc is null)
+            throw new System.IO.InvalidDataException("Invalid project JSON.");
+        if (!string.Equals(doc.Format, "seamless-studio-windows-project", StringComparison.Ordinal))
+            throw new System.IO.InvalidDataException("Unsupported project format.");
+        if (doc.Version != 1)
+            throw new System.IO.InvalidDataException($"Unsupported project version: {doc.Version}.");
+        if (doc.SourceWidth <= 0 || doc.SourceHeight <= 0 ||
+            doc.SourceWidth > 8192 || doc.SourceHeight > 8192 ||
+            (long)doc.SourceWidth * doc.SourceHeight > 16_777_216)
+            throw new System.IO.InvalidDataException("Project source dimensions are outside supported limits.");
+        if (doc.Layers is null || doc.Layers.Count == 0 || doc.Layers.Count > 64)
+            throw new System.IO.InvalidDataException("Project layer count must be between 1 and 64.");
+        if (string.IsNullOrWhiteSpace(doc.OriginalPngBase64))
+            throw new System.IO.InvalidDataException("Project is missing its original source image.");
+
+        foreach (var layer in doc.Layers)
+        {
+            if (layer.Width != doc.SourceWidth || layer.Height != doc.SourceHeight)
+                throw new System.IO.InvalidDataException($"Layer '{layer.Name}' dimensions do not match document dimensions.");
+            if (string.IsNullOrWhiteSpace(layer.PngBase64))
+                throw new System.IO.InvalidDataException($"Layer '{layer.Name}' is missing PNG pixel data.");
+        }
+        return doc;
+    }
 }

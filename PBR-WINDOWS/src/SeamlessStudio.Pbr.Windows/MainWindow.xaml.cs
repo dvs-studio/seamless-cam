@@ -1,7 +1,4 @@
 using System.IO;
-using System.IO.Compression;
-using System.Security.Cryptography;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -27,6 +24,10 @@ public partial class MainWindow : Window
     private DispatcherTimer? _pbrRefreshTimer;
     private int _pbrGenerationToken;
     private PbrMapSet? _activePbrMaps;
+    private AppearanceSettings _appearanceSettings = new();
+
+    private string? _activeMatCapDataUrl;
+    private string? _activeHdriDataUrl;
 
     private byte[]? _originalBgra;
     private byte[]? _activeBgra;
@@ -56,18 +57,94 @@ public partial class MainWindow : Window
         StartupDiagnostics.Log("MainWindow constructor entered.");
         InitializeComponent();
         StartupDiagnostics.Log("MainWindow XAML initialization succeeded.");
+
         DataContext = _viewModel;
         _pbrRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
         _pbrRefreshTimer.Tick += async (_, _) => { _pbrRefreshTimer.Stop(); await RegeneratePbrMapsAsync(); };
+
         SourceName.DataContext = _viewModel;
         SourceName.SetBinding(TextBlock.TextProperty, "SourceName");
         SourceDimensions.SetBinding(TextBlock.TextProperty, "Dimensions");
         StatusText.SetBinding(TextBlock.TextProperty, "Status");
+
+        _appearanceSettings = ThemeManager.LoadSettings();
+        ApplyAppearance(_appearanceSettings);
+        SyncInitialControlStates();
+
         Loaded += MainWindow_Loaded;
         Closed += (_, _) => { _pbrRefreshTimer?.Stop(); _bridge?.Dispose(); };
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         EditPreviewHost.SizeChanged += (_, _) => { UpdatePinVisuals(); UpdateBrushReticles(null); };
         EditTileImage.SizeChanged += (_, _) => { UpdatePinVisuals(); UpdateBrushReticles(null); };
+    }
+
+    private void SyncInitialControlStates()
+    {
+        SyncEditToolState();
+        UpdateMirrorEdgeLabels();
+        SyncBrushControlValues();
+        SyncBrushOptions();
+        SyncCloneSampleMode();
+        SyncEnvironmentSliderLabels();
+        UpdateEnvironmentStatusText();
+        if (EditBackdropCombo is not null)
+        {
+            ApplyEditBackdropSelection();
+        }
+        if (PinCanvas is not null && TogglePinsCheck is not null)
+        {
+            PinCanvas.Visibility = TogglePinsCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void ApplyAppearance(AppearanceSettings settings)
+    {
+        _appearanceSettings = settings;
+        if (Application.Current?.Resources is { } appResources)
+        {
+            ThemeManager.ApplyToResources(appResources, settings);
+        }
+
+        ApplyArtworkOverlay(settings);
+
+        if (_previewReady && _bridge is not null)
+        {
+            var palette = ThemeManager.ResolvePalette(settings);
+            _bridge.Send(new PreviewMessage(
+                1,
+                "setTheme",
+                ThemeId: palette.BaseTheme.Id,
+                ViewportBgHex: palette.ViewportBg.ToHex(),
+                AccentHex: palette.Accent.ToHex(),
+                TextHex: palette.Text.ToHex()));
+        }
+    }
+
+    private void ApplyArtworkOverlay(AppearanceSettings settings)
+    {
+        if (WorkspaceArtworkImage is null) return;
+        if (!settings.ArtworkEnabled || string.IsNullOrWhiteSpace(settings.ArtworkPath) || !File.Exists(settings.ArtworkPath))
+        {
+            WorkspaceArtworkImage.Source = null;
+            WorkspaceArtworkImage.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(settings.ArtworkPath);
+            var decoded = MaterialPackageCodec.DecodeImageBytesToBgra32(bytes);
+            var bmp = BitmapSource.Create(decoded.Width, decoded.Height, 96, 96, PixelFormats.Bgra32, null, decoded.Bgra, decoded.Width * 4);
+            bmp.Freeze();
+            WorkspaceArtworkImage.Source = bmp;
+            WorkspaceArtworkImage.Opacity = settings.ClampedArtworkOpacity;
+            WorkspaceArtworkImage.Visibility = Visibility.Visible;
+        }
+        catch
+        {
+            WorkspaceArtworkImage.Source = null;
+            WorkspaceArtworkImage.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -146,13 +223,19 @@ public partial class MainWindow : Window
             _bridge.StatusReceived += (_, message) => Dispatcher.Invoke(() =>
             {
                 RendererStatus.Text = message;
-                if (message.StartsWith("Ready", StringComparison.OrdinalIgnoreCase)) _previewReady = true;
+                if (message.StartsWith("Ready", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool firstReady = !_previewReady;
+                    _previewReady = true;
+                    if (firstReady) SyncRendererState();
+                }
             });
             core.DOMContentLoaded += (_, _) => Dispatcher.Invoke(() =>
             {
                 StartupDiagnostics.Log("Bundled WebView2 preview DOMContentLoaded.");
                 _previewReady = true;
                 RendererStatus.Text = "Local WebGL2 + POM preview loaded";
+                SyncRendererState();
             });
             core.Navigate($"https://{LocalHost}/index.html");
             StartupDiagnostics.Log("Navigation to the bundled local preview was requested.");
@@ -165,6 +248,36 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SyncRendererState()
+    {
+        if (!_previewReady || _bridge is null) return;
+        var palette = ThemeManager.ResolvePalette(_appearanceSettings);
+        _bridge.Send(new PreviewMessage(
+            1,
+            "setTheme",
+            ThemeId: palette.BaseTheme.Id,
+            ViewportBgHex: palette.ViewportBg.ToHex(),
+            AccentHex: palette.Accent.ToHex(),
+            TextHex: palette.Text.ToHex()));
+
+        SendGeometryState();
+        SendReliefState();
+        _bridge.Send(new PreviewMessage(
+            1,
+            "setEnvironment",
+            Mode: _viewModel.PreviewMode,
+            MatCapDataUrl: _activeMatCapDataUrl,
+            HdriDataUrl: _activeHdriDataUrl,
+            EnvRotationDeg: _viewModel.EnvRotationDeg,
+            EnvExposure: _viewModel.EnvExposure,
+            EnvIntensity: _viewModel.EnvIntensity));
+        _bridge.Send(new PreviewMessage(1, "setPreviewMode", Mode: _viewModel.PreviewMode));
+
+        if (_activePbrMaps is not null)
+        {
+            SendGeneratedMapsToPreview(_activePbrMaps);
+        }
+    }
 
     private void CaptureTexture_Click(object sender, RoutedEventArgs e)
     {
@@ -184,7 +297,7 @@ public partial class MainWindow : Window
             SaveProjectMenuItem.IsEnabled = true;
             if (_previewReady && _bridge is not null)
             {
-                string dataUrl = "data:image/png;base64," + Convert.ToBase64String(EncodeBgra32ToPngBytes(_activeBgra!, _srcWidth, _srcHeight));
+                string dataUrl = "data:image/png;base64," + Convert.ToBase64String(MaterialPackageCodec.EncodeBgra32ToPngBytes(_activeBgra!, _srcWidth, _srcHeight));
                 _bridge.Send(new PreviewMessage(1, "loadImage", DataUrl: dataUrl, FileName: _viewModel.SourceName));
             }
             SchedulePbrGeneration();
@@ -210,13 +323,13 @@ public partial class MainWindow : Window
         try
         {
             var fileInfo = new FileInfo(dialog.FileName);
-            const long maxSourceBytes = 32L * 1024 * 1024;
-            if (fileInfo.Length <= 0 || fileInfo.Length > maxSourceBytes)
+            if (fileInfo.Length <= 0 || fileInfo.Length > ImageSignatureValidator.MaxSourceBytes)
                 throw new InvalidDataException("Choose a non-empty image no larger than 32 MiB.");
 
             var bytes = await File.ReadAllBytesAsync(dialog.FileName);
-            var mime = DetectImageMime(bytes)
-                ?? throw new InvalidDataException("The file signature is not a supported PNG, JPEG, WebP, BMP, GIF or TIFF image.");
+            var sig = ImageSignatureValidator.ValidateEncodedBytes(bytes, dialog.FileName);
+            if (!sig.IsValid || sig.MimeType is null)
+                throw new InvalidDataException(sig.Reason);
 
             DecodeBgraForEdit(bytes);
             RefreshEditPreviewBitmap();
@@ -225,7 +338,7 @@ public partial class MainWindow : Window
 
             if (_previewReady && _bridge is not null)
             {
-                var dataUrl = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+                var dataUrl = $"data:{sig.MimeType};base64,{Convert.ToBase64String(bytes)}";
                 _bridge.Send(new PreviewMessage(1, "loadImage", DataUrl: dataUrl, FileName: Path.GetFileName(dialog.FileName)));
             }
             _viewModel.SourceName = Path.GetFileName(dialog.FileName);
@@ -233,7 +346,6 @@ public partial class MainWindow : Window
             _viewModel.Status = "Loaded local image · no upload or network request";
             SaveProjectMenuItem.IsEnabled = true;
             SchedulePbrGeneration();
-            SaveProjectMenuItem.IsEnabled = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
         {
@@ -243,41 +355,16 @@ public partial class MainWindow : Window
 
     private void DecodeBgraForEdit(byte[] bytes)
     {
-        var (buf, w, h) = DecodePngOrImageBytesToBgra32(bytes);
-        _srcWidth = w;
-        _srcHeight = h;
-        _originalBgra = buf;
-        _layerStack = EditLayerStack.Create(buf, _srcWidth, _srcHeight, "Base Texture");
+        var decoded = MaterialPackageCodec.DecodeImageBytesToBgra32(bytes);
+        _srcWidth = decoded.Width;
+        _srcHeight = decoded.Height;
+        _originalBgra = decoded.Bgra;
+        _layerStack = EditLayerStack.Create(decoded.Bgra, _srcWidth, _srcHeight, "Base Texture");
         _activeBgra = _layerStack.FlattenVisible();
         _cloneSourcePoint = null;
         _viewModel.SourceRevision = 1;
         _viewModel.PinOutWidth = _srcWidth;
         _viewModel.PinOutHeight = _srcHeight;
-    }
-
-    private static (byte[] bgra, int width, int height) DecodePngOrImageBytesToBgra32(byte[] bytes)
-    {
-        using var ms = new MemoryStream(bytes);
-        var decoder = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        var frame = decoder.Frames[0];
-        var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-        int w = converted.PixelWidth;
-        int h = converted.PixelHeight;
-        int stride = w * 4;
-        var buf = new byte[h * stride];
-        converted.CopyPixels(buf, stride, 0);
-        return (buf, w, h);
-    }
-
-    private static byte[] EncodeBgra32ToPngBytes(byte[] bgra, int w, int h)
-    {
-        var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
-        wb.WritePixels(new Int32Rect(0, 0, w, h), bgra, w * 4, 0);
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(wb));
-        using var ms = new MemoryStream();
-        enc.Save(ms);
-        return ms.ToArray();
     }
 
     private void PushInitialHistory()
@@ -423,11 +510,17 @@ public partial class MainWindow : Window
 
     private void MirrorEdgeSlider_Changed(object sender, RoutedEventArgs e)
     {
-        if (MirrorSourceInsetLabel is null || MirrorBleedDistanceLabel is null || MirrorOpacityLabel is null || MirrorSoftnessLabel is null) return;
-        MirrorSourceInsetLabel.Text = $"Opposite Source Inset: {(int)MirrorSourceInsetSlider.Value} px";
-        MirrorBleedDistanceLabel.Text = $"Bleed / Fade Distance: {(int)MirrorBleedDistanceSlider.Value} px";
-        MirrorOpacityLabel.Text = $"Mirrored Layer Opacity: {MirrorOpacitySlider.Value:P0}";
-        MirrorSoftnessLabel.Text = $"Bleed Softness: {MirrorSoftnessSlider.Value:F2}";
+        if (!IsInitialized) return;
+        UpdateMirrorEdgeLabels();
+    }
+
+    private void UpdateMirrorEdgeLabels()
+    {
+        if (MirrorSourceInsetSlider is null || MirrorBleedDistanceSlider is null || MirrorOpacitySlider is null || MirrorSoftnessSlider is null) return;
+        if (MirrorSourceInsetLabel is not null) MirrorSourceInsetLabel.Text = $"Opposite Source Inset: {(int)MirrorSourceInsetSlider.Value} px";
+        if (MirrorBleedDistanceLabel is not null) MirrorBleedDistanceLabel.Text = $"Bleed / Fade Distance: {(int)MirrorBleedDistanceSlider.Value} px";
+        if (MirrorOpacityLabel is not null) MirrorOpacityLabel.Text = $"Mirrored Layer Opacity: {MirrorOpacitySlider.Value:P0}";
+        if (MirrorSoftnessLabel is not null) MirrorSoftnessLabel.Text = $"Bleed Softness: {MirrorSoftnessSlider.Value:F2}";
     }
 
     private void ApplyMirroredEdgeBlend_Click(object sender, RoutedEventArgs e)
@@ -478,7 +571,7 @@ public partial class MainWindow : Window
         _activeBgra = _layerStack.FlattenVisible();
         if (_previewReady && _bridge is not null)
         {
-            var png = EncodeBgra32ToPngBytes(_activeBgra, _srcWidth, _srcHeight);
+            var png = MaterialPackageCodec.EncodeBgra32ToPngBytes(_activeBgra, _srcWidth, _srcHeight);
             var url = "data:image/png;base64," + Convert.ToBase64String(png);
             _bridge.Send(new PreviewMessage(1, "loadImage", DataUrl: url, FileName: _viewModel.SourceName));
         }
@@ -501,11 +594,11 @@ public partial class MainWindow : Window
             var layerDtos = new List<EditableLayerDocumentDto>(_layerStack.Layers.Count);
             foreach (var layer in _layerStack.Layers)
             {
-                var pngBytes = EncodeBgra32ToPngBytes(layer.BgraPixels, layer.Width, layer.Height);
+                var pngBytes = MaterialPackageCodec.EncodeBgra32ToPngBytes(layer.BgraPixels, layer.Width, layer.Height);
                 layerDtos.Add(new EditableLayerDocumentDto(
                     layer.Id, layer.Name, layer.Width, layer.Height, layer.Visible, layer.Locked, Convert.ToBase64String(pngBytes)));
             }
-            var origPng = EncodeBgra32ToPngBytes(_originalBgra, _srcWidth, _srcHeight);
+            var origPng = MaterialPackageCodec.EncodeBgra32ToPngBytes(_originalBgra, _srcWidth, _srcHeight);
             var doc = new EditableProjectDocumentDto(
                 "seamless-studio-windows-project",
                 1,
@@ -538,26 +631,23 @@ public partial class MainWindow : Window
         try
         {
             var json = await File.ReadAllTextAsync(dlg.FileName);
-            var doc = EditableProjectDocumentDto.Deserialize(json)
-                ?? throw new InvalidDataException("Invalid project JSON.");
-            if (!string.Equals(doc.Format, "seamless-studio-windows-project", StringComparison.Ordinal))
-                throw new InvalidDataException("Unsupported project format.");
+            var doc = EditableProjectDocumentDto.ParseValidated(json);
 
             var origBytes = Convert.FromBase64String(doc.OriginalPngBase64);
-            var (origBgra, ow, oh) = DecodePngOrImageBytesToBgra32(origBytes);
+            var origDecoded = MaterialPackageCodec.DecodeImageBytesToBgra32(origBytes);
             var layers = new List<EditLayer>(doc.Layers.Count);
             foreach (var l in doc.Layers)
             {
                 var lBytes = Convert.FromBase64String(l.PngBase64);
-                var (lBgra, lw, lh) = DecodePngOrImageBytesToBgra32(lBytes);
-                layers.Add(new EditLayer(l.Id, l.Name, lw, lh, lBgra, l.Visible, l.Locked));
+                var lDecoded = MaterialPackageCodec.DecodeImageBytesToBgra32(lBytes);
+                layers.Add(new EditLayer(l.Id, l.Name, lDecoded.Width, lDecoded.Height, lDecoded.Bgra, l.Visible, l.Locked));
             }
-            _srcWidth = ow;
-            _srcHeight = oh;
-            _originalBgra = origBgra;
-            _layerStack = EditLayerStack.FromSerialized(ow, oh, doc.ActiveLayerId, doc.NextId, layers);
+            _srcWidth = origDecoded.Width;
+            _srcHeight = origDecoded.Height;
+            _originalBgra = origDecoded.Bgra;
+            _layerStack = EditLayerStack.FromSerialized(_srcWidth, _srcHeight, doc.ActiveLayerId, doc.NextId, layers);
             _viewModel.SourceName = doc.SourceName;
-            _viewModel.Dimensions = $"{ow} × {oh} px ({layers.Count} layer(s))";
+            _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px ({layers.Count} layer(s))";
             _viewModel.SourceRevision = Math.Max(1, doc.SourceRevision);
             _cloneSourcePoint = null;
             SaveProjectMenuItem.IsEnabled = true;
@@ -578,13 +668,19 @@ public partial class MainWindow : Window
         if (_activeBgra is null) { _viewModel.Status = "Open an image before exporting."; return; }
         var dlg = new SaveFileDialog { Filter = "PNG Image|*.png", FileName = Path.GetFileNameWithoutExtension(_viewModel.SourceName) + "_edited.png" };
         if (dlg.ShowDialog(this) != true) return;
-        File.WriteAllBytes(dlg.FileName, EncodeBgra32ToPngBytes(_activeBgra, _srcWidth, _srcHeight));
+        File.WriteAllBytes(dlg.FileName, MaterialPackageCodec.EncodeBgra32ToPngBytes(_activeBgra, _srcWidth, _srcHeight));
         _viewModel.Status = "Exported RGBA PNG preserving alpha";
     }
 
     private void EditTool_Changed(object sender, RoutedEventArgs e)
     {
-        if (ToolInspectRadio is null) return;
+        if (!IsInitialized) return;
+        SyncEditToolState();
+    }
+
+    private void SyncEditToolState()
+    {
+        if (ToolInspectRadio is null || ToolEraserRadio is null || ToolCloneRadio is null) return;
         if (ToolEraserRadio.IsChecked == true) _viewModel.ActiveBrushTool = EditCanvasTool.Eraser;
         else if (ToolCloneRadio.IsChecked == true) _viewModel.ActiveBrushTool = EditCanvasTool.CloneStamp;
         else _viewModel.ActiveBrushTool = EditCanvasTool.NavigateOrPins;
@@ -609,6 +705,12 @@ public partial class MainWindow : Window
 
     private void BrushSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (!IsInitialized) return;
+        SyncBrushControlValues();
+    }
+
+    private void SyncBrushControlValues()
+    {
         if (BrushSizeSlider is null || BrushHardnessSlider is null || BrushOpacitySlider is null) return;
         _viewModel.BrushSize = BrushSizeSlider.Value;
         _viewModel.BrushHardness = BrushHardnessSlider.Value;
@@ -620,11 +722,23 @@ public partial class MainWindow : Window
 
     private void BrushOption_Changed(object sender, RoutedEventArgs e)
     {
+        if (!IsInitialized) return;
+        SyncBrushOptions();
+    }
+
+    private void SyncBrushOptions()
+    {
         if (BrushWrapEdgesCheck is null) return;
         _viewModel.BrushWrapEdges = BrushWrapEdgesCheck.IsChecked == true;
     }
 
     private void CloneSampleMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        SyncCloneSampleMode();
+    }
+
+    private void SyncCloneSampleMode()
     {
         if (CloneSampleModeCombo?.SelectedItem is ComboBoxItem item)
         {
@@ -636,7 +750,7 @@ public partial class MainWindow : Window
 
     private void EditLayersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressLayerSelectionEvent || _layerStack is null) return;
+        if (!IsInitialized || _suppressLayerSelectionEvent || _layerStack is null) return;
         if (EditLayersList.SelectedItem is EditLayerItemViewModel item)
         {
             _layerStack.SelectLayer(item.Id);
@@ -758,8 +872,8 @@ public partial class MainWindow : Window
         {
             if (!_viewModel.BrushWrapEdges) return null;
         }
-        u = u - Math.Floor(u);
-        v = v - Math.Floor(v);
+        u -= Math.Floor(u);
+        v -= Math.Floor(v);
         return new PixelPoint(u * _srcWidth, v * _srcHeight);
     }
 
@@ -913,6 +1027,7 @@ public partial class MainWindow : Window
 
     private void EditRepeat_Changed(object sender, RoutedEventArgs e)
     {
+        if (!IsInitialized || EditRepeatHCheck is null || EditRepeatVCheck is null) return;
         _viewModel.EditRepeatH = EditRepeatHCheck.IsChecked == true;
         _viewModel.EditRepeatV = EditRepeatVCheck.IsChecked == true;
         RefreshEditPreviewBitmap();
@@ -920,7 +1035,13 @@ public partial class MainWindow : Window
 
     private void EditBackdrop_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (EditBackdropCombo.SelectedItem is not ComboBoxItem item || EditPreviewHost is null) return;
+        if (!IsInitialized) return;
+        ApplyEditBackdropSelection();
+    }
+
+    private void ApplyEditBackdropSelection()
+    {
+        if (EditBackdropCombo?.SelectedItem is not ComboBoxItem item || EditPreviewHost is null) return;
         var mode = item.Tag?.ToString() ?? "checker";
         _viewModel.EditBackdrop = mode;
         EditPreviewHost.Background = mode switch
@@ -945,7 +1066,7 @@ public partial class MainWindow : Window
 
     private void TogglePins_Changed(object sender, RoutedEventArgs e)
     {
-        if (PinCanvas is null) return;
+        if (!IsInitialized || PinCanvas is null || TogglePinsCheck is null) return;
         PinCanvas.Visibility = TogglePinsCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         UpdatePinVisuals();
     }
@@ -1033,9 +1154,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { _viewModel.Status = "Rectification failed: " + ex.Message; }
     }
 
-    private void PomControl_Changed(object sender, RoutedEventArgs e) => SendReliefState();
-    private void PomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => SendReliefState();
-    private void PomQuality_SelectionChanged(object sender, SelectionChangedEventArgs e) => SendReliefState();
+    private void PomControl_Changed(object sender, RoutedEventArgs e) { if (IsInitialized) SendReliefState(); }
+    private void PomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) { if (IsInitialized) SendReliefState(); }
+    private void PomQuality_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (IsInitialized) SendReliefState(); }
 
     private void SendReliefState()
     {
@@ -1063,8 +1184,10 @@ public partial class MainWindow : Window
         _viewModel.Projection = _viewModel.Projection == "perspective" ? "orthographic" : "perspective";
         SendGeometryState();
     }
+
     private void PbrUvTiling_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!IsInitialized || PbrUvTilingCombo is null) return;
         if (PbrUvTilingCombo.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int t))
         {
             _viewModel.PbrUvTiling = t;
@@ -1084,25 +1207,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private static string? DetectImageMime(ReadOnlySpan<byte> data)
-    {
-        if (data.Length >= 8 && data[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
-            return "image/png";
-        if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
-            return "image/jpeg";
-        if (data.Length >= 12 &&
-            data[..4].SequenceEqual("RIFF"u8) && data.Slice(8, 4).SequenceEqual("WEBP"u8))
-            return "image/webp";
-        if (data.Length >= 2 && data[0] == (byte)'B' && data[1] == (byte)'M')
-            return "image/bmp";
-        if (data.Length >= 6 && data[..4].SequenceEqual("GIF8"u8))
-            return "image/gif";
-        if (data.Length >= 4 && ((data[0] == 'I' && data[1] == 'I' && data[2] == 42 && data[3] == 0) ||
-            (data[0] == 'M' && data[1] == 'M' && data[2] == 0 && data[3] == 42)))
-            return "image/tiff";
-        return null;
-    }
-
     private void StudioMode_Click(object sender, RoutedEventArgs e) => SetPreviewMode("studio");
     private void MatCapMode_Click(object sender, RoutedEventArgs e) => SetPreviewMode("matcap");
     private void HdriMode_Click(object sender, RoutedEventArgs e) => SetPreviewMode("hdri");
@@ -1112,19 +1216,201 @@ public partial class MainWindow : Window
         _viewModel.PreviewMode = mode;
         if (_previewReady && _bridge is not null)
             _bridge.Send(new PreviewMessage(1, "setPreviewMode", Mode: mode));
+        UpdateEnvironmentStatusText();
         _viewModel.Status = mode switch
         {
-            "matcap" => "MatCap preview mode · view-space normal approximation",
-            "hdri" => "Environment preview mode · unprefiltered preview",
-            _ => "Studio lighting preview selected"
+            "matcap" => _viewModel.HasMatCap
+                ? $"MatCap mode active · {_viewModel.MatCapName}"
+                : "MatCap mode selected (no MatCap loaded · Studio lighting fallback active)",
+            "hdri" => _viewModel.HasHdri
+                ? $"HDRI prefiltered reflection active · {_viewModel.HdriName}"
+                : "HDRI mode selected (no HDRI loaded · Studio lighting fallback active)",
+            _ => "Studio 3-point lighting preview selected"
         };
     }
 
+    private async void LoadMatCap_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Load local MatCap sphere texture",
+            Filter = "Supported images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
 
-    private void PbrParameter_Changed(object sender, RoutedEventArgs e) => SchedulePbrGeneration();
+        try
+        {
+            var fileInfo = new FileInfo(dialog.FileName);
+            if (fileInfo.Length <= 0 || fileInfo.Length > ImageSignatureValidator.MaxSourceBytes)
+                throw new InvalidDataException("MatCap image must be non-empty and no larger than 32 MiB.");
+
+            byte[] bytes = await File.ReadAllBytesAsync(dialog.FileName);
+            var sig = ImageSignatureValidator.ValidateEncodedBytes(bytes, dialog.FileName);
+            if (!sig.IsValid || sig.MimeType is null)
+                throw new InvalidDataException(sig.Reason);
+
+            var decoded = MaterialPackageCodec.DecodeImageBytesToBgra32(bytes);
+            _activeMatCapDataUrl = $"data:{sig.MimeType};base64,{Convert.ToBase64String(bytes)}";
+            _viewModel.HasMatCap = true;
+            _viewModel.MatCapName = $"{Path.GetFileName(dialog.FileName)} ({decoded.Width}×{decoded.Height})";
+            if (ClearMatCapButton is not null) ClearMatCapButton.IsEnabled = true;
+
+            _viewModel.PreviewMode = "matcap";
+            if (_previewReady && _bridge is not null)
+            {
+                _bridge.Send(new PreviewMessage(
+                    1,
+                    "setEnvironment",
+                    Mode: "matcap",
+                    MatCapDataUrl: _activeMatCapDataUrl,
+                    EnvRotationDeg: _viewModel.EnvRotationDeg,
+                    EnvExposure: _viewModel.EnvExposure,
+                    EnvIntensity: _viewModel.EnvIntensity));
+                _bridge.Send(new PreviewMessage(1, "setPreviewMode", Mode: "matcap"));
+            }
+
+            UpdateEnvironmentStatusText();
+            _viewModel.Status = $"Loaded local MatCap asset · {_viewModel.MatCapName}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
+        {
+            _viewModel.Status = "Could not load MatCap: " + ex.Message;
+        }
+    }
+
+    private void ClearMatCap_Click(object sender, RoutedEventArgs e)
+    {
+        _activeMatCapDataUrl = null;
+        _viewModel.HasMatCap = false;
+        _viewModel.MatCapName = "None loaded (Studio fallback active)";
+        if (ClearMatCapButton is not null) ClearMatCapButton.IsEnabled = false;
+        if (_previewReady && _bridge is not null)
+        {
+            _bridge.Send(new PreviewMessage(1, "setEnvironment", ClearMatCap: true));
+        }
+        UpdateEnvironmentStatusText();
+        _viewModel.Status = "Cleared MatCap texture · Studio lighting fallback restored";
+    }
+
+    private async void LoadHdri_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Load local equirectangular environment image (HDRI / LDR 2:1 panorama)",
+            Filter = "Supported images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            var fileInfo = new FileInfo(dialog.FileName);
+            if (fileInfo.Length <= 0 || fileInfo.Length > ImageSignatureValidator.MaxSourceBytes)
+                throw new InvalidDataException("Environment image must be non-empty and no larger than 32 MiB.");
+
+            byte[] bytes = await File.ReadAllBytesAsync(dialog.FileName);
+            var sig = ImageSignatureValidator.ValidateEncodedBytes(bytes, dialog.FileName);
+            if (!sig.IsValid || sig.MimeType is null)
+                throw new InvalidDataException(sig.Reason);
+
+            var decoded = MaterialPackageCodec.DecodeImageBytesToBgra32(bytes);
+            _activeHdriDataUrl = $"data:{sig.MimeType};base64,{Convert.ToBase64String(bytes)}";
+            _viewModel.HasHdri = true;
+            _viewModel.HdriName = $"{Path.GetFileName(dialog.FileName)} ({decoded.Width}×{decoded.Height})";
+            if (ClearHdriButton is not null) ClearHdriButton.IsEnabled = true;
+
+            _viewModel.PreviewMode = "hdri";
+            if (_previewReady && _bridge is not null)
+            {
+                _bridge.Send(new PreviewMessage(
+                    1,
+                    "setEnvironment",
+                    Mode: "hdri",
+                    HdriDataUrl: _activeHdriDataUrl,
+                    EnvRotationDeg: _viewModel.EnvRotationDeg,
+                    EnvExposure: _viewModel.EnvExposure,
+                    EnvIntensity: _viewModel.EnvIntensity));
+                _bridge.Send(new PreviewMessage(1, "setPreviewMode", Mode: "hdri"));
+            }
+
+            UpdateEnvironmentStatusText();
+            _viewModel.Status = $"Loaded local equirectangular environment · prefiltering roughness mip chain";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
+        {
+            _viewModel.Status = "Could not load environment image: " + ex.Message;
+        }
+    }
+
+    private void ClearHdri_Click(object sender, RoutedEventArgs e)
+    {
+        _activeHdriDataUrl = null;
+        _viewModel.HasHdri = false;
+        _viewModel.HdriName = "None loaded (Studio fallback active)";
+        if (ClearHdriButton is not null) ClearHdriButton.IsEnabled = false;
+        if (_previewReady && _bridge is not null)
+        {
+            _bridge.Send(new PreviewMessage(1, "setEnvironment", ClearHdri: true));
+        }
+        UpdateEnvironmentStatusText();
+        _viewModel.Status = "Cleared environment image · Studio lighting fallback restored";
+    }
+
+    private void EnvSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsInitialized) return;
+        SyncEnvironmentSliderLabels();
+        if (_previewReady && _bridge is not null)
+        {
+            _bridge.Send(new PreviewMessage(
+                1,
+                "setEnvironment",
+                EnvRotationDeg: _viewModel.EnvRotationDeg,
+                EnvExposure: _viewModel.EnvExposure,
+                EnvIntensity: _viewModel.EnvIntensity));
+        }
+    }
+
+    private void SyncEnvironmentSliderLabels()
+    {
+        if (EnvRotationSlider is null || EnvExposureSlider is null || EnvIntensitySlider is null) return;
+        _viewModel.EnvRotationDeg = EnvRotationSlider.Value;
+        _viewModel.EnvExposure = EnvExposureSlider.Value;
+        _viewModel.EnvIntensity = EnvIntensitySlider.Value;
+        if (EnvRotationLabel is not null) EnvRotationLabel.Text = $"Rot: {_viewModel.EnvRotationDeg:0}°";
+        if (EnvExposureLabel is not null) EnvExposureLabel.Text = $"Exp: {_viewModel.EnvExposure:0.00}";
+        if (EnvIntensityLabel is not null) EnvIntensityLabel.Text = $"Int: {_viewModel.EnvIntensity:0.00}";
+    }
+
+    private void UpdateEnvironmentStatusText()
+    {
+        if (EnvAssetStatusText is null) return;
+        EnvAssetStatusText.Text = _viewModel.PreviewMode switch
+        {
+            "matcap" => _viewModel.HasMatCap
+                ? $"Active MatCap: {_viewModel.MatCapName}"
+                : "MatCap selected · no MatCap image loaded yet (using Studio fallback).",
+            "hdri" => _viewModel.HasHdri
+                ? $"Active HDRI (roughness-prefiltered): {_viewModel.HdriName}"
+                : "HDRI selected · no equirectangular image loaded yet (using Studio fallback).",
+            _ => (_viewModel.HasMatCap || _viewModel.HasHdri)
+                ? $"Studio lighting active · MatCap: {(_viewModel.HasMatCap ? _viewModel.MatCapName : "None")} · HDRI: {(_viewModel.HasHdri ? _viewModel.HdriName : "None")}"
+                : "Studio 3-point lighting · no custom MatCap or HDRI loaded."
+        };
+    }
+
+    private void PbrParameter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        SchedulePbrGeneration();
+    }
 
     private void PbrParameter_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!IsInitialized) return;
         if (e.Source is ComboBox) SchedulePbrGeneration();
     }
 
@@ -1254,7 +1540,7 @@ public partial class MainWindow : Window
     private static string PngDataUrl(byte[] source, int width, int height)
     {
         var resized = ResizePreviewMap(source, width, height);
-        return "data:image/png;base64," + Convert.ToBase64String(EncodeBgra32ToPngBytes(resized.pixels, resized.width, resized.height));
+        return "data:image/png;base64," + Convert.ToBase64String(MaterialPackageCodec.EncodeBgra32ToPngBytes(resized.pixels, resized.width, resized.height));
     }
 
     private void SendGeneratedMapsToPreview(PbrMapSet maps)
@@ -1268,50 +1554,6 @@ public partial class MainWindow : Window
             RoughnessDataUrl: PngDataUrl(maps.Roughness, maps.Width, maps.Height),
             MetallicDataUrl: PngDataUrl(maps.Metallic, maps.Width, maps.Height)));
     }
-
-    private static void AddZipEntry(ZipArchive archive, string name, byte[] bytes)
-    {
-        var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
-        using var stream = entry.Open();
-        stream.Write(bytes, 0, bytes.Length);
-    }
-
-    private static object BuildCanonicalPbrSettings(PbrGenerationSettings s) => new
-    {
-        albedo = new
-        {
-            hueShift = s.HueShift, saturation = s.Saturation, lightness = s.Lightness,
-            inputBlack = s.InputBlack, inputWhite = s.InputWhite, gamma = s.Gamma,
-            outputBlack = s.OutputBlack, outputWhite = s.OutputWhite
-        },
-        normal = new
-        {
-            strength = s.NormalStrength, fineDetail = s.NormalDetail, smoothing = s.NormalSmoothing,
-            contrast = s.NormalContrast, invertGreen = s.InvertNormalGreen,
-            convention = s.DirectXNormal ? "DIRECTX" : "OPENGL",
-            @operator = s.UseSobel ? "SOBEL" : "SCHARR"
-        },
-        height = new
-        {
-            heightScale = s.HeightScale, midpoint = s.HeightMidpoint, contrast = s.HeightContrast,
-            brightness = s.HeightBrightness, blackLevel = s.HeightBlackLevel,
-            whiteLevel = s.HeightWhiteLevel, fineDetail = s.HeightDetail,
-            smoothing = s.HeightSmoothing, invertHeight = s.InvertHeight
-        },
-        roughness = new
-        {
-            baseRoughness = s.BaseRoughness, contrast = s.RoughnessContrast,
-            fineVariation = s.RoughnessFineVariation, largeVariation = s.RoughnessLargeVariation,
-            highlightBehavior = s.HighlightBehavior, smoothing = s.RoughnessSmoothing,
-            invert = s.InvertRoughness
-        },
-        metallic = new
-        {
-            metallicAmount = s.MetallicAmount, maskStrength = s.MetallicMaskStrength,
-            threshold = s.MetallicThreshold, contrast = s.MetallicContrast,
-            variation = s.MetallicVariation
-        }
-    };
 
     private async void ExportPbrMaterial_Click(object sender, RoutedEventArgs e)
     {
@@ -1331,57 +1573,30 @@ public partial class MainWindow : Window
         try
         {
             var maps = _activePbrMaps;
-            var files = new Dictionary<string, byte[]>
-            {
-                ["baseColor"] = EncodeBgra32ToPngBytes(maps.BaseColor, maps.Width, maps.Height),
-                ["normal"] = EncodeBgra32ToPngBytes(maps.Normal, maps.Width, maps.Height),
-                ["height"] = EncodeBgra32ToPngBytes(maps.HeightMap, maps.Width, maps.Height),
-                ["roughness"] = EncodeBgra32ToPngBytes(maps.Roughness, maps.Width, maps.Height),
-                ["metallic"] = EncodeBgra32ToPngBytes(maps.Metallic, maps.Width, maps.Height)
-            };
-            byte[]? originalSourcePng = _originalBgra is not null
-                ? EncodeBgra32ToPngBytes(_originalBgra, _srcWidth, _srcHeight)
-                : null;
-            var descriptors = new Dictionary<string, object>();
-            foreach (var item in files)
-            {
-                string relative = "textures/" + (item.Key == "baseColor" ? "basecolor" : item.Key) + ".png";
-                descriptors[item.Key] = new
-                {
-                    path = relative, width = maps.Width, height = maps.Height,
-                    bitDepth = 8, pixelFormat = "RGBA8",
-                    colorSpace = item.Key == "baseColor" ? "sRGB" : "Non-Color",
-                    normalConvention = item.Key == "normal" ? (ReadPbrSettings().DirectXNormal ? "directx" : "opengl") : null,
-                    wrapMode = "repeat", sourceRevision = _viewModel.SourceRevision,
-                    heightScale = item.Key == "height" ? ReadPbrSettings().HeightScale : (double?)null,
-                    heightMidpoint = item.Key == "height" ? ReadPbrSettings().HeightMidpoint : (double?)null,
-                    sha256 = Convert.ToHexString(SHA256.HashData(item.Value)).ToLowerInvariant()
-                };
-            }
-            var manifest = new
-            {
-                format = "seamless-studio-material",
-                formatVersion = new { major = 1, minor = 0 },
-                application = new { name = "Seamless Studio", version = "1.0.0", platform = "windows" },
-                material = new { name = Path.GetFileNameWithoutExtension(dialog.FileName), createdAt = DateTimeOffset.UtcNow.ToString("O"), notes = "Generated by PBR-WINDOWS" },
-                source = new { width = _srcWidth, height = _srcHeight, originalPath = originalSourcePng is null ? null : "source/original.png", sourceRevision = _viewModel.SourceRevision },
-                seamless = new { algorithm = "mirror-opposite-edges", version = 1, @params = new { seamAlgorithm = "MIRRORED_OPPOSITE_EDGES", mirrorSourceOffsetPx = (int)MirrorSourceInsetSlider.Value, mirrorBlendDistancePx = (int)MirrorBleedDistanceSlider.Value, mirrorOpacity = MirrorOpacitySlider.Value, blendSoftness = MirrorSoftnessSlider.Value } },
-                maps = descriptors,
-                pbrSettings = BuildCanonicalPbrSettings(ReadPbrSettings()),
-                preview = new { geometry = _viewModel.Geometry, projection = _viewModel.Projection },
-                environment = new { mode = _viewModel.PreviewMode },
-                portability = new { relativePathsOnly = true }
-            };
-            byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, new JsonSerializerOptions { WriteIndented = true });
-            using (var file = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: false))
-            {
-                AddZipEntry(archive, "manifest.json", manifestBytes);
-                foreach (var item in files)
-                    AddZipEntry(archive, "textures/" + (item.Key == "baseColor" ? "basecolor" : item.Key) + ".png", item.Value);
-                if (originalSourcePng is not null)
-                    AddZipEntry(archive, "source/original.png", originalSourcePng);
-            }
+            var settings = ReadPbrSettings();
+            var metadata = new MaterialPackageMetadata(
+                MaterialName: Path.GetFileNameWithoutExtension(dialog.FileName),
+                SourceRevision: _viewModel.SourceRevision,
+                MirrorSourceOffsetPx: (int)MirrorSourceInsetSlider.Value,
+                MirrorBlendDistancePx: (int)MirrorBleedDistanceSlider.Value,
+                MirrorOpacity: MirrorOpacitySlider.Value,
+                MirrorSoftness: MirrorSoftnessSlider.Value,
+                Geometry: _viewModel.Geometry,
+                Projection: _viewModel.Projection,
+                PreviewMode: _viewModel.PreviewMode,
+                EnvRotationDeg: _viewModel.EnvRotationDeg,
+                EnvExposure: _viewModel.EnvExposure,
+                EnvIntensity: _viewModel.EnvIntensity);
+
+            MaterialPackageCodec.WriteCanonicalPackage(
+                dialog.FileName,
+                maps,
+                settings,
+                metadata,
+                _originalBgra,
+                _srcWidth,
+                _srcHeight);
+
             _viewModel.Status = $"Exported canonical five-map material package · {new FileInfo(dialog.FileName).Length / 1024:N0} KiB";
         }
         catch (Exception ex) { _viewModel.Status = "Material export failed: " + ex.Message; }
@@ -1398,10 +1613,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            var info = new FileInfo(dialog.FileName);
-            if (info.Length <= 0 || info.Length > 256L * 1024 * 1024)
-                throw new InvalidDataException("Material archive must be non-empty and no larger than 256 MiB.");
-            PbrMapSet imported = await Task.Run(() => ReadMaterialArchive(dialog.FileName));
+            PbrMapSet imported = await Task.Run(() => MaterialPackageCodec.ReadMaterialArchive(dialog.FileName));
             _activePbrMaps = imported;
             byte[] importSource = imported.OriginalSource ?? imported.BaseColor;
             _srcWidth = imported.OriginalSourceWidth > 0 ? imported.OriginalSourceWidth : imported.Width;
@@ -1412,8 +1624,11 @@ public partial class MainWindow : Window
             _viewModel.SourceName = Path.GetFileName(dialog.FileName);
             _viewModel.Dimensions = $"{_srcWidth} × {_srcHeight} px source · {imported.Width} × {imported.Height} px PBR maps";
             SaveProjectMenuItem.IsEnabled = true;
-            RefreshEditPreviewBitmap(); RefreshLayerListUi(); PushInitialHistory();
-            ShowSelectedMapPreview(); SendGeneratedMapsToPreview(imported);
+            RefreshEditPreviewBitmap();
+            RefreshLayerListUi();
+            PushInitialHistory();
+            ShowSelectedMapPreview();
+            SendGeneratedMapsToPreview(imported);
             _viewModel.Status = imported.OriginalSource is null
                 ? "Imported five-map material package. No embedded original was present; source editing starts from Base Color."
                 : "Imported five-map material package with preserved original source and independent Base Color.";
@@ -1421,119 +1636,22 @@ public partial class MainWindow : Window
         catch (Exception ex) { _viewModel.Status = "Material import failed: " + ex.Message; }
     }
 
-    private static PbrMapSet ReadMaterialArchive(string path)
-    {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: false);
-        if (archive.Entries.Count is < 1 or > 64) throw new InvalidDataException("Archive entry count is outside safe limits.");
-        long expanded = 0;
-        var normalized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in archive.Entries)
-        {
-            string name = entry.FullName.Replace('\\', '/');
-            if (name.StartsWith('/') || name.Contains(':') || name.Split('/').Any(part => part == ".." || part == "."))
-                throw new InvalidDataException("Archive contains an unsafe path.");
-            if (!normalized.Add(name)) throw new InvalidDataException("Archive contains duplicate normalized paths.");
-            expanded += entry.Length;
-            if (entry.Length > 64L * 1024 * 1024 || expanded > 256L * 1024 * 1024)
-                throw new InvalidDataException("Archive exceeds the expanded size limit.");
-        }
-        var manifestEntry = archive.GetEntry("manifest.json")
-            ?? throw new InvalidDataException("Canonical manifest.json is missing.");
-        if (manifestEntry.Length > 2L * 1024 * 1024) throw new InvalidDataException("Manifest is too large.");
-        using var manifestStream = manifestEntry.Open();
-        using var document = JsonDocument.Parse(manifestStream);
-        var root = document.RootElement;
-        if (root.GetProperty("format").GetString() != "seamless-studio-material")
-            throw new InvalidDataException("Unsupported material package format.");
-        int major = root.GetProperty("formatVersion").GetProperty("major").GetInt32();
-        if (major != 1) throw new InvalidDataException("Unsupported material package major version.");
-        var mapContainer = root.GetProperty("maps");
-        byte[] ReadMap(string semantic, string legacyName)
-        {
-            string? relative = null, expectedHash = null;
-            if (mapContainer.TryGetProperty(semantic, out var descriptor))
-            {
-                relative = descriptor.GetProperty("path").GetString();
-                if (descriptor.TryGetProperty("sha256", out var hash)) expectedHash = hash.GetString();
-            }
-            relative ??= legacyName;
-            if (relative.Contains("..") || relative.StartsWith('/') || relative.Contains(':') || relative.Contains('\\'))
-                throw new InvalidDataException("Manifest contains an unsafe map path.");
-            var entry = archive.GetEntry(relative) ?? throw new InvalidDataException($"Missing {semantic} texture: {relative}");
-            if (entry.Length <= 0 || entry.Length > 64L * 1024 * 1024) throw new InvalidDataException($"Invalid {semantic} map size.");
-            using var stream = entry.Open();
-            using var ms = new MemoryStream();
-            stream.CopyTo(ms);
-            byte[] bytes = ms.ToArray();
-            if (expectedHash is not null &&
-                !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expectedHash), SHA256.HashData(bytes)))
-                throw new InvalidDataException($"SHA-256 mismatch for {semantic} map.");
-            return bytes;
-        }
-        var baseColor = DecodePngOrImageBytesToBgra32(ReadMap("baseColor", "Albedo.png"));
-        var normal = DecodePngOrImageBytesToBgra32(ReadMap("normal", "Normal.png"));
-        var height = DecodePngOrImageBytesToBgra32(ReadMap("height", "Displacement.png"));
-        var rough = DecodePngOrImageBytesToBgra32(ReadMap("roughness", "Roughness.png"));
-        var metal = DecodePngOrImageBytesToBgra32(ReadMap("metallic", "Metallic.png"));
-        foreach (var m in new[] { normal, height, rough, metal })
-            if (m.width != baseColor.width || m.height != baseColor.height)
-                throw new InvalidDataException("Material map dimensions do not match; automatic stretching is not allowed.");
-        string convention = "OpenGL (+Y)";
-        if (mapContainer.TryGetProperty("normal", out var nd) && nd.TryGetProperty("normalConvention", out var nc))
-        {
-            string? encodedConvention = nc.GetString();
-            convention = string.Equals(encodedConvention, "directx", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(encodedConvention, "DirectX (-Y)", StringComparison.OrdinalIgnoreCase)
-                ? "DirectX (-Y)" : "OpenGL (+Y)";
-        }
-
-        byte[]? originalSource = null;
-        int originalWidth = 0, originalHeight = 0;
-        if (root.TryGetProperty("source", out var sourceMetadata) &&
-            sourceMetadata.TryGetProperty("originalPath", out var originalPathElement) &&
-            originalPathElement.ValueKind == JsonValueKind.String)
-        {
-            string originalPath = originalPathElement.GetString() ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(originalPath))
-            {
-                if (originalPath.Contains("..") || originalPath.StartsWith('/') ||
-                    originalPath.Contains(':') || originalPath.Contains('\\'))
-                    throw new InvalidDataException("Manifest contains an unsafe original-source path.");
-                var originalEntry = archive.GetEntry(originalPath)
-                    ?? throw new InvalidDataException("The manifest references a missing original source.");
-                if (originalEntry.Length <= 0 || originalEntry.Length > 64L * 1024 * 1024)
-                    throw new InvalidDataException("Original source exceeds the 64 MiB limit.");
-                using var originalStream = originalEntry.Open();
-                using var originalMemory = new MemoryStream();
-                originalStream.CopyTo(originalMemory);
-                var decodedOriginal = DecodePngOrImageBytesToBgra32(originalMemory.ToArray());
-                originalSource = decodedOriginal.bgra;
-                originalWidth = decodedOriginal.width;
-                originalHeight = decodedOriginal.height;
-                if (sourceMetadata.TryGetProperty("width", out var sw) &&
-                    sourceMetadata.TryGetProperty("height", out var sh) &&
-                    (sw.GetInt32() != originalWidth || sh.GetInt32() != originalHeight))
-                    throw new InvalidDataException("Original source dimensions do not match the manifest.");
-            }
-        }
-
-        return new PbrMapSet(baseColor.width, baseColor.height, baseColor.bgra, normal.bgra,
-            height.bgra, rough.bgra, metal.bgra, convention, originalSource, originalWidth, originalHeight);
-    }
-
     private void ChannelTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (e.Source != ChannelTabs || ChannelTabs.SelectedItem is not TabItem tab) return;
+        if (!IsInitialized || e.Source != ChannelTabs || ChannelTabs.SelectedItem is not TabItem tab) return;
         _viewModel.Channel = tab.Header?.ToString() ?? "Base Color";
         ShowSelectedMapPreview();
     }
 
     private void Appearance_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show(this,
-            "Theme presets and appearance skin remain isolated per PBR-WINDOWS UI guide.",
-            "Appearance", MessageBoxButton.OK, MessageBoxImage.Information);
+        var win = new AppearanceWindow(_appearanceSettings, ApplyAppearance) { Owner = this };
+        if (win.ShowDialog() == true)
+        {
+            ApplyAppearance(win.ResultingSettings);
+            var preset = ThemeManager.GetPreset(win.ResultingSettings.ThemeId);
+            _viewModel.Status = $"Theme updated to {preset.DisplayName} (PBR maps preserved without regeneration)";
+        }
     }
 
     private void About_Click(object sender, RoutedEventArgs e)

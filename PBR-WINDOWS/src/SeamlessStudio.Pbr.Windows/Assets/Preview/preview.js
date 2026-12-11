@@ -2,12 +2,15 @@
   "use strict";
   const canvas = document.getElementById("preview");
   const status = document.getElementById("status");
-  let gl = null, program = null, baseTex = null, heightTex = null, normalTex = null, roughnessTex = null, metallicTex = null;
+  let gl = null, program = null;
+  let baseTex = null, heightTex = null, normalTex = null, roughnessTex = null, metallicTex = null;
+  let matcapTex = null, hdriTex = null;
+  let hasMatcap = false, hasHdri = false, hdriMaxMip = 0;
   let mode = "studio", geometry = "sphere", projection = "perspective";
   let yaw = 0.35, pitch = 0.2, distance = 3.1, fov = 50, uvTiling = 1;
   let reliefEnabled = true, reliefDepth = 0.65, reliefMidpoint = 0.5, reliefQuality = "medium";
-  let workspace = "pbr", repeatH = false, repeatV = false, tileCountX = 3, tileCountY = 3, backdrop = "checker";
-  let sourceImage = null;
+  let envRotationDeg = 0, envExposure = 1.0, envIntensity = 1.0;
+  let clearColorRgb = [0.07, 0.09, 0.12];
 
   const vsrc = `#version 300 es
   precision highp float;
@@ -51,7 +54,15 @@
   uniform sampler2D normalTex;
   uniform sampler2D roughnessTex;
   uniform sampler2D metallicTex;
+  uniform sampler2D matcapTex;
+  uniform sampler2D hdriTex;
   uniform int mode;
+  uniform int hasMatcap;
+  uniform int hasHdri;
+  uniform float hdriMaxMip;
+  uniform float envRotationRad;
+  uniform float envExposure;
+  uniform float envIntensity;
   uniform vec3 cameraPos;
   uniform float uvTiling;
   uniform float reliefDepth;
@@ -86,8 +97,61 @@
     return mix(tc, prevTc, weight);
   }
 
+  vec3 rotateY(vec3 v, float rad) {
+    float c = cos(rad);
+    float s = sin(rad);
+    return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+  }
+
   vec2 envUv(vec3 d) {
     return vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159265 + 0.5);
+  }
+
+  vec3 acesToneMap(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3(0.0), vec3(1.0));
+  }
+
+  vec3 evaluateStudioDirect(vec3 N, vec3 V, vec3 base, float roughness, float metallic) {
+    vec3 L1 = normalize(vec3(-0.45, 0.72, 0.9));
+    vec3 L2 = normalize(vec3(0.85, 0.25, -0.45));
+    vec3 L3 = normalize(vec3(0.0, -0.6, 0.75));
+    vec3 lights[3] = vec3[3](L1, L2, L3);
+    vec3 rads[3] = vec3[3](
+      vec3(3.0, 2.85, 2.65),
+      vec3(1.15, 1.28, 1.45),
+      vec3(0.55, 0.62, 0.72)
+    );
+
+    float nDotV = max(dot(N, V), 0.001);
+    float alpha = roughness * roughness;
+    float alpha2 = alpha * alpha;
+    float k = (roughness + 1.0);
+    k = (k * k) * 0.125;
+    float Gv = nDotV / (nDotV * (1.0 - k) + k);
+    vec3 F0 = mix(vec3(0.04), base, metallic);
+    vec3 sum = vec3(0.0);
+
+    for (int i = 0; i < 3; i++) {
+      vec3 L = lights[i];
+      vec3 H = normalize(V + L);
+      float nDotL = max(dot(N, L), 0.0);
+      float nDotH = max(dot(N, H), 0.0);
+      float vDotH = max(dot(V, H), 0.0);
+      float denom = nDotH * nDotH * (alpha2 - 1.0) + 1.0;
+      float D = alpha2 / max(3.14159265 * denom * denom, 0.0001);
+      float Gl = nDotL / (nDotL * (1.0 - k) + k);
+      vec3 F = F0 + (1.0 - F0) * pow(1.0 - vDotH, 5.0);
+      vec3 spec = (D * Gv * Gl * F) / max(4.0 * nDotV * nDotL, 0.001);
+      vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+      sum += (kD * base / 3.14159265 + spec) * rads[i] * nDotL;
+    }
+    vec3 ambient = base * (0.12 + 0.08 * (1.0 - roughness)) * (1.0 - metallic);
+    return ambient + sum;
   }
 
   void main() {
@@ -101,44 +165,39 @@
     vec3 base = pow(baseSample.rgb, vec3(2.2));
     vec3 mapN = texture(normalTex, uv).xyz * 2.0 - 1.0;
     vec3 N = normalize(TBN * mapN);
-
-    if (mode == 1) {
-      vec3 vN = normalize(vViewNormal + (N - gN) * 0.6);
-      vec2 mUv = clamp(vN.xy * 0.49 + 0.5, vec2(0.002), vec2(0.998));
-      outColor = vec4(texture(baseTex, mUv).rgb, baseSample.a);
-      return;
-    }
-    if (mode == 2) {
-      vec3 R = reflect(-V, N);
-      outColor = vec4(texture(baseTex, envUv(R)).rgb, baseSample.a);
-      return;
-    }
     float roughness = clamp(texture(roughnessTex, uv).r, 0.045, 1.0);
     float metallic = clamp(texture(metallicTex, uv).r, 0.0, 1.0);
-    vec3 L = normalize(vec3(-0.45, 0.72, 0.9));
-    vec3 H = normalize(V + L);
-    float nDotL = max(dot(N, L), 0.0);
-    float nDotV = max(dot(N, V), 0.001);
-    float nDotH = max(dot(N, H), 0.0);
-    float vDotH = max(dot(V, H), 0.0);
-    float alpha = roughness * roughness;
-    float alpha2 = alpha * alpha;
-    float denom = nDotH * nDotH * (alpha2 - 1.0) + 1.0;
-    float D = alpha2 / max(3.14159265 * denom * denom, 0.0001);
-    float k = (roughness + 1.0);
-    k = (k * k) * 0.125;
-    float Gv = nDotV / (nDotV * (1.0 - k) + k);
-    float Gl = nDotL / (nDotL * (1.0 - k) + k);
-    vec3 F0 = mix(vec3(0.04), base, metallic);
-    vec3 F = F0 + (1.0 - F0) * pow(1.0 - vDotH, 5.0);
-    vec3 specular = (D * Gv * Gl * F) / max(4.0 * nDotV * nDotL, 0.001);
-    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
-    vec3 radiance = vec3(3.0, 2.85, 2.65);
-    vec3 direct = (kD * base / 3.14159265 + specular) * radiance * nDotL;
-    vec3 ambient = base * (0.12 + 0.08 * (1.0 - roughness)) * (1.0 - metallic);
-    vec3 color = ambient + direct;
-    color = color / (color + vec3(1.0));
-    outColor = vec4(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)), baseSample.a);
+
+    vec3 color;
+    if (mode == 1 && hasMatcap == 1) {
+      vec3 vN = normalize(vViewNormal + (N - gN) * 0.72);
+      vec2 mUv = clamp(vN.xy * 0.48 + 0.5, vec2(0.002), vec2(0.998));
+      vec3 matcapLinear = pow(texture(matcapTex, mUv).rgb, vec3(2.2));
+      vec3 tintedMatcap = mix(matcapLinear * base * 1.45, matcapLinear, 0.35 + 0.55 * metallic);
+      color = tintedMatcap * envExposure * envIntensity;
+    } else if (mode == 2 && hasHdri == 1) {
+      vec3 rotN = rotateY(N, envRotationRad);
+      vec3 R = reflect(-V, N);
+      vec3 rotR = rotateY(R, envRotationRad);
+      float nDotV = max(dot(N, V), 0.001);
+
+      vec3 diffuseEnv = pow(textureLod(hdriTex, envUv(rotN), hdriMaxMip).rgb, vec3(2.2));
+      float specLod = roughness * roughness * hdriMaxMip;
+      vec3 specEnv = pow(textureLod(hdriTex, envUv(rotR), specLod).rgb, vec3(2.2));
+
+      vec3 F0 = mix(vec3(0.04), base, metallic);
+      vec3 F = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - nDotV, 5.0);
+      vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+      float specAtten = 1.0 - 0.35 * roughness;
+      vec3 ibl = (kD * base * diffuseEnv + specEnv * F * specAtten) * envExposure * envIntensity;
+      vec3 keyFill = evaluateStudioDirect(N, V, base, roughness, metallic) * 0.18;
+      color = ibl + keyFill;
+    } else {
+      color = evaluateStudioDirect(N, V, base, roughness, metallic) * envExposure;
+    }
+
+    vec3 mapped = acesToneMap(max(color, vec3(0.0)));
+    outColor = vec4(pow(mapped, vec3(1.0 / 2.2)), baseSample.a);
   }`;
 
   function shader(type, source) {
@@ -229,7 +288,6 @@
   function setImage(source) {
     const image = new Image();
     image.onload = () => {
-      sourceImage = image;
       if (!gl) return;
       if (baseTex) gl.deleteTexture(baseTex);
       baseTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, baseTex);
@@ -244,17 +302,192 @@
     image.onerror = () => window.chrome?.webview?.postMessage({ version: 1, type: "status", message: "Preview image decode failed" });
     image.src = source;
   }
-  function uploadImageTexture(image) {
+  function uploadImageTexture(image, wrapMode = gl.REPEAT) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapMode);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapMode);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return tex;
+  }
+
+  function decodeLinearFloatBuffer(img, w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    const pixels = ctx.getImageData(0, 0, w, h).data;
+    const lin = new Float32Array(w * h * 3);
+    for (let i = 0; i < w * h; i++) {
+      const p = i * 4;
+      const o = i * 3;
+      lin[o] = Math.pow(pixels[p] / 255, 2.2);
+      lin[o + 1] = Math.pow(pixels[p + 1] / 255, 2.2);
+      lin[o + 2] = Math.pow(pixels[p + 2] / 255, 2.2);
+    }
+    return lin;
+  }
+
+  function downsampleLinear(src, sw, sh, dw, dh) {
+    const dst = new Float32Array(dw * dh * 3);
+    for (let y = 0; y < dh; y++) {
+      const sy = Math.min(sh - 1, Math.floor((y + 0.5) * sh / dh));
+      for (let x = 0; x < dw; x++) {
+        const sx = Math.min(sw - 1, Math.floor((x + 0.5) * sw / dw));
+        const sp = (sy * sw + sx) * 3;
+        const dp = (y * dw + x) * 3;
+        dst[dp] = src[sp];
+        dst[dp + 1] = src[sp + 1];
+        dst[dp + 2] = src[sp + 2];
+      }
+    }
+    return dst;
+  }
+
+  function convolveEquirectangularLevel(src, w, h, radius) {
+    if (radius <= 0) return src;
+    const tmp = new Float32Array(src.length);
+    const dst = new Float32Array(src.length);
+    const denomX = radius * 2 + 1;
+    for (let y = 0; y < h; y++) {
+      const lat = ((y + 0.5) / h - 0.5) * Math.PI;
+      const latScale = Math.min(3.5, 1.0 / Math.max(0.28, Math.cos(lat)));
+      const rx = Math.max(1, Math.round(radius * latScale));
+      const count = rx * 2 + 1;
+      for (let x = 0; x < w; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let k = -rx; k <= rx; k++) {
+          const sx = ((x + k) % w + w) % w;
+          const p = (y * w + sx) * 3;
+          r += src[p]; g += src[p + 1]; b += src[p + 2];
+        }
+        const op = (y * w + x) * 3;
+        tmp[op] = r / count; tmp[op + 1] = g / count; tmp[op + 2] = b / count;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let k = -radius; k <= radius; k++) {
+          const sy = Math.max(0, Math.min(h - 1, y + k));
+          const p = (sy * w + x) * 3;
+          r += tmp[p]; g += tmp[p + 1]; b += tmp[p + 2];
+        }
+        const op = (y * w + x) * 3;
+        dst[op] = r / denomX; dst[op + 1] = g / denomX; dst[op + 2] = b / denomX;
+      }
+    }
+    return dst;
+  }
+
+  function linearToSrgbBytes(lin, w, h) {
+    const out = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const sp = i * 3;
+      const dp = i * 4;
+      out[dp] = Math.max(0, Math.min(255, Math.round(Math.pow(Math.max(0, lin[sp]), 1 / 2.2) * 255)));
+      out[dp + 1] = Math.max(0, Math.min(255, Math.round(Math.pow(Math.max(0, lin[sp + 1]), 1 / 2.2) * 255)));
+      out[dp + 2] = Math.max(0, Math.min(255, Math.round(Math.pow(Math.max(0, lin[sp + 2]), 1 / 2.2) * 255)));
+      out[dp + 3] = 255;
+    }
+    return out;
+  }
+
+  function uploadPrefilteredHdriTexture(img) {
+    const baseW = 512, baseH = 256;
+    const baseLinear = decodeLinearFloatBuffer(img, baseW, baseH);
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    return tex;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    const maxLevel = 8; // 512x256 down to 2x1
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
+    let current = baseLinear;
+    let w = baseW, h = baseH;
+    for (let level = 0; level <= maxLevel; level++) {
+      const convolved = level === 0 ? current : convolveEquirectangularLevel(current, w, h, Math.min(6, level + 1));
+      const rgba = linearToSrgbBytes(convolved, w, h);
+      gl.texImage2D(gl.TEXTURE_2D, level, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      if (level < maxLevel) {
+        const nw = Math.max(1, w >> 1);
+        const nh = Math.max(1, h >> 1);
+        current = downsampleLinear(convolved, w, h, nw, nh);
+        w = nw;
+        h = nh;
+      }
+    }
+    return { tex, maxMip: maxLevel };
+  }
+
+  async function loadAssetImage(dataUrl, label) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Could not decode " + label + " texture."));
+      image.src = dataUrl;
+    });
+  }
+
+  async function applyEnvironmentMessage(msg) {
+    if (!gl) return;
+    if (Number.isFinite(msg.envRotationDeg)) envRotationDeg = msg.envRotationDeg;
+    if (Number.isFinite(msg.envExposure)) envExposure = Math.max(0.25, Math.min(3.0, msg.envExposure));
+    if (Number.isFinite(msg.envIntensity)) envIntensity = Math.max(0.0, Math.min(2.5, msg.envIntensity));
+    if (["studio", "matcap", "hdri"].includes(msg.mode)) mode = msg.mode;
+
+    if (msg.clearMatCap === true) {
+      if (matcapTex) gl.deleteTexture(matcapTex);
+      matcapTex = makeSolidTex([128, 128, 128, 255]);
+      hasMatcap = false;
+    }
+    if (msg.clearHdri === true) {
+      if (hdriTex) gl.deleteTexture(hdriTex);
+      hdriTex = makeSolidTex([128, 128, 128, 255]);
+      hasHdri = false;
+      hdriMaxMip = 0;
+    }
+
+    const token = (applyEnvironmentMessage.token || 0) + 1;
+    applyEnvironmentMessage.token = token;
+
+    try {
+      if (typeof msg.matCapDataUrl === "string" && msg.matCapDataUrl.length < 48 * 1024 * 1024) {
+        const img = await loadAssetImage(msg.matCapDataUrl, "MatCap");
+        if (token !== applyEnvironmentMessage.token || !gl) return;
+        const tex = uploadImageTexture(img, gl.CLAMP_TO_EDGE);
+        if (matcapTex) gl.deleteTexture(matcapTex);
+        matcapTex = tex;
+        hasMatcap = true;
+      }
+      if (typeof msg.hdriDataUrl === "string" && msg.hdriDataUrl.length < 48 * 1024 * 1024) {
+        const img = await loadAssetImage(msg.hdriDataUrl, "HDRI");
+        if (token !== applyEnvironmentMessage.token || !gl) return;
+        const built = uploadPrefilteredHdriTexture(img);
+        if (hdriTex) gl.deleteTexture(hdriTex);
+        hdriTex = built.tex;
+        hdriMaxMip = built.maxMip;
+        hasHdri = true;
+      }
+      draw();
+      window.chrome?.webview?.postMessage({
+        version: 1,
+        type: "status",
+        message: hasHdri && mode === "hdri"
+          ? "Ready · roughness-prefiltered HDRI active"
+          : (hasMatcap && mode === "matcap" ? "Ready · MatCap asset active" : "Ready · environment updated")
+      });
+    } catch (err) {
+      window.chrome?.webview?.postMessage({ version: 1, type: "status", message: "Environment load failed: " + String(err.message || err) });
+    }
   }
 
   async function setGeneratedMaps(msg) {
@@ -292,12 +525,28 @@
     }
   }
 
+  function applyThemeMessage(msg) {
+    if (typeof msg.viewportBgHex === "string" && /^#[0-9a-fA-F]{6}$/.test(msg.viewportBgHex)) {
+      const r = parseInt(msg.viewportBgHex.slice(1, 3), 16) / 255;
+      const g = parseInt(msg.viewportBgHex.slice(3, 5), 16) / 255;
+      const b = parseInt(msg.viewportBgHex.slice(5, 7), 16) / 255;
+      clearColorRgb = [r, g, b];
+      document.body.style.backgroundColor = msg.viewportBgHex;
+    }
+    if (typeof msg.textHex === "string" && /^#[0-9a-fA-F]{6}$/.test(msg.textHex) && status) {
+      status.style.color = msg.textHex;
+    }
+    draw();
+  }
+
   let meshes = {};
   function draw() {
     if (!gl || !program) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.max(1, Math.floor(canvas.clientWidth * dpr)), h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    gl.viewport(0, 0, w, h); gl.clearColor(0.07, 0.09, 0.12, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(clearColorRgb[0], clearColorRgb[1], clearColorRgb[2], 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(program);
     const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const camPos = [distance * cp * sy, distance * sp, distance * cp * cy];
@@ -317,11 +566,19 @@
     gl.uniform1i(gl.getUniformLocation(program, "reliefMinSamples"), effDepth > 0 ? minS : 0);
     gl.uniform1i(gl.getUniformLocation(program, "reliefMaxSamples"), effDepth > 0 ? maxS : 0);
     gl.uniform1i(gl.getUniformLocation(program, "mode"), mode === "matcap" ? 1 : mode === "hdri" ? 2 : 0);
+    gl.uniform1i(gl.getUniformLocation(program, "hasMatcap"), hasMatcap ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(program, "hasHdri"), hasHdri ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(program, "hdriMaxMip"), hdriMaxMip);
+    gl.uniform1f(gl.getUniformLocation(program, "envRotationRad"), envRotationDeg * Math.PI / 180);
+    gl.uniform1f(gl.getUniformLocation(program, "envExposure"), envExposure);
+    gl.uniform1f(gl.getUniformLocation(program, "envIntensity"), envIntensity);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, baseTex); gl.uniform1i(gl.getUniformLocation(program, "baseTex"), 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, heightTex); gl.uniform1i(gl.getUniformLocation(program, "heightTex"), 1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, normalTex); gl.uniform1i(gl.getUniformLocation(program, "normalTex"), 2);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, roughnessTex); gl.uniform1i(gl.getUniformLocation(program, "roughnessTex"), 3);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, metallicTex); gl.uniform1i(gl.getUniformLocation(program, "metallicTex"), 4);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, matcapTex); gl.uniform1i(gl.getUniformLocation(program, "matcapTex"), 5);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, hdriTex); gl.uniform1i(gl.getUniformLocation(program, "hdriTex"), 6);
     const m = meshes[geometry] || meshes.sphere;
     if (geometry === "plane") gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0); gl.bindVertexArray(null);
@@ -337,6 +594,8 @@
     normalTex = makeSolidTex([128, 128, 255, 255]);
     roughnessTex = makeSolidTex([140, 140, 140, 255]);
     metallicTex = makeSolidTex([0, 0, 0, 255]);
+    matcapTex = makeSolidTex([128, 128, 128, 255]);
+    hdriTex = makeSolidTex([128, 128, 128, 255]);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); canvas._dx = e.clientX; canvas._dy = e.clientY; canvas._yaw = yaw; canvas._pitch = pitch; });
     canvas.addEventListener("pointermove", e => { if (canvas.hasPointerCapture(e.pointerId)) { yaw = canvas._yaw + (e.clientX - canvas._dx)*0.009; pitch = Math.max(-1.35, Math.min(1.35, canvas._pitch + (e.clientY - canvas._dy)*0.009)); draw(); } });
@@ -354,6 +613,8 @@
     if (!msg || msg.version !== 1 || typeof msg.type !== "string") return;
     if (msg.type === "loadImage" && typeof msg.dataUrl === "string" && msg.dataUrl.length < 48 * 1024 * 1024) setImage(msg.dataUrl);
     else if (msg.type === "setMaps") setGeneratedMaps(msg);
+    else if (msg.type === "setEnvironment") applyEnvironmentMessage(msg);
+    else if (msg.type === "setTheme") applyThemeMessage(msg);
     else if (msg.type === "setPreviewMode" && ["studio", "matcap", "hdri"].includes(msg.mode)) { mode = msg.mode; draw(); }
     else if (msg.type === "setGeometry") {
       if (["sphere", "cube", "plane"].includes(msg.geometry)) geometry = msg.geometry;

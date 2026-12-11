@@ -24,7 +24,18 @@ public sealed record PreviewMessage(
     string? NormalDataUrl = null,
     string? HeightDataUrl = null,
     string? RoughnessDataUrl = null,
-    string? MetallicDataUrl = null
+    string? MetallicDataUrl = null,
+    string? MatCapDataUrl = null,
+    string? HdriDataUrl = null,
+    bool? ClearMatCap = null,
+    bool? ClearHdri = null,
+    double? EnvRotationDeg = null,
+    double? EnvExposure = null,
+    double? EnvIntensity = null,
+    string? ThemeId = null,
+    string? ViewportBgHex = null,
+    string? AccentHex = null,
+    string? TextHex = null
 );
 
 public sealed record PreviewStatusMessage(int Version, string Type, string Message);
