@@ -1,3 +1,13 @@
+## 2026-12-11 — Desktop launch diagnostics and startup smoke
+
+- Confirmed PBR-WINDOWS is a real .NET 10 WPF app, not a Hello World placeholder. The repository-root Vite page is an informational Android-project landing page; PBR-WEB and PBR-WINDOWS are independent products.
+- Added explicit WPF startup handling and startup diagnostics in Local AppData, including OS/runtime/architecture, main-window construction, WebView2 runtime version, preview assets, renderer startup and exception details.
+- Set a dedicated Local AppData WebView2 user-data folder so the desktop package does not depend on a writable install directory.
+- Added `--startup-smoke` to instantiate the actual MainWindow/XAML tree and return a failing exit code on construction errors.
+- Extended the automatic Windows workflow to run the published executable in startup-smoke mode before zipping it.
+- Corrected AI Studio instructions that still described the retired manual-only `enable_build` workflow.
+- Historical Windows run #22 passed build, tests, publish and packaging, but did not include the new startup smoke. The updated task remains pending its next CI result and manual Windows 10/11 + WebView2/GPU checks.
+
 # PBR-WINDOWS changelog
 
 ## 2026-12-08 — Automatic Windows CI trigger
