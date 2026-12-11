@@ -6,7 +6,7 @@
 - [x] `.ssmat`/`.zip` packages contain the canonical five semantic map entries, manifest, hashes and optional `source/original.png`; import validates archive size, paths, dimensions and hashes.
 - [x] File-menu camera capture supports the default/selected Windows video input and IP webcam snapshot or MJPEG feed. Device/permission tests remain manual.
 - [x] Mirror Opposite Edges is a separate Edit raster layer with inset, fade distance, opacity and softness; the original layers remain below it.
-- [x] Windows workflow publishes a self-contained x64 ZIP and runs deterministic smoke checks. Baseline package: [Actions run #48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453); latest mirrored-edge changes are awaiting their own run.
+- [x] Windows workflow publishes a self-contained x64 ZIP and runs deterministic smoke checks. Latest recorded pre-startup-smoke package: [Actions run #48216052605](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605). The current change adds a published-EXE WPF startup smoke; its first result is pending.
 - [ ] Interactive Windows, WebView2, GPU and camera acceptance tests.
 - [ ] Round-trip one canonical material package across Windows, Android and Blender.
 
