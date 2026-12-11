@@ -1,11 +1,14 @@
-## Current runnable package — 2026-12-09
+## Current runnable package and launch procedure — 2026-12-11
 
-The Windows workflow publishes a self-contained `win-x64` ZIP named `SeamlessStudio-PBR-Windows-x64`. Extract the ZIP and launch `SeamlessStudio.Pbr.Windows.exe`. The app includes the .NET runtime; install the Microsoft Edge WebView2 Evergreen Runtime separately.
+The latest recorded complete Windows artifact is from [Actions run #22](https://github.com/dvs-studio/seamless-cam/actions/runs/48216052605). Download the `SeamlessStudio-PBR-Windows-x64` artifact, extract the entire ZIP to a writable folder, then launch `SeamlessStudio.Pbr.Windows.exe`.
 
-The baseline package is available from [Actions run #48212562453](https://github.com/dvs-studio/seamless-cam/actions/runs/48212562453). That run predates the latest mirrored-edge Windows changes. The next successful run should be used for the current package.
+The package is self-contained for .NET 10. Install the Microsoft Edge WebView2 Evergreen Runtime separately; it hosts the embedded local WebGL2 viewport. Do not launch the executable from inside the ZIP or copy the EXE out of its publish folder.
 
-The workflow performs .NET restore, Debug/Release builds, JavaScript syntax checks, deterministic PBR smoke checks, self-contained publish, ZIP packaging and Actions artifact upload (30-day retention).
+The root `npm run dev` command starts only the informational repository-root Vite page. It is not the PBR-WINDOWS desktop app. The separate offline browser editor lives in `PBR-WEB/`.
 
+The latest historical workflow passed build, deterministic tests, publish and ZIP packaging, but did not launch the GUI. The updated workflow now runs the published executable with `--startup-smoke` to construct the actual WPF MainWindow before packaging. This checks application/XAML startup, not interactive WebView2/WebGL2 rendering.
+
+Startup log: `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log`.
 
 # PBR-WINDOWS build guide
 
