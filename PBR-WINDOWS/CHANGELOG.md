@@ -1,3 +1,9 @@
+## 2026-12-13 — Windows CI repair verified
+
+- Added `PBR-WINDOWS/tests/SeamlessStudio.Pbr.Windows.Tests/GlobalUsings.cs` with an explicit global `System.IO` import after run #38 exposed missing `Path`, `Directory`, `File` and `InvalidDataException` names.
+- Verified by [PBR-WINDOWS run #46](https://github.com/dvs-studio/seamless-cam/actions/runs/49054264515): Debug/Release passed, xUnit **32/32**, PBR algorithm smoke, PBR-WEB regression, self-contained publish, `STARTUP_SMOKE_PASS`, ZIP and artifact upload passed.
+- Real interactive WebView2/WebGL2/GPU, Sphere albedo appearance and physical local/IP camera tests remain pending.
+
 ## 2026-12-11 (update 2) — P0 startup XAML fix, P3 5-theme Appearance, P2 MatCap/HDRI assets & P4 xUnit test suite
 
 - **P0 startup XAML crash fix (`MainWindow.xaml.cs`, `StartupDiagnostics.cs`):** Diagnosed the `d2f34364` `--startup-smoke` exit code 1 failure (`ToolInspectRadio IsChecked="True"` firing `EditTool_Changed` before `ToolEraserRadio`/`ToolCloneRadio` were constructed during `InitializeComponent()`). Added `IsInitialized` + sibling control null guards to all `MainWindow.xaml.cs` event handlers, added `SyncInitialControlStates()`, removed duplicate menu state assignment, and exposed testable logging helpers in `StartupDiagnostics.cs`.
