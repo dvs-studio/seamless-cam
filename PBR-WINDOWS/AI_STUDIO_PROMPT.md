@@ -1,4 +1,12 @@
-## Current instruction — 2026-12-11
+## Current AI Studio instruction — 2026-12-13 (supersedes older conflicting notes)
+
+First read the active repair section at the top of `PBR-WINDOWS/WINDOWS_BUILD_TASK.md`. The current CI blocker is the xUnit project's missing `System.IO` namespace import; an explicit `GlobalUsings.cs` fix is committed and must be verified by Windows CI before pursuing later failures.
+
+The checked-in renderer has separate asset-backed MatCap and HDRI inputs according to `FEATURE_INDEX.md`; do not regress or rebuild that input plumbing. The known visual repair is that the Sphere preview reportedly shows Base Color albedo only near the top while most of the sphere appears grey. Diagnose UVs, sampler binding, colour-space and final shading composition with solid-colour, quadrant/checker, gradient and photographic test textures. Base Color must remain the material albedo across the complete mesh.
+
+MatCap and HDRI must supplement material response with stylised lighting/reflection, never replace Base Color. Add independent MatCap Influence and HDRI Influence sliders; keep HDRI exposure/rotation separate. Add Auto/Manual Studio three-point lighting, Key/Fill/Rim selection, swipe/drag in the viewport to rotate the selected light around the model, per-light colour and intensity, and reset. Camera hardware, WebView2 runtime and real GPU acceptance remain explicit TODOs in the task document; do not report them as verified without physical Windows testing.
+
+#### Current instruction — 2026-12-11
 
 The root Vite page is not the desktop application. The actual Windows programme is the WPF project under `PBR-WINDOWS/`. Read the launch-audit update at the top of `PBR-WINDOWS/WINDOWS_BUILD_TASK.md` first. A missing WebView2 Evergreen Runtime can stop the embedded 3D viewport, but source inspection does not prove it is the cause of a whole-app launch failure. Use `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log` and the new `--startup-smoke` result before diagnosing. Keep all Windows implementation changes inside `PBR-WINDOWS/`.
 
@@ -54,7 +62,9 @@ Preserve Android control semantics. Reimplement in C# and validate output agains
 - Perspective default with adjustable FOV; Orthographic is selectable.
 - Cube, Sphere and Plane meshes, orbit/zoom/reset and UV tiling.
 - GGX microfacet/Schlick Fresnel PBR preview with independent Studio lighting.
-- Current MatCap/HDRI shader modes are preliminary: preview.js samples the Base Color texture for both and does not load independent environment assets. Implement separate local MatCap and equirectangular HDRI inputs. Add rotation/exposure/intensity and roughness-aware prefiltering/PMREM. Until then, label the modes as approximations.
+- The source contains separate local MatCap and equirectangular HDRI asset inputs (see FEATURE_INDEX.md and CODE_BOOKMARKS.md); do not replace this work with Base Color reuse.
+- Base Color remains material albedo. MatCap and HDRI contribute lighting/reflection only; implement separate MatCap Influence and HDRI Influence sliders, retaining HDRI exposure/rotation and roughness-aware reflection.
+- Add Auto/Manual 3-point lighting with Key/Fill/Rim selection, selected-light viewport swipe/drag orbit, per-light colour/intensity and reset. See WINDOWS_BUILD_TASK.md for exact interaction and acceptance tests.
 - Preview environment and camera changes never alter generated texture data.
 - Keep WebView2 assets local; no CDN, remote script, remote fonts or remote navigation.
 
