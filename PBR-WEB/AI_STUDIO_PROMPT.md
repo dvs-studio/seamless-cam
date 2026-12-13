@@ -74,7 +74,7 @@ Generate the complete icon family described in ICON_GENERATION_SPEC.md. Create a
 
 ## Engineering rules
 - Plain HTML/CSS/JavaScript, Canvas2D and WebGL2; no React build and no npm runtime.
-- No remote scripts/styles/fonts/CDNs, network APIs, analytics, telemetry, ads or background uploads.
+- No remote scripts/styles/fonts/CDNs, third-party network APIs, analytics, telemetry, ads or background uploads. The only proposed network exception is a user-entered local IP camera endpoint after explicit consent, subject to CORS/mixed-content limits and the local-camera security policy.
 - Use workers or chunked processing for large images. Keep pixel functions deterministic and independent from DOM.
 - Zero is a valid slider value; do not use truthiness defaults that silently replace zero.
 - Keep material data separate from camera/lighting/display state.
@@ -90,3 +90,12 @@ Generate the complete icon family described in ICON_GENERATION_SPEC.md. Create a
 - Open both files via file:// with network disabled; test Chromium and Firefox, desktop/tablet/phone, WebGL2 unavailable and context restore.
 - Update AGENTS, feature index, bookmarks, changelog, engine docs and test records.
 - Report implemented, tested, browser-verified and still-missing items separately. Do not claim a feature merely because a prompt or documentation mentions it.
+
+
+## Optional camera input expansion — proposed, not implemented
+
+Add a local **Camera** source based on `navigator.mediaDevices.getUserMedia()`: explicit user-started permission, camera selection, local `<video>` preview, capture-to-canvas into the existing Edit/PBR pipeline, Stop/release and clear denied/unavailable/disconnected states. Do not request audio, upload the stream or ask permission on page load.
+
+Also specify an optional **IP Camera** address field for user-entered snapshot/MJPEG HTTP(S) endpoints, with explicit Connect/Disconnect, in-memory-only credentials and CORS-readable frame capture. Do not perform LAN scanning. Explain that CORS may allow an image to display but still prevent canvas pixel readback; HTTPS pages can be blocked from insecure HTTP camera endpoints by mixed-content policy; RTSP does not play directly in normal browser APIs and requires a user-provided WebRTC/browser-compatible gateway. Preserve manual snapshot-file import and the existing offline editor when camera access is unavailable.
+
+See the camera proposal in `PBR-WEB/ARCHITECTURE.md`, `SECURITY.md` and `TESTING.md`. This is a recommended extension only; do not mark it implemented until browser/device testing passes.
