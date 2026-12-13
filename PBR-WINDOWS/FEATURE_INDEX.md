@@ -42,3 +42,17 @@ Updated: 2026-12-11. Source implementation, CI validation and manual Windows acc
 - Camera/IP capture: `CaptureWindow.xaml.cs`, `Assets/Preview/capture.js`.
 - Windows xUnit suite & smoke harness: `tests/SeamlessStudio.Pbr.Windows.Tests/`, `tests/PbrMapGenerator.SmokeTests/Program.cs`.
 - Windows CI workflow: `.github/workflows/pbr-windows-build.yml`.
+
+
+## Renderer and hardware repair delta — 2026-12-13
+
+| Item | Status | Required next evidence |
+|---|---|---|
+| Explicit `System.IO` import for the xUnit project | Source fix committed (`dc271fa4fabced79c17a2cac89d845caddd12b55`) | Windows Debug/Release and xUnit run after this commit |
+| Sphere Base Color/albedo coverage | User-reported visual defect; repair pending | Full-sphere solid-colour, quadrant/checker, gradient and photographic texture test on actual WebView2/WebGL2 |
+| MatCap/HDRI contribution strength and non-replacement composition | Requirement clarified; shader/UI repair and visual validation pending | Independent influence sliders; confirm albedo remains present at all strengths and roughness still modulates HDRI |
+| Manual three-point lighting | Requirement specified; implementation pending | Auto/Manual toggle, Key/Fill/Rim selection, swipe-to-orbit selected light, per-light colour/intensity and reset |
+| Local/USB and IP camera hardware | Source entry points exist; hardware acceptance pending | Physical built-in/USB camera and IP snapshot/MJPEG test matrix |
+| WebView2 runtime and GPU | Pending physical Windows acceptance | Runtime present/missing, WebGL2 shader render, driver/context-loss/disposal checks |
+
+The asset-backed MatCap/HDRI input paths and local/IP capture entry points are source claims only. Do not infer correct final shading, browser runtime, GPU compatibility or physical camera operation from source presence or a successful compile.
