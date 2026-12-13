@@ -1,3 +1,21 @@
+## Windows CI verification — 2026-12-13
+
+The explicit `System.IO` global import is now verified by [PBR-WINDOWS run #46](https://github.com/dvs-studio/seamless-cam/actions/runs/49054264515), commit `e98e36decba13489b364cd5a6d6cf143d50c3023`.
+
+**Passed on the GitHub Windows runner:**
+- .NET 10 restore.
+- WPF Debug and Release builds.
+- Bundled preview JavaScript syntax checks.
+- Windows xUnit: **32/32 passed, 0 failed, 0 skipped**.
+- Deterministic PBR algorithm smoke checks.
+- Separate PBR-WEB core regression suite.
+- Self-contained Windows x64 publish.
+- Published EXE `--startup-smoke`, with `STARTUP_SMOKE_PASS` confirming MainWindow and its WPF/XAML visual tree constructed.
+- Runnable ZIP packaging and Actions artifact upload.
+
+This closes the immediate test namespace / compile blocker and verifies a successful published WPF construction smoke. It does **not** close actual visible desktop launch, WebView2 runtime initialisation, WebGL2/GPU rendering, Sphere albedo correctness, camera hardware or material appearance acceptance. The renderer and hardware TODOs above remain open for AiStudio/physical Windows verification.
+
+
 ## Active repair and renderer acceptance update — 2026-12-13
 
 This section supersedes older task statements below wherever they conflict. The source now contains a substantial PBR Windows application; the remaining items must be reported separately as compile-verified, test-verified, visually verified or hardware-verified.
