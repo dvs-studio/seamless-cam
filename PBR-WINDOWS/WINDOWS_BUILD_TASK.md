@@ -1,3 +1,71 @@
+## Active repair and renderer acceptance update — 2026-12-13
+
+This section supersedes older task statements below wherever they conflict. The source now contains a substantial PBR Windows application; the remaining items must be reported separately as compile-verified, test-verified, visually verified or hardware-verified.
+
+### P0 — clear the current Windows compile blocker
+
+The latest completed build, [run #38](https://github.com/dvs-studio/seamless-cam/actions/runs/48810908483), restored successfully and then failed in Debug compilation of the xUnit project. The compiler could not resolve `System.IO` names (`Path`, `Directory`, `File`, `InvalidDataException`) in:
+- `ThemeManagerAndBridgeTests.cs`
+- `MaterialPackageCodecTests.cs`
+- `EditLayerEngineTests.cs`
+- `StartupDiagnosticsTests.cs`
+
+Although the project enables implicit usings, an explicit test-project-wide global import is now committed:
+`PBR-WINDOWS/tests/SeamlessStudio.Pbr.Windows.Tests/GlobalUsings.cs` — `global using System.IO;`
+
+Repair commit: `dc271fa4fabced79c17a2cac89d845caddd12b55`. The next Windows workflow must confirm the fix. Do not mark the suite green merely because the file was added. After Debug succeeds, require Release compilation, non-zero xUnit discovery with zero failures, deterministic PBR smoke tests, PBR-WEB regression tests, self-contained publish, and the published `--startup-smoke`.
+
+The earlier WPF construction-order correction in commit `fc4f13184398f22073feed3951ef1e27e5c69ebf` added `IsInitialized`/null guards and initial-state synchronisation for the `ToolInspectRadio` event. Run #38 failed before startup smoke, so that correction remains **source implemented, startup-smoke unverified**.
+
+### P1 — repair sphere albedo/material preview
+
+**Observed user defect:** the Sphere preview appears predominantly grey; the albedo/base-colour texture is visible mainly near the top while roughly 90% of the sphere does not display the expected texture colour. Treat this as a visual defect, not as a cosmetic preference.
+
+AiStudio should inspect `Assets/Preview/preview.js`, sphere UV generation, vertex-to-fragment UV interpolation, Base Color texture binding/upload, colour-space conversion and the final fragment composition. Check for:
+- Incorrect or collapsed spherical UVs, pole/seam handling, inverted V, or an interpolation/mapping branch that only resolves the upper region.
+- Base Color texture not bound consistently for every fragment, a stale/uninitialised sampler, or a later grayscale/default-material branch overriding the albedo result.
+- Incorrect sRGB/linear conversion or lighting/tone-map logic that removes most of the albedo chroma.
+- A normal/tangent basis or geometry-specific branch that is accidentally used to derive Base Color coordinates.
+
+Use deterministic visual fixtures: a solid saturated colour, a 2×2 quadrant/checker albedo, a vertical colour gradient and a photographic texture. Compare Sphere against Cube and Plane, rotate through all sides and inspect poles and the UV seam. The full visible sphere must retain the base-colour pattern; lighting/environment may shade it but must not convert most of the material into neutral grey. Do not work around the defect by replacing the albedo with MatCap/HDRI colour or by tinting the mesh uniformly.
+
+### P1 — MatCap and HDRI must contribute lighting/reflections, not replace albedo
+
+Separate local asset loading and GPU texture paths are already listed as source implemented in `FEATURE_INDEX.md`; the remaining requirement is correct shader composition and visual acceptance.
+
+- Base Color remains the material's albedo/reflectance and is always sampled as the material colour.
+- MatCap is a view-space environment lookup that contributes stylised lighting and reflection. It must be blended with the material response, not displayed as a replacement diffuse texture.
+- HDRI is a separate equirectangular environment that contributes environment illumination and specular reflections. Preserve the roughness-aware prefiltered lookup; do not use the HDRI image as the object's albedo.
+- Add an independent, clearly labelled **MatCap Influence** slider and **HDRI Influence** slider (normalised 0–100% contribution). Keep HDRI exposure and rotation independent from influence. Zero influence must return to the ordinary material + Studio-lighting appearance; increasing influence must add environment response without erasing albedo, Normal, Roughness or Metallic map effects.
+- Changing environment assets or their strength is preview state only; it must not regenerate or modify any of the five exported material maps.
+
+### P1 — manually steer the Studio three-point lights
+
+Add a documented and implemented **Auto / Manual 3-Point Lighting** toggle to the preview controls. Manual mode exposes Key, Fill and Rim light selection. Once a light is selected, a swipe/drag in the 3D viewport rotates that selected light around the model; it must not orbit the camera while the selected-light drag is active. With no light selected, normal camera navigation remains unchanged.
+
+Provide an individual colour picker/tint and intensity control for each light, plus a reset-to-default arrangement. Keep the three lights visually identifiable in the UI and provide a clear selected-light state. The operation changes preview lighting only, not material pixels or generated maps. Preserve touch support, pointer capture/cancel handling and an accessible non-gesture control for precise adjustment.
+
+### P2 — real Windows camera hardware acceptance (TO DO)
+
+Source contains local camera and IP webcam capture entry points, but the feature is **not hardware-verified**. Test on a real Windows 10/11 machine:
+- Built-in camera and at least one external USB/UVC webcam; device enumeration, selection/switching, preview, snapshot/capture, resolution changes where supported, release on close, and unplug/replug.
+- Camera denied/unavailable, device busy in another application, no camera present, permission errors, and repeated open/close without leaked handles.
+- IP webcam snapshot and MJPEG endpoints with valid/invalid address, reconnect/disconnect, authentication/error feedback and local-network restrictions.
+- Confirm the WPF shell remains usable if camera startup fails. Record device model, Windows edition/build, driver, endpoint type and exact error; do not fake a hardware pass in CI.
+
+### P2 — WebView2 runtime and GPU rendering acceptance (TO DO)
+
+Keep both items open until tested on actual supported Windows hardware:
+- WebView2 Evergreen Runtime presence/absence, local host mapping, visible viewport initialisation, meaningful fallback with the WPF shell usable.
+- WebGL2 shader compile/link, sphere/cube/plane, POM, MatCap/HDRI blending, three-point lights, resize, context loss/restoration, GPU texture replacement/disposal and driver stability.
+- Record WebView2 version, browser process architecture, GPU model/driver and startup/renderer logs. `--startup-smoke` is not a GPU/WebView2 test.
+
+### Scope boundary for this handoff
+
+The direct code repair in this pass is the explicit `System.IO` test-project import. The sphere shader/albedo defect, environment blending controls, manual three-point lighting, camera hardware and WebView2/GPU acceptance are assigned to AiStudio or a real Windows test machine; documentation records them as pending and does not claim implementation. Keep the Windows desktop, PBR-WEB and Android codebases separate.
+
+---
+
 ## Launch audit and current execution delta — 2026-12-11
 
 ### What the repository actually contains
