@@ -36,3 +36,24 @@ Note: `--startup-smoke` verifies `MainWindow` construction and XAML parsing; it 
 - Verify asset-backed MatCap and equirectangular HDRI pickers, Clear fallback to Studio lighting, Y-rotation, exposure/intensity sliders, roughness-aware glossy-vs-rough reflections on roughness maps, and GPU memory stability when replacing textures.
 - Verify edit tools, `.ssproj.json` reload, canonical `.ssmat`/`.zip` round-trip, legacy Android ZIP import, and Windows ↔ Android ↔ Blender fixture exchange.
 - Test local camera permissions/device switching and IP webcam snapshot/MJPEG handling.
+
+
+## 2026-12-13 renderer and device acceptance additions
+
+### Sphere material colour
+- Load a solid saturated Base Color; every visible part of Sphere must show that colour under neutral lighting.
+- Load a 2×2 quadrant/checker pattern and a vertical gradient; verify both hemispheres, top/bottom poles and the UV seam while orbiting.
+- Load a photographic albedo and compare Sphere with Cube and Plane. Most of the sphere must not fall back to grayscale.
+- Repeat with Normal, Roughness and Metallic maps enabled to ensure they shade the albedo rather than replace it.
+
+### Environment contribution and Studio lights
+- Verify MatCap and HDRI never replace Base Color. Move each independent Influence slider from 0% to 100%; at 0% the preview must return to material + Studio lighting.
+- Verify HDRI exposure, rotation and roughness-aware reflection independently from HDRI Influence.
+- Toggle Auto/Manual three-point lighting; select Key, Fill and Rim; swipe/drag each selected light around the model. Confirm the camera does not orbit during light drag and does orbit normally when no light is selected.
+- Change each light's colour and intensity; reset to defaults. Confirm no material maps change.
+
+### Physical camera and WebView2/GPU
+- Pending on real Windows 10/11 hardware: built-in camera, external USB/UVC camera, permission denied, unavailable/busy camera, device switching, unplug/replug, close/reopen and resource cleanup.
+- Pending: IP webcam snapshot and MJPEG endpoints, invalid address, disconnect/reconnect, authentication/error feedback.
+- Pending: WebView2 Evergreen present/missing, visible 3D viewport, WebGL2 shader output, GPU driver, resize, context loss/restore and repeated texture replacement/disposal.
+- Record device, OS, driver, WebView2 version and GPU. Do not mark these as passed by CI compile or `--startup-smoke`.
