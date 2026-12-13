@@ -24,3 +24,15 @@ Use standard WPF keyboard navigation, clear menus, tooltips, 48px-class touch ta
 
 ## Motion
 Panel docking uses short, interruptible transitions. Avoid animating full map textures. Respect Windows reduced-motion preference. Selection and generation states use subtle fades/progress, not distracting looping animation.
+
+## 3D preview lighting and environment controls — 2026-12-13
+
+- Keep Base Color as the visible material albedo over the entire Sphere/Cube/Plane. Environment modes never replace the base-colour map.
+- Provide separate **MatCap Influence** and **HDRI Influence** sliders. Keep HDRI exposure/rotation separate from contribution strength. At zero influence, show the ordinary material under Studio lighting.
+- Add **Studio Lighting: Auto / Manual**. Manual mode displays selectable Key, Fill and Rim lights, each with a colour/tint control and intensity control, plus Reset.
+- When a light is selected, a swipe/drag in the 3D viewport rotates that light around the model. While this gesture is active it must not also orbit the camera. With no selected light, the current camera orbit gesture remains unchanged.
+- Make the selected light obvious and offer precise non-gesture controls; support mouse, pen and touch, pointer capture, cancel and keyboard access. Preview adjustments do not modify material maps.
+
+## Camera capture interaction
+
+Local camera and IP webcam capture are source-level features, not hardware-verified. Keep camera controls explicit: start, stop, device/source selection, capture/snapshot, visible permission/error status and release resources on close. A failed camera must not block the rest of the WPF workspace.
