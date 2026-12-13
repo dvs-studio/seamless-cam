@@ -1,3 +1,10 @@
+## Latest Windows CI evidence — 2026-12-13
+
+[PBR-WINDOWS run #46](https://github.com/dvs-studio/seamless-cam/actions/runs/49054264515), commit `e98e36decba13489b364cd5a6d6cf143d50c3023`: restore, Debug/Release, preview JS syntax, **32/32 xUnit tests**, deterministic PBR smoke, PBR-WEB regression, self-contained publish, WPF `--startup-smoke`, ZIP packaging and artifact upload all passed. The added `GlobalUsings.cs` resolves the previous missing `System.IO` symbols.
+
+This establishes **Windows CI build/test/startup-construction verified** for that commit, not visual/GPU or physical-device acceptance. Later PBR-WEB-only documentation commits do not modify the Windows app source. Sphere albedo, MatCap/HDRI compositing, manual 3-point lighting and hardware verification remain pending.
+
+
 # PBR-WINDOWS feature and verification index
 
 Updated: 2026-12-11. Source implementation, CI validation and manual Windows acceptance are separate statuses.
