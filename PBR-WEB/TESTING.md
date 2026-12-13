@@ -57,3 +57,13 @@ Record commit, browser/version, operating system, GPU/driver, build result, test
 - [ ] Repeat on desktop Chromium and Android Chrome; verify local/offline operation.
 
 Source-level checks and standalone payload consistency are not substitutes for the browser/GPU checks above.
+
+## Camera input proposal acceptance — pending implementation
+
+- Direct camera: test on Chromium and Firefox under the supported secure origin; request permission only after a click; enumerate/select devices; capture a still to the existing Edit/PBR source; Stop and verify all tracks release.
+- Test permission denied, no camera, device busy, unplug/replug, device switch, missing `navigator.mediaDevices`, hidden tab, repeated start/stop and browser restart.
+- Test the final standalone `file://` files separately. Record whether each browser permits `getUserMedia()` for file origins; verify the ordinary offline file-import workflow still works if camera access is unavailable.
+- IP camera: test one documented snapshot URL and one MJPEG endpoint on the local network with explicit user connection. Confirm CORS-readable frame capture, invalid URL handling, disconnect/reconnect, authentication errors and credential non-persistence.
+- Test and explain mixed-content blocking (HTTPS editor to HTTP camera) and CORS rejection. A cross-origin image that displays but taints canvas must not be reported as a successful capture source.
+- RTSP-only URL must produce a clear unsupported message and guidance that a user-provided WebRTC/browser-compatible gateway is required; do not report native RTSP support.
+- Confirm no LAN scanning, background network calls, frame upload, telemetry, stored credentials or camera stream content in `.ssmat` files.
