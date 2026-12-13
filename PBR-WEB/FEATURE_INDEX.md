@@ -60,3 +60,15 @@ Status labels distinguish implemented source + executed Node/build verification 
 - [ ] Run manual offline `file://` Chromium/Firefox UI verification for layer brush strokes, clone source reticles, and IndexedDB WIP recovery.
 
 See `../docs/EDIT_LAYER_TOOLS_SPEC.md`.
+
+
+## Camera input proposal — 2026-12-13 (not implemented)
+
+| Capability | Status | Implementation boundary |
+|---|---|---|
+| Direct local camera via `getUserMedia()` | Proposed | User-initiated permission, device picker, local video preview and capture-to-canvas; no stream upload |
+| User-entered IP camera address | Proposed | Snapshot/MJPEG HTTP(S) endpoints only where browser access and CORS permit; explicit connect/disconnect |
+| RTSP-only cameras | Not browser-native | Requires a user-installed local gateway exposing WebRTC or another browser-compatible endpoint |
+| Browser camera on standalone `file://` bundle | Must be verified | Secure-context/API behaviour varies; preserve image-file input fallback |
+
+Do not treat this proposal as an implemented PBR-WEB feature. The editor remains usable offline with normal file import regardless of camera availability.
