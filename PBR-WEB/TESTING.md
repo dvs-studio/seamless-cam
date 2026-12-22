@@ -1,7 +1,7 @@
 # PBR-WEB testing and acceptance
 
 ## Static and build tests
-- Run `node PBR-WEB/tools/build-single-file.mjs` from a clean checkout (`iconMasks=49`, `dataSlots=0`, `httpUrls=0` verified).
+- Run `node PBR-WEB/tools/build-single-file.mjs` from a clean checkout, then `node PBR-WEB/tests/standalone-output.test.mjs`. The builder requires exactly 49 generated icon masks and writes all three distributions (`PBR-WEB/index.html`, `PBR-WEB/dist/Seamless-Studio-PBR.html`, `PBR-HTML/index.html`); the output test checks byte identity, offline/self-contained constraints, icon embedding and inline script syntax.
 - Verify root `index.html` and `dist/Seamless-Studio-PBR.html` both exist and are byte-identical (`sha256: be2b290cd1ff2695341b01395772be9055c10cc7e76776345f4760c1ff0e3850`).
 - Confirm CSS, JavaScript and every referenced generated PNG icon are embedded (`dataSlots=0`).
 - Confirm no `SINGLE_FILE` markers, `data-icon-slot` placeholders, `script src`, stylesheet links, ES module imports, local asset references or external HTTP(S) URLs remain.
