@@ -6,6 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const templatePath = path.join(root, "src", "index.template.html");
 const rootOutput = path.join(root, "index.html");
 const distOutput = path.join(root, "dist", "Seamless-Studio-PBR.html");
+const pbrHtmlOutput = path.resolve(root, "..", "PBR-HTML", "index.html");
 
 const [htmlSource, css, core, preview, app] = await Promise.all([
   readFile(templatePath, "utf8"),
@@ -68,10 +69,16 @@ if (/(?<![a-zA-Z0-9_])url\(\s*['"]?(?!data:|#)/i.test(html)) {
   throw new Error("The standalone HTML contains a non-inline CSS URL reference.");
 }
 
-await mkdir(path.dirname(distOutput), { recursive: true });
+await Promise.all([
+  mkdir(path.dirname(distOutput), { recursive: true }),
+  mkdir(path.dirname(pbrHtmlOutput), { recursive: true })
+]);
 await Promise.all([
   writeFile(rootOutput, html, "utf8"),
-  writeFile(distOutput, html, "utf8")
+  writeFile(distOutput, html, "utf8"),
+  writeFile(pbrHtmlOutput, html, "utf8")
 ]);
 console.log("Built self-contained " + rootOutput);
 console.log("Built self-contained " + distOutput);
+console.log("Built self-contained " + pbrHtmlOutput);
+console.log("Embedded icon masks: " + requiredIcons.length + "; unresolved slots: " + (html.match(/data-icon-slot=/g) || []).length);
