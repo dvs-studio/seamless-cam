@@ -10,6 +10,8 @@ This repository contains three separate applications. Treat them as independent 
 
 The existing root src/, package.json and Vite files form a separate AI Studio shell. Do not convert it into PBR-WEB.
 
+\`PBR-HTML/index.html\` is a generated, standalone distribution owned by PBR-WEB. Its editable source remains exclusively under PBR-WEB/src/; the PBR-WEB build helper writes this mirror together with its normal standalone outputs. Do not maintain a second PBR-HTML source tree.
+
 ## Agent entry points
 
 Android: root AGENTS.md, PBR_SYSTEM.md, ANDROID_COMPATIBILITY.md, IMAGE_PROCESSING.md, DEVELOPMENT.md, BUILD_AND_RELEASE.md, BUILD_DIAGNOSTICS.md.
