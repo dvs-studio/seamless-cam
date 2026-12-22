@@ -1,5 +1,12 @@
 # PBR-WEB changelog
 
+## 2026-12-22 — PBR-HTML distribution, tracked single-file outputs and regression audit
+- **Standalone delivery:** the build helper now generates three identical self-contained files: `PBR-WEB/index.html`, `PBR-WEB/dist/Seamless-Studio-PBR.html` and `PBR-HTML/index.html`. PBR-HTML is a portable generated distribution, not a second editable codebase.
+- **Git tracking:** corrected the root ignore rules so the PBR-WEB `dist` artifact can be committed and shared rather than silently omitted.
+- **Audit:** confirmed zero-saturation handling, cancellable chunk scheduling, tangent-space normal mapping, POM, WebGL context restoration and renderer disposal in current source. The latest Windows CI run #49 passed 32 Windows tests, seven PBR algorithm smoke tests and all 14 PBR-WEB core tests.
+- **Still pending:** real browser `file://` validation on Chromium/Firefox, mobile picker acceptance and interactive WebGL2/GPU testing. CI test success is not a substitute for those checks.
+
+
 ## 2026-12-02 — Edit Paint Layer Stack, Layer Lock, Eraser, Clone Stamp, IndexedDB WIP & Full Icon Rebuild
 - **`src/pbr-core.js`:** Added pure-JS RGBA `EditLayerStack` (`createLayer`, `cloneLayer`, `createLayerStack`, `cloneLayerStack`, `getActiveLayer`, `addEmptyLayer`, `renameLayer`, `duplicateLayer`, `deleteLayer`, `moveLayer`, `toggleLayerVisibility`, `toggleLayerLock`), strict locked-layer guards blocking rename/delete/reorder/erase/clone, premultiplied Porter-Duff `flattenVisibleLayers`, alpha-clearing `applyEraserStroke` with `wrapEdges`, and `applyCloneStampStroke` with constant stroke offset, explicit `'active'` vs `'composite'` sampling modes, and border wrapping.
 - **`src/index.template.html`, `src/app.css`, `src/app.js`:** Added Edit tool mode strip (`Inspect`, `Eraser`, `Clone Stamp`, `Pick Source`, active layer & locked badges), `Layers & Brush` inspector sub-tab (`Size`, `Hardness`, `Opacity`, `Wrap`, `Clone sampling mode`, `Add Layer`, `Reset Source`, top-to-bottom `.layer-card` stack), pointer/touch brush strokes + `pointercancel` rollback + `#editCanvas` brush/clone reticles, exact inverse crop/transform coordinate mapping (`screenToLayerPoint`), `20`-snapshot undo history, IndexedDB WIP autosave (`seamless_studio_pbr_wip_db`), and editable `.json` project save/restore without changing `.ssmat`.
