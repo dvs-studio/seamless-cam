@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'PBR-WINDOWS/**'
+      - 'PBR-WEB/**'
+      - 'PBR-HTML/**'
       - '.github/workflows/pbr-windows-build.yml'
   pull_request:
     paths:
@@ -68,6 +70,10 @@ jobs:
           if ($failed -gt 0 -or $passed -ne $total) { throw "xUnit test failures detected ($passed/$total passed)." }
       - name: Run deterministic PBR algorithm smoke tests
         run: dotnet run --project tests/PbrMapGenerator.SmokeTests/PbrMapGenerator.SmokeTests.csproj --configuration Release --no-build --no-restore
+      - name: Rebuild and verify standalone PBR-WEB and PBR-HTML distributions
+        run: |
+          node ../PBR-WEB/tools/build-single-file.mjs
+          node ../PBR-WEB/tests/standalone-output.test.mjs
       - name: Run PBR-WEB core regression suite
         run: node ../PBR-WEB/tests/pbr-core.test.mjs
       - name: Publish self-contained Windows x64 application
