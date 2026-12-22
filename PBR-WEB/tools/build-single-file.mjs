@@ -25,9 +25,9 @@ for (const marker of ["<!-- SINGLE_FILE_STYLES -->", "<!-- SINGLE_FILE_SCRIPT --
 let html = htmlSource.replace("<!-- SINGLE_FILE_STYLES -->", "<style>\n" + css + "\n</style>");
 const slots = [...html.matchAll(/<span data-icon-slot="([a-z0-9-]+)"><\/span>/g)];
 const requiredIcons = [...new Set(slots.map(match => match[1]))];
-const EXPECTED_ICON_MASKS = 49;
-if (slots.length !== EXPECTED_ICON_MASKS || requiredIcons.length !== EXPECTED_ICON_MASKS) {
-  throw new Error("Expected exactly " + EXPECTED_ICON_MASKS + " generated icon slots; found " + slots.length + " slots / " + requiredIcons.length + " unique masks.");
+const EXPECTED_ICON_SLOTS = 49;
+if (slots.length !== EXPECTED_ICON_SLOTS || requiredIcons.length === 0) {
+  throw new Error("Expected exactly " + EXPECTED_ICON_SLOTS + " generated icon placements; found " + slots.length + " placements / " + requiredIcons.length + " unique PNG assets.");
 }
 const iconsDir = path.join(root, "assets", "icons");
 
@@ -85,4 +85,4 @@ await Promise.all([
 console.log("Built self-contained " + rootOutput);
 console.log("Built self-contained " + distOutput);
 console.log("Built self-contained " + pbrHtmlOutput);
-console.log("Embedded icon masks: " + requiredIcons.length + "; unresolved slots: " + (html.match(/data-icon-slot=/g) || []).length);
+console.log("Embedded icon placements: " + slots.length + "; unique PNG assets: " + requiredIcons.length + "; unresolved slots: " + (html.match(/data-icon-slot=/g) || []).length);
