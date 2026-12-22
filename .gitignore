@@ -23,3 +23,7 @@ app/build/
 *.jks
 *.keystore
 !gradle/wrapper/gradle-wrapper.jar
+
+# Track the generated standalone PBR-WEB distribution.
+!/PBR-WEB/dist/
+!/PBR-WEB/dist/Seamless-Studio-PBR.html
