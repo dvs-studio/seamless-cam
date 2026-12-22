@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import vm from "node:vm";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const outputs = [
   "PBR-WEB/index.html",
   "PBR-WEB/dist/Seamless-Studio-PBR.html",
   "PBR-HTML/index.html"
 ];
-const html = await Promise.all(outputs.map(path => readFile(path, "utf8")));
+const html = await Promise.all(outputs.map(path => readFile(resolve(repoRoot, path), "utf8")));
 assert.ok(html[0].length > 1_000_000, "Standalone application should include the complete editor payload.");
 for (let index = 1; index < html.length; index += 1) {
   assert.equal(html[index], html[0], outputs[index] + " must be byte-identical to PBR-WEB/index.html.");
@@ -21,6 +25,6 @@ const scripts = [...html[0].matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi
   .filter(source => source.trim());
 assert.ok(scripts.length >= 1, "The complete app must have an inline application script.");
 for (const [index, source] of scripts.entries()) {
-  new vm.Script(source, { filename: "standalone-inline-" + index + ".js" });
+  new Script(source, { filename: "standalone-inline-" + index + ".js" });
 }
 console.log("PASS: all three standalone HTML outputs are byte-identical, self-contained and syntactically valid.");
