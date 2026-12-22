@@ -20,9 +20,10 @@
 - src/pbr-core.js — pixel sampling and map generation.
 - src/gl-preview.js — WebGL2 renderer, meshes and GPU textures.
 - assets/icons/ — Nano Banana 2.1 generated transparent PNG icon masks embedded by the build.
-- tools/build-single-file.mjs — injects CSS, JavaScript and PNG masks into root index.html and the dist copy.
+- tools/build-single-file.mjs — injects CSS, JavaScript and PNG masks into PBR-WEB/index.html, the dist copy and PBR-HTML/index.html.
 - index.html — generated self-contained one-file application; do not hand-edit.
 - dist/Seamless-Studio-PBR.html — identical generated distribution copy; do not hand-edit.
+- ../PBR-HTML/index.html — generated portable PBR-HTML mirror; do not hand-edit.
 - COMPLETION_AUDIT_AND_REBUILD_PLAN.md — source-audited gaps and phased completion gates.
 - ICON_GENERATION_SPEC.md — Nano Banana 2.1 icon generation and verification instructions.
 
