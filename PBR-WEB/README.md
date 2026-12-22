@@ -9,7 +9,7 @@ The single-file `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html`
 
 # PBR-WEB — Seamless Studio offline PBR editor
 
-PBR-WEB is an independent offline-first material editor. Its two-workspace editor, pixel pipeline, Edit paint layers (Eraser, Clone Stamp, Layer Lock), `.ssmat` round-trip, and single-file build are implemented in `PBR-WEB/src/` and verified by Node tests (`12/12` pass); offline `file://` desktop and mobile browser GPU checks remain pending.
+PBR-WEB is an independent offline-first material editor. Its two-workspace editor, pixel pipeline, Edit paint layers (Eraser, Clone Stamp, Layer Lock), `.ssmat` round-trip, and single-file build are implemented in `PBR-WEB/src/` and verified by Node tests (`14/14` passed in Windows CI run #49 on 2026-12-13); offline `file://` desktop and mobile browser GPU checks remain pending.
 
 ## Local texture import
 
@@ -17,11 +17,11 @@ Use **Open image** in the toolbar or **Choose image** in either empty preview. D
 
 ## Run after completion
 
-Open PBR-WEB/index.html directly with file://, or open PBR-WEB/dist/Seamless-Studio-PBR.html. Rebuild both from editable sources using:
+Open PBR-WEB/index.html directly with file://, open PBR-WEB/dist/Seamless-Studio-PBR.html, or use the clean distribution copy at PBR-HTML/index.html. Rebuild both from editable sources using:
 
     node PBR-WEB/tools/build-single-file.mjs
 
-The build must inject CSS, JavaScript and generated Nano Banana 2.1 icon PNGs into root index.html and the dist copy. No server, internet, package installation or CDN is needed at runtime.
+The build injects CSS, JavaScript and generated Nano Banana 2.1 icon PNGs into PBR-WEB/index.html, PBR-WEB/dist/Seamless-Studio-PBR.html and PBR-HTML/index.html. No server, internet, package installation or CDN is needed at runtime.
 
 ## Required product
 
