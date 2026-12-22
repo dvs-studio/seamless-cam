@@ -8,18 +8,18 @@ Read PBR-WEB/AGENTS.md, COMPLETION_AUDIT_AND_REBUILD_PLAN.md, ICON_GENERATION_SP
 Older notes refer to docs/SHARED_MATERIAL_FORMAT.md, but that file is absent from the current repository tree. Do not pretend it exists or silently invent a different archive. Create and document the missing shared contract in root docs before implementing .ssmat.
 
 ## Absolute project boundaries
-- Work only in PBR-WEB and root cross-platform documentation explicitly required to define the shared interchange contract.
+- Work only in PBR-WEB, its generated PBR-HTML distribution output, and root cross-platform documentation explicitly required to define the shared interchange contract. PBR-HTML is generated from PBR-WEB and must never become a second editable source tree.
 - Do not edit Android app source, Gradle files, PBR-WINDOWS source, root Vite/React source, root package files or unrelated applications.
 - PBR-WEB has no GitHub Actions build workflow. Do not add one.
 - Do not make PBR-WEB depend on Android, Windows, a server, CDN, local web server, Node at runtime or another project.
-- Keep editable source under PBR-WEB. The final user-facing application must be a complete self-contained PBR-WEB/index.html with CSS and JavaScript embedded and all required icons embedded. The generated dist/Seamless-Studio-PBR.html must contain the same complete application.
+- Keep editable source under PBR-WEB. The final user-facing application must be complete and self-contained in PBR-WEB/index.html, PBR-WEB/dist/Seamless-Studio-PBR.html and PBR-HTML/index.html. All three must be byte-identical, with CSS, JavaScript and required icons embedded.
 
 ## Critical single-file delivery rule
 The previous Web output was incomplete. Do not repeat that delivery pattern.
 - Root index.html is the final directly-openable application, not a placeholder containing SINGLE_FILE_STYLES or SINGLE_FILE_SCRIPT markers.
 - Keep the editable document template at src/index.template.html.
 - Keep maintainable CSS and JavaScript source in src/app.css, src/app.js, src/pbr-core.js and src/gl-preview.js.
-- Run tools/build-single-file.mjs after implementation. It must inject full CSS into a style element and all JavaScript into classic inline script tags in root index.html, then write an identical copy to dist/Seamless-Studio-PBR.html.
+- Run tools/build-single-file.mjs after implementation. It must inject full CSS into a style element and all JavaScript into classic inline script tags in root index.html, then write identical copies to dist/Seamless-Studio-PBR.html and ../PBR-HTML/index.html.
 - Inline every referenced generated icon as a data URI/mask. Do not leave sibling file references, external URLs, module imports, dynamic imports, fetch calls or runtime dependency on assets/.
 - The build must fail if a referenced icon is absent, has no alpha channel, is not a valid square PNG or a placeholder remains.
 - Never report the web app complete if only src files, a mock-up, a template or the dist folder exists while root index.html is still incomplete.
