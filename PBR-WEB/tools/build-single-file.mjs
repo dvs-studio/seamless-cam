@@ -25,6 +25,10 @@ for (const marker of ["<!-- SINGLE_FILE_STYLES -->", "<!-- SINGLE_FILE_SCRIPT --
 let html = htmlSource.replace("<!-- SINGLE_FILE_STYLES -->", "<style>\n" + css + "\n</style>");
 const slots = [...html.matchAll(/<span data-icon-slot="([a-z0-9-]+)"><\/span>/g)];
 const requiredIcons = [...new Set(slots.map(match => match[1]))];
+const EXPECTED_ICON_MASKS = 49;
+if (slots.length !== EXPECTED_ICON_MASKS || requiredIcons.length !== EXPECTED_ICON_MASKS) {
+  throw new Error("Expected exactly " + EXPECTED_ICON_MASKS + " generated icon slots; found " + slots.length + " slots / " + requiredIcons.length + " unique masks.");
+}
 const iconsDir = path.join(root, "assets", "icons");
 
 for (const name of requiredIcons) {
