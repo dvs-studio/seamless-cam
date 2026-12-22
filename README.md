@@ -2,7 +2,8 @@
 
 This repository contains separate targets. The repository-root Vite page is only an informational AI Studio/project landing page; `npm run dev` at the root does **not** start either PBR editor or the Windows desktop app.
 
-- **PBR-WEB:** use the offline editor documented in [PBR-WEB/README.md](PBR-WEB/README.md). Its built standalone page is [PBR-WEB/index.html](PBR-WEB/index.html).
+- **PBR-WEB:** use the editable offline editor documented in [PBR-WEB/README.md](PBR-WEB/README.md), or open [PBR-WEB/index.html](PBR-WEB/index.html) directly.
+- **PBR-HTML:** open the generated one-file distribution at [PBR-HTML/index.html](PBR-HTML/index.html). It is rebuilt from PBR-WEB source and is not a separate codebase.
 - **PBR-WINDOWS desktop:** download the latest `SeamlessStudio-PBR-Windows-x64` artifact from the [PBR-WINDOWS Actions workflow](https://github.com/dvs-studio/seamless-cam/actions/workflows/pbr-windows-build.yml), extract the complete ZIP, and run `SeamlessStudio.Pbr.Windows.exe`. Do not copy or run the EXE by itself outside the extracted package.
 - The Windows ZIP is self-contained for .NET 10, but the Microsoft Edge **WebView2 Evergreen Runtime** must be installed separately for the embedded 3D viewport. If WebView2 fails, the native editor should still open and report a preview error.
 - Startup diagnostics are written to `%LOCALAPPDATA%\SeamlessStudio\PBR-WINDOWS\Logs\startup.log`. Attach that file when reporting a launch failure.
@@ -26,7 +27,7 @@ See docs/BUILD_DIAGNOSTICS.md for run-by-run evidence.
 
 ## PBR-WEB
 
-The offline web editor has been rebuilt into `PBR-WEB/src/` and packaged cleanly via `PBR-WEB/tools/build-single-file.mjs` into byte-identical standalone `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html` builds with all **49** embedded icon masks (`dataSlots=0`, `httpUrls=0`). All **12** Node core tests (`node PBR-WEB/tests/pbr-core.test.mjs`) pass, including Edit Paint Layers, Layer Lock, Eraser, Clone Stamp, and `.ssmat` round-trip. Offline `file://` browser GPU checks remain pending.
+The offline web editor has been rebuilt into `PBR-WEB/src/` and packaged cleanly via `PBR-WEB/tools/build-single-file.mjs` into byte-identical standalone `PBR-WEB/index.html` and `PBR-WEB/dist/Seamless-Studio-PBR.html` builds with all **49** embedded icon masks (`dataSlots=0`, `httpUrls=0`). All **14** Node core tests (`node PBR-WEB/tests/pbr-core.test.mjs`) passed in Windows CI run #49 on 2026-12-13, including Edit Paint Layers, Layer Lock, Eraser, Clone Stamp, and `.ssmat` round-trip. Offline `file://` browser GPU checks remain pending.
 
 
 ## Current cross-platform status — 2026-12-02
