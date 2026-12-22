@@ -24,7 +24,7 @@ A product agent updates its own changelog, project map, bookmarks, feature index
 
 ## Build isolation
 
-Android uses root Gradle. PBR-WEB uses a local Node built-in packager and browser testing; no GitHub Actions workflow. PBR-WINDOWS uses its own .NET WPF solution. Its GitHub workflow only triggers via workflow_dispatch and has a boolean enable_build input defaulting false; no push, pull_request, schedule or release triggers.
+Android uses root Gradle. PBR-WEB uses a local Node built-in packager and has no dedicated GitHub Actions workflow. PBR-WINDOWS uses its own .NET WPF solution and Windows workflow. That workflow triggers on push, pull requests and manual dispatch for PBR-WINDOWS, PBR-WEB, PBR-HTML or workflow changes; it builds/tests the Windows app and runs the PBR-WEB standalone-packaging and core regression checks. This does not merge the applications or make PBR-WEB depend on Windows at runtime.
 
 ## Shared documentation only
 
